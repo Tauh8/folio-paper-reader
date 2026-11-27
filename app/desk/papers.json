@@ -1,0 +1,321 @@
+[
+  {
+    "id": "attention",
+    "title": "Attention Is All You Need",
+    "authors": "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, Illia Polosukhin",
+    "venue": "NeurIPS",
+    "year": 2017,
+    "pages": 15,
+    "sourceUrl": "https://arxiv.org/abs/1706.03762",
+    "pdfUrl": "https://arxiv.org/pdf/1706.03762",
+    "folder": "自然语言处理",
+    "outline": [
+      { "title": "Abstract", "page": 1, "level": 1 },
+      { "title": "1 Introduction", "page": 2, "level": 1 },
+      { "title": "2 Background", "page": 2, "level": 1 },
+      { "title": "3 Model Architecture", "page": 2, "level": 1 },
+      { "title": "3.1 Encoder and Decoder Stacks", "page": 3, "level": 2 },
+      { "title": "3.2 Attention", "page": 3, "level": 2 },
+      { "title": "3.2.1 Scaled Dot-Product Attention", "page": 4, "level": 3 },
+      { "title": "3.2.2 Multi-Head Attention", "page": 4, "level": 3 },
+      {
+        "title": "3.2.3 Applications of Attention in our Model",
+        "page": 5,
+        "level": 3
+      },
+      {
+        "title": "3.3 Position-wise Feed-Forward Networks",
+        "page": 5,
+        "level": 2
+      },
+      { "title": "3.4 Embeddings and Softmax", "page": 5, "level": 2 },
+      { "title": "3.5 Positional Encoding", "page": 6, "level": 2 },
+      { "title": "4 Why Self-Attention", "page": 6, "level": 1 },
+      { "title": "5 Training", "page": 7, "level": 1 },
+      { "title": "5.1 Training Data and Batching", "page": 7, "level": 2 },
+      { "title": "5.2 Hardware and Schedule", "page": 7, "level": 2 },
+      { "title": "5.3 Optimizer", "page": 7, "level": 2 },
+      { "title": "5.4 Regularization", "page": 7, "level": 2 },
+      { "title": "6 Results", "page": 8, "level": 1 },
+      { "title": "6.1 Machine Translation", "page": 8, "level": 2 },
+      { "title": "6.2 Model Variations", "page": 8, "level": 2 },
+      { "title": "6.3 English Constituency Parsing", "page": 9, "level": 2 },
+      { "title": "7 Conclusion", "page": 10, "level": 1 },
+      { "title": "References", "page": 10, "level": 1 }
+    ]
+  },
+  {
+    "id": "bert",
+    "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "authors": "Jacob Devlin, Ming-Wei Chang, Kenton Lee, Kristina Toutanova",
+    "venue": "NAACL",
+    "year": 2019,
+    "pages": 16,
+    "sourceUrl": "https://aclanthology.org/N19-1423/",
+    "pdfUrl": "/papers/bert.pdf",
+    "folder": "自然语言处理",
+    "outline": [
+      { "title": "Abstract", "page": 1, "level": 1 },
+      { "title": "1 Introduction", "level": 1, "page": 1 },
+      { "title": "2 Related Work", "level": 1, "page": 2 },
+      {
+        "title": "2.1 Unsupervised Feature-based Approaches",
+        "level": 2,
+        "page": 2
+      },
+      {
+        "title": "2.2 Unsupervised Fine-tuning Approaches",
+        "level": 2,
+        "page": 2
+      },
+      {
+        "title": "2.3 Transfer Learning from Supervised Data",
+        "level": 2,
+        "page": 3
+      },
+      { "title": "3 BERT", "level": 1, "page": 3 },
+      { "title": "3.1 Pre-training BERT", "level": 2, "page": 4 },
+      { "title": "3.2 Fine-tuning BERT", "level": 2, "page": 5 },
+      { "title": "4 Experiments", "level": 1, "page": 5 },
+      { "title": "4.1 GLUE", "level": 2, "page": 5 },
+      { "title": "4.2 SQuAD v1.1", "level": 2, "page": 6 },
+      { "title": "4.3 SQuAD v2.0", "level": 2, "page": 7 },
+      { "title": "4.4 SWAG", "level": 2, "page": 7 },
+      { "title": "5 Ablation Studies", "level": 1, "page": 7 },
+      { "title": "5.1 Effect of Pre-training Tasks", "level": 2, "page": 8 },
+      { "title": "5.2 Effect of Model Size", "level": 2, "page": 8 },
+      {
+        "title": "5.3 Feature-based Approach with BERT",
+        "level": 2,
+        "page": 9
+      },
+      { "title": "6 Conclusion", "level": 1, "page": 9 },
+      { "title": "References", "page": 10, "level": 1 },
+      { "title": "A Additional Details for BERT", "level": 1, "page": 12 },
+      {
+        "title": "A.1 Illustration of the Pre-training Tasks",
+        "level": 2,
+        "page": 12
+      },
+      { "title": "A.2 Pre-training Procedure", "level": 2, "page": 13 },
+      { "title": "A.3 Fine-tuning Procedure", "level": 2, "page": 13 },
+      {
+        "title": "A.4 Comparison of BERT, ELMo ,and OpenAI GPT",
+        "level": 2,
+        "page": 14
+      },
+      {
+        "title": "A.5 Illustrations of Fine-tuning on Different Tasks",
+        "level": 2,
+        "page": 14
+      },
+      { "title": "B Detailed Experimental Setup", "level": 1, "page": 14 },
+      {
+        "title": "B.1 Detailed Descriptions for the GLUE Benchmark Experiments.",
+        "level": 2,
+        "page": 14
+      },
+      { "title": "C Additional Ablation Studies", "level": 1, "page": 16 },
+      {
+        "title": "C.1 Effect of Number of Training Steps",
+        "level": 2,
+        "page": 16
+      },
+      {
+        "title": "C.2 Ablation for Different Masking Procedures",
+        "level": 2,
+        "page": 16
+      }
+    ],
+    "textUrl": "/papers/bert-text.json",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "originalPdfUrl": "https://aclanthology.org/N19-1423.pdf"
+  },
+  {
+    "id": "resnet",
+    "title": "Deep Residual Learning for Image Recognition",
+    "authors": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, Jian Sun",
+    "venue": "CVPR",
+    "year": 2016,
+    "pages": 12,
+    "sourceUrl": "https://arxiv.org/abs/1512.03385",
+    "pdfUrl": "https://arxiv.org/pdf/1512.03385",
+    "folder": "计算机视觉",
+    "outline": [
+      { "title": "Abstract", "page": 1, "level": 1 },
+      { "title": "1 Introduction", "level": 1, "page": 1 },
+      { "title": "2 Related Work", "level": 1, "page": 2 },
+      { "title": "3 Deep Residual Learning", "level": 1, "page": 3 },
+      { "title": "3.1 Residual Learning", "level": 2, "page": 3 },
+      { "title": "3.2 Identity Mapping by Shortcuts", "level": 2, "page": 3 },
+      { "title": "3.3 Network Architectures", "level": 2, "page": 3 },
+      { "title": "3.4 Implementation", "level": 2, "page": 4 },
+      { "title": "4 Experiments", "level": 1, "page": 4 },
+      { "title": "4.1 ImageNet Classification", "level": 2, "page": 4 },
+      { "title": "4.2 CIFAR-10 and Analysis", "level": 2, "page": 7 },
+      {
+        "title": "4.3 Object Detection on PASCAL and MS COCO",
+        "level": 2,
+        "page": 8
+      },
+      { "title": "References", "page": 9, "level": 1 }
+    ]
+  },
+  {
+    "id": "vit",
+    "title": "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale",
+    "authors": "Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, Neil Houlsby",
+    "venue": "ICLR",
+    "year": 2021,
+    "pages": 22,
+    "sourceUrl": "https://arxiv.org/abs/2010.11929",
+    "pdfUrl": "https://arxiv.org/pdf/2010.11929",
+    "folder": "计算机视觉",
+    "outline": [
+      { "title": "Abstract", "page": 1, "level": 1 },
+      { "title": "1 Introduction", "page": 1, "level": 1 },
+      { "title": "2 Related Work", "page": 2, "level": 1 },
+      { "title": "3 Method", "page": 3, "level": 1 },
+      { "title": "3.1 Vision Transformer (ViT)", "page": 3, "level": 2 },
+      {
+        "title": "3.2 Fine-tuning and Higher Resolution",
+        "page": 4,
+        "level": 2
+      },
+      { "title": "4 Experiments", "page": 4, "level": 1 },
+      { "title": "4.1 Setup", "page": 4, "level": 2 },
+      { "title": "4.2 Comparison to State of the Art", "page": 5, "level": 2 },
+      { "title": "4.3 Pre-training Data Requirements", "page": 6, "level": 2 },
+      { "title": "4.4 Scaling Study", "page": 8, "level": 2 },
+      { "title": "4.5 Inspecting Vision Transformer", "page": 8, "level": 2 },
+      { "title": "4.6 Self-supervision", "page": 8, "level": 2 },
+      { "title": "5 Conclusion", "page": 9, "level": 1 },
+      { "title": "References", "page": 9, "level": 1 },
+      { "title": "A Multihead Self-attention", "page": 13, "level": 1 },
+      { "title": "B Experiment details", "page": 13, "level": 1 },
+      { "title": "B.1 Training", "page": 13, "level": 2 },
+      { "title": "B.1.1 Fine-tuning", "page": 13, "level": 3 },
+      { "title": "B.1.2 Self-supervision", "page": 14, "level": 3 },
+      { "title": "C Additional Results", "page": 14, "level": 1 },
+      { "title": "D Additional Analyses", "page": 15, "level": 1 },
+      { "title": "D.1 SGD vs. Adam for ResNets", "page": 15, "level": 2 },
+      { "title": "D.2 Transformer shape", "page": 16, "level": 2 },
+      { "title": "D.3 Head Type and class token", "page": 16, "level": 2 },
+      { "title": "D.4 Positional Embedding", "page": 17, "level": 2 },
+      { "title": "D.5 Empirical Computational Costs", "page": 18, "level": 2 },
+      { "title": "D.6 Axial Attention", "page": 19, "level": 2 },
+      { "title": "D.7 Attention Distance", "page": 20, "level": 2 },
+      { "title": "D.8 Attention Maps", "page": 20, "level": 2 },
+      { "title": "D.9 ObjectNet Results", "page": 20, "level": 2 },
+      { "title": "D.10 VTAB Breakdown", "page": 20, "level": 2 }
+    ]
+  },
+  {
+    "id": "layernorm",
+    "title": "Layer Normalization",
+    "authors": "Jimmy Lei Ba, Jamie Ryan Kiros, Geoffrey E. Hinton",
+    "venue": "arXiv",
+    "year": 2016,
+    "pages": 14,
+    "sourceUrl": "https://arxiv.org/abs/1607.06450",
+    "pdfUrl": "https://arxiv.org/pdf/1607.06450",
+    "folder": "机器学习",
+    "outline": [
+      { "title": "Abstract", "page": 1, "level": 1 },
+      { "title": "1 Introduction", "page": 1, "level": 1 },
+      { "title": "2 Background", "page": 2, "level": 1 },
+      { "title": "3 Layer normalization", "page": 2, "level": 1 },
+      {
+        "title": "3.1 Layer normalized recurrent neural networks",
+        "page": 3,
+        "level": 2
+      },
+      { "title": "4 Related work", "page": 3, "level": 1 },
+      { "title": "5 Analysis", "page": 3, "level": 1 },
+      {
+        "title": "5.1 Invariance under weights and data transformations",
+        "page": 3,
+        "level": 2
+      },
+      {
+        "title": "5.2 Geometry of parameter space during learning",
+        "page": 4,
+        "level": 2
+      },
+      { "title": "5.2.1 Riemannian metric", "page": 4, "level": 3 },
+      {
+        "title": "5.2.2 The geometry of normalized generalized linear models",
+        "page": 5,
+        "level": 3
+      },
+      { "title": "6 Experimental results", "page": 6, "level": 1 },
+      {
+        "title": "6.1 Order embeddings of images and language",
+        "page": 6,
+        "level": 2
+      },
+      {
+        "title": "6.2 Teaching machines to read and comprehend",
+        "page": 7,
+        "level": 2
+      },
+      { "title": "6.3 Skip-thought vectors", "page": 7, "level": 2 },
+      {
+        "title": "6.4 Modeling binarized MNIST using DRAW",
+        "page": 9,
+        "level": 2
+      },
+      { "title": "6.5 Handwriting sequence generation", "page": 9, "level": 2 },
+      { "title": "6.6 Permutation invariant MNIST", "page": 10, "level": 2 },
+      { "title": "6.7 Convolutional Networks", "page": 10, "level": 2 },
+      { "title": "7 Conclusion", "page": 10, "level": 1 },
+      { "title": "References", "page": 11, "level": 1 }
+    ]
+  },
+  {
+    "id": "adam",
+    "title": "Adam: A Method for Stochastic Optimization",
+    "authors": "Diederik P. Kingma, Jimmy Ba",
+    "venue": "ICLR",
+    "year": 2015,
+    "pages": 15,
+    "sourceUrl": "https://arxiv.org/abs/1412.6980",
+    "pdfUrl": "https://arxiv.org/pdf/1412.6980",
+    "folder": "机器学习",
+    "outline": [
+      { "title": "Abstract", "page": 1, "level": 1 },
+      { "title": "1 Introduction", "level": 1, "page": 1 },
+      { "title": "2 Algorithm", "level": 1, "page": 2 },
+      { "title": "2.1 Adam’s Update Rule", "level": 2, "page": 2 },
+      { "title": "3 Initialization Bias Correction", "level": 1, "page": 3 },
+      { "title": "4 Convergence Analysis", "level": 1, "page": 4 },
+      { "title": "5 Related Work", "level": 1, "page": 4 },
+      { "title": "6 Experiments", "level": 1, "page": 5 },
+      { "title": "6.1 Experiment: Logistic Regression", "level": 2, "page": 5 },
+      {
+        "title": "6.2 Experiment: Multi-Layer Neural Networks",
+        "level": 2,
+        "page": 6
+      },
+      {
+        "title": "6.3 Experiment: Convolutional Neural Networks",
+        "level": 2,
+        "page": 6
+      },
+      {
+        "title": "6.4 Experiment: Bias-Correction Term",
+        "level": 2,
+        "page": 8
+      },
+      { "title": "7 Extensions", "level": 1, "page": 8 },
+      { "title": "7.1 AdaMax", "level": 2, "page": 8 },
+      { "title": "7.2 Temporal Averaging", "level": 2, "page": 9 },
+      { "title": "8 Conclusion", "level": 1, "page": 9 },
+      { "title": "9 Acknowledgments", "level": 1, "page": 10 },
+      { "title": "References", "page": 10, "level": 1 },
+      { "title": "10 Appendix", "level": 1, "page": 12 },
+      { "title": "10.1 Convergence Proof", "level": 2, "page": 12 }
+    ]
+  }
+]
