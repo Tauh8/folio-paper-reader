@@ -13,6 +13,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 from pypdf.generic import ArrayObject, NameObject
 
+from margin_notes import place_missing
 from mark_models import Mark, Segment
 from pdf_annotations import add_segment, existing_marks
 from pdf_text import open_document, quote_rects
@@ -45,11 +46,14 @@ def paper_path(pid: str, existing=True):
 
 
 def list_marks(pid):
-    with paper_path(pid).open("rb") as stream:
-        return [
+    path = paper_path(pid)
+    with path.open("rb") as stream:
+        marks = [
             {k: v for k, v in m.items() if k not in ("refs", "segment")}
             for m in existing_marks(PdfReader(stream)).values()
         ]
+        place_missing(path, marks)
+        return marks
 
 
 def write_mark(
@@ -67,7 +71,8 @@ def write_mark(
                 if reader.is_encrypted:
                     raise Problem(422, "请先解锁 PDF")
                 writer = PdfWriter(reader, incremental=True)
-                old = existing_marks(writer).get(mid)
+                records = existing_marks(writer)
+                old = records.get(mid)
                 if old is None and mark is None:
                     return {"deleted": mid}
                 if old and create_once:
@@ -77,7 +82,11 @@ def write_mark(
                 if old and mark and old["revision"] == expected + 1:
                     candidate = mark.model_dump(mode="json", exclude={"revision"})
                     if all(old.get(k) == v for k, v in candidate.items()):
-                        return {**candidate, "revision": old["revision"]}
+                        return {
+                            **candidate,
+                            "revision": old["revision"],
+                            "margin": old.get("margin"),
+                        }
                 if old and old["revision"] != expected or not old and expected != 0:
                     raise Problem(409, "批注已在其他窗口更新，请重新选择")
                 if old:
@@ -87,10 +96,17 @@ def write_mark(
                             a for a in pg.annotations if a != ref
                         )
                 if mark:
+                    if any(
+                        segment.page > len(writer.pages) for segment in mark.segments
+                    ):
+                        raise Problem(422, "页码超出文献范围")
+                    candidate = mark.model_dump(mode="json")
+                    place_missing(
+                        path, [v for k, v in records.items() if k != mid] + [candidate]
+                    )
+                    margin = candidate.get("margin")
                     for index, segment in enumerate(mark.segments):
-                        if segment.page > len(writer.pages):
-                            raise Problem(422, "页码超出文献范围")
-                        add_segment(writer, mark, segment, index, expected + 1)
+                        add_segment(writer, mark, segment, index, expected + 1, margin)
                 writer.write(target)
             backup = STATE / "originals" / (pid + ".pdf")
             if not backup.exists():
@@ -111,7 +127,7 @@ def write_mark(
         finally:
             target.unlink(missing_ok=True)
     return (
-        {**mark.model_dump(mode="json"), "revision": expected + 1}
+        {**candidate, "revision": expected + 1, "margin": margin}
         if mark
         else {"deleted": mid}
     )

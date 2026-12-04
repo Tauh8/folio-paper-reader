@@ -167,6 +167,23 @@ function PageLayer({
           ))}
         </svg>
       )}
+      {marks.map(
+        (mark) =>
+          mark.margin &&
+          mark.margin.page === page && (
+            <div
+              key={mark.id}
+              className="pdf-margin-note"
+              aria-hidden="true"
+              style={{
+                ...rectStyle(mark.margin.rect),
+                fontSize: mark.margin.font * 100 + "cqw",
+              }}
+            >
+              {mark.margin.lines.join("\n")}
+            </div>
+          ),
+      )}
       {[...pins.entries()].map(([key, { at, notes }]) => (
         <button
           key={key}
@@ -426,7 +443,10 @@ export default function PaperMarks({
     const observer = new MutationObserver((events) => {
       if (
         !frame &&
-        events.some((e) => !(e.target as Element).closest(".pdf-mark-host"))
+        events.some(
+          (e) =>
+            !(e.target as Element).closest(".pdf-mark-host, .selection-bands"),
+        )
       )
         frame = requestAnimationFrame(scan);
     });

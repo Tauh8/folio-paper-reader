@@ -154,6 +154,121 @@ async function annotations() {
   assert.deepEqual((await (await page.request.get(marksUrl)).json()).marks, []);
   await page.keyboard.press("Escape");
 }
+async function selectMeasuredLines(reverse = false, via = null) {
+  const spans = page.locator(".paper-selection [data-line]");
+  const first = spans.filter({ hasText: "Measured advances" }).first();
+  const last = spans.filter({ hasText: "Partial last line" }).first();
+  await last.evaluate((el) =>
+    el.scrollIntoView({ block: "center", inline: "nearest" }),
+  );
+  const a = await first.boundingBox(),
+    z = await last.boundingBox();
+  const start = [a.x + a.width * 0.25, a.y + a.height * 0.55];
+  const end = [z.x + z.width * 0.58, z.y + z.height * 0.55];
+  assert.ok(
+    await page.evaluate(
+      ([x, y]) =>
+        !!document.elementFromPoint(x, y)?.closest(".paper-selection"),
+      reverse ? end : start,
+    ),
+    "drag starts over a printed line",
+  );
+  await page.mouse.move(...(reverse ? end : start));
+  await page.mouse.down();
+  if (via) await page.mouse.move(...via, { steps: 8 });
+  await page.mouse.move(...(reverse ? start : end), { steps: 12 });
+  const bands = page.locator(".selection-bands rect");
+  await page.waitForFunction(
+    () => document.querySelectorAll(".selection-bands rect").length === 3,
+  );
+  const rows = await bands.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.x, r.y, r.right, r.bottom];
+    }),
+  );
+  assert.ok(
+    Math.abs(rows[0][2] - rows[1][2]) < 1,
+    "justified rows should share a right edge",
+  );
+  assert.ok(
+    rows[0][0] > rows[1][0] + 5 && rows[2][2] < z.x + z.width - 3,
+    "keep partial endpoints",
+  );
+  assert.ok(
+    rows[0][3] <= rows[1][1] && rows[1][3] <= rows[2][1],
+    "adjacent lines should not overpaint",
+  );
+  assert.equal(
+    await first.evaluate(
+      (el) => getComputedStyle(el, "::selection").backgroundColor,
+    ),
+    "rgba(0, 0, 0, 0)",
+  );
+  await page.mouse.up();
+}
+
+async function marginalNotes() {
+  const sample = "页边核对";
+  await selectMeasuredLines();
+  await page.getByRole("button", { name: "写批注", exact: true }).click();
+  await page.locator(".mark-dialog textarea").fill(sample);
+  await page.getByRole("button", { name: "保存到 PDF" }).click();
+  const note = page.locator(".pdf-margin-note");
+  await note.waitFor();
+  await page.reload();
+  await note.waitFor();
+  assert.equal((await note.textContent()).replaceAll("\n", ""), sample);
+  await page.getByRole("button", { name: "放大", exact: true }).click();
+  await page.waitForFunction(() =>
+    document.querySelector(".zoom-val")?.textContent.includes("115"),
+  );
+  await page
+    .locator(".paper-selection [data-line]")
+    .filter({ hasText: "Partial last line" })
+    .first()
+    .evaluate((el) =>
+      el.scrollIntoView({ block: "center", inline: "nearest" }),
+    );
+  await page.locator(".continuous").evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+  const box = await note.boundingBox(),
+    via = [box.x + box.width / 2, box.y + box.height / 2];
+  assert.ok(via[0] > 0 && via[1] < 850);
+  assert.equal(
+    await note.evaluate((el) => getComputedStyle(el).pointerEvents),
+    "none",
+  );
+  const [req] = await Promise.all([
+    page.waitForRequest(
+      (r) => r.url().endsWith("/api/reader/translate") && r.method() === "POST",
+    ),
+    selectMeasuredLines(true, via),
+  ]);
+  const text = req.postDataJSON().text;
+  assert.match(text, /7, 53/);
+  assert.doesNotMatch(text, /页边核对/);
+  const copied = await page.locator(".continuous").evaluate((host) => {
+    const data = new DataTransfer();
+    host.dispatchEvent(
+      new ClipboardEvent("copy", { bubbles: true, clipboardData: data }),
+    );
+    return data.getData("text/plain");
+  });
+  assert.equal(copied, text);
+  await page.locator(".pdf-note-pin").first().click();
+  await page
+    .locator(".mark-dialog textarea")
+    .fill("长批注需要打开全文查看。".repeat(5));
+  await page.getByRole("button", { name: "保存到 PDF" }).click();
+  await note.waitFor({ state: "detached" });
+  await page.locator(".pdf-note-pin").first().click();
+  await page.getByRole("button", { name: "删除批注", exact: true }).click();
+  await page.getByRole("button", { name: "确认删除" }).click();
+  await page.locator(".pdf-note-pin").waitFor({ state: "detached" });
+}
+
 async function diagram() {
   await page.locator(".toast").waitFor({ state: "hidden" });
   await page.locator(".tool-rail button").first().click();
@@ -245,13 +360,15 @@ try {
   await frame(1);
   await dragAcrossColumns();
   await annotations();
+  await marginalNotes();
   await diagram();
   await scrollWhileStreaming();
   console.log(
     engine +
-      ": cross-column translation, embedded note reload/delete, streamed Mermaid passed",
+      ": line geometry, cross-column translation, margin notes, PDF changes and streamed Mermaid passed",
   );
 } catch (error) {
+  console.error(error);
   if (page)
     console.error((await page.locator("body").innerText()).slice(-1800));
   throw error;

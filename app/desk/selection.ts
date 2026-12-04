@@ -1,3 +1,8 @@
+import {
+  paintSelection,
+  printedRect,
+  selectedPieces,
+} from "./selectionGeometry";
 import { cleanText, wrapJoin } from "./pdfText";
 
 export type ExcerptRun = {
@@ -223,15 +228,10 @@ export function readExcerpt(
     const pageNum = Number(
       layer.closest<HTMLElement>(".page")!.dataset.pageNumber,
     );
-    for (const el of layer.querySelectorAll<HTMLElement>("[data-line]")) {
-      if (!range.intersectsNode(el) || !el.firstChild) continue;
-      const node = el.firstChild,
-        val = node.textContent || "";
-      const from = range.startContainer === node ? range.startOffset : 0;
-      const to = range.endContainer === node ? range.endOffset : val.length;
-      if (from >= to) continue;
-      if (!page)
-        page = Number(layer.closest<HTMLElement>(".page")!.dataset.pageNumber);
+    const clip = document.createRange();
+    for (const { el, from, to } of selectedPieces(layer, range)) {
+      const val = el.firstChild!.textContent!;
+      if (!page) page = pageNum;
       const chunk = val.slice(from, to),
         script = el.dataset.script;
       text +=
@@ -239,18 +239,14 @@ export function readExcerpt(
         (script && from === 0 ? script + "{" + chunk + "}" : chunk);
       if (formatted && text.length <= 16000) {
         const word = /\S+/gu;
-        const clip = document.createRange();
-        const norm = (n: number) => Math.max(0, Math.min(1, n));
         for (const m of chunk.matchAll(word)) {
-          clip.setStart(node, from + m.index!);
-          clip.setEnd(node, from + m.index! + m[0].length);
-          const b = clip.getBoundingClientRect();
-          const rect: Rect = [
-            norm((b.left - layerBox.left) / layerBox.width),
-            norm((b.top - layerBox.top) / layerBox.height),
-            norm((b.right - layerBox.left) / layerBox.width),
-            norm((b.bottom - layerBox.top) / layerBox.height),
-          ];
+          const rect = printedRect(
+            el,
+            from + m.index!,
+            from + m.index! + m[0].length,
+            layerBox,
+            clip,
+          );
           if (rect[2] > rect[0] && rect[3] > rect[1])
             anchors.push({
               page: pageNum,
@@ -333,6 +329,18 @@ export function enableSelection(
     x = 0,
     y = 0,
     frame = 0;
+  let paintFrame = 0;
+  document.addEventListener(
+    "selectionchange",
+    () => {
+      if (!paintFrame)
+        paintFrame = requestAnimationFrame(() => {
+          paintFrame = 0;
+          paintSelection(host);
+        });
+    },
+    opts,
+  );
   const finish = () => {
     const result = readExcerpt(host);
     if (result) deliver(result);
@@ -405,6 +413,7 @@ export function enableSelection(
       x = e.clientX;
       y = e.clientY;
       if (!moving && Math.hypot(x - x0, y - y0) < 3) return;
+      if (!moving) host.classList.add("selecting-text");
       moving = true;
       extend();
       if (!frame) frame = requestAnimationFrame(autoScroll);
@@ -422,6 +431,7 @@ export function enableSelection(
       } else if (host.contains(e.target as Node)) requestAnimationFrame(finish);
       anchor = null;
       moving = false;
+      host.classList.remove("selecting-text");
       cancelAnimationFrame(frame);
       frame = 0;
     },
@@ -432,6 +442,7 @@ export function enableSelection(
     () => {
       anchor = null;
       moving = false;
+      host.classList.remove("selecting-text");
     },
     opts,
   );
@@ -483,6 +494,8 @@ export function enableSelection(
   );
   return () => {
     listeners.abort();
+    host.classList.remove("selecting-text");
+    cancelAnimationFrame(paintFrame);
     cancelAnimationFrame(frame);
   };
 }

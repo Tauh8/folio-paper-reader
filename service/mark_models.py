@@ -1,7 +1,7 @@
 """Validated, version-independent annotation payloads."""
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -25,6 +25,17 @@ class Segment(BaseModel):
         if not all(0 <= v <= 1 for point in self.points for v in point):
             raise ValueError("无效笔迹")
         return self
+
+
+class MarginNote(BaseModel):
+    page: int = Field(ge=1)
+    rect: tuple[Annotated[float, Field(ge=0, le=1)], ...] = Field(
+        min_length=4, max_length=4
+    )
+    lines: list[Annotated[str, Field(max_length=40)]] = Field(
+        min_length=1, max_length=6
+    )
+    font: float = Field(gt=0, le=1)
 
 
 class Mark(BaseModel):

@@ -71,7 +71,9 @@ class AnnotationTests(unittest.TestCase):
                 a["/Contents"] == "中文笔记" and a["/T"] == "Folio" for a in annotations
             )
         )
-        self.assertEqual(len(annotations), 3)
+        self.assertEqual(len(annotations), 4)
+        self.assertEqual(len([a for a in annotations if "/FolioMarginOf" in a]), 1)
+        self.assertEqual(len(self.lib.list_marks("example")), 3)
         self.assertTrue(all(a["/AP"]["/N"].get_data() for a in annotations))
         label = next(a for a in annotations if a["/Subtype"] == "/FreeText")
         fonts = label["/AP"]["/N"]["/Resources"]["/Font"].values()
@@ -127,6 +129,65 @@ class AnnotationTests(unittest.TestCase):
                 # The blue channel stays above the raw fill's 106 on white paper.
                 self.assertGreater(area.getpixel((30, 30))[2], 165)
             self.lib.write_mark("example", None, str(mark.id), 1)
+
+    def test_overlapping_pdf_quads_have_one_fill(self):
+        from pypdfium2 import PdfDocument
+
+        self.path.write_bytes(sample_pdf("Highlight opacity"))
+        mark = self.mark("highlight")
+        mark.segments[0].rects = [(0.2, 0.25, 0.45, 0.3), (0.35, 0.25, 0.5, 0.3)]
+        self.lib.write_mark("example", mark, str(mark.id), 0)
+        with PdfDocument(self.path) as doc:
+            image = doc[0].render(scale=1, draw_annots=True).to_pil().convert("RGB")
+            fill = image.getpixel((100, 165))
+            self.assertNotEqual(fill, (255, 255, 255))
+            self.assertEqual(fill, image.getpixel((160, 165)))
+
+    def test_margin_note_renders_and_edits_round_trip(self):
+        from PIL import ImageChops
+        from pypdfium2 import PdfDocument
+
+        for angle in (0, 90, 180, 270):
+            self.path.write_bytes(sample_pdf("Body text only", rotation=angle))
+            mark = self.mark("highlight")
+            key = str(mark.id)
+            saved = self.lib.write_mark("example", mark, key, 0)
+            margin = saved["margin"]
+            self.assertTrue(margin)
+            self.assertEqual(self.lib.list_marks("example")[0]["margin"], margin)
+            with PdfDocument(self.path) as doc:
+                page = doc[0]
+                self.assertNotIn("中文笔记", page.get_textpage().get_text_bounded())
+                base = page.render(scale=2, draw_annots=False).to_pil().convert("RGB")
+                annotated = (
+                    page.render(scale=2, draw_annots=True).to_pil().convert("RGB")
+                )
+                x, y, r, b = margin["rect"]
+                bounds = (
+                    int(x * base.width),
+                    int(y * base.height),
+                    int(r * base.width),
+                    int(b * base.height),
+                )
+                self.assertIsNotNone(
+                    ImageChops.difference(base, annotated).crop(bounds).getbbox()
+                )
+            mark.text = "这是一段比较长的批注。" * 6
+            self.assertIsNone(self.lib.write_mark("example", mark, key, 1)["margin"])
+            self.assertEqual(len(PdfReader(self.path).pages[0].annotations), 1)
+            self.lib.write_mark("example", None, key, 2)
+            self.assertFalse(PdfReader(self.path).pages[0].annotations)
+
+    def test_neighboring_notes_use_separate_clear_space(self):
+        first, second = self.mark("highlight"), self.mark("highlight")
+        a, b = [
+            self.lib.write_mark("example", m, str(m.id), 0)["margin"]["rect"]
+            for m in (first, second)
+        ]
+        self.assertTrue(a[3] <= b[1] or b[3] <= a[1])
+        from margin_notes import locate
+
+        self.assertIsNone(locate("边上没有空白", a, (400, 600, [(0, 0, 1, 1)])))
 
     def test_invalid_page_leaves_pdf_intact(self):
         mark = self.mark("highlight")

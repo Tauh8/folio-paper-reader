@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
 home = Path(sys.argv[1])
@@ -59,6 +60,27 @@ section(
         "A diagram can trace the path from a question to its evidence. Each step points back to a passage that the reader can inspect.",
     ],
 )
+# A justified paragraph whose citation changes font twice inside a single line.
+for y, runs, target in [
+    (
+        112,
+        [
+            ("Measured advances ", "Times-Roman"),
+            ("[7, 53]", "Times-Italic"),
+            (" end here.", "Times-Roman"),
+        ],
+        245,
+    ),
+    (98, [("Aligned text ends at the column boundary.", "Times-Roman")], 246),
+    (84, [("Partial last line.", "Times-Roman")], 74),
+]:
+    line = pdf.beginText(34, y)
+    width = sum(stringWidth(text, face, 11) for text, face in runs)
+    line.setHorizScale(100 * target / width)
+    for text, face in runs:
+        line.setFont(face, 11)
+        line.textOut(text)
+    pdf.drawText(line)
 pdf.setFont("Helvetica", 8)
 pdf.drawString(34, 59, "Figure 1. A caption outside the selected body text.")
 pdf.line(34, 39, 566, 39)

@@ -2,6 +2,7 @@
 
 import json
 from io import BytesIO
+from math import dist
 from pathlib import Path
 from threading import Lock
 
@@ -15,11 +16,12 @@ from pypdf.generic import (
     NumberObject,
     TextStringObject,
 )
+from reportlab.lib.textsplit import wordSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
-from mark_models import Mark, Segment
+from mark_models import MarginNote, Mark, Segment
 from pdf_geometry import PageSpace
 
 LABEL_FONT = "Folio-NotoSansSC"
@@ -35,9 +37,13 @@ def numbers(values):
 
 def existing_marks(doc):
     found = {}
+    companions = []
     for page_index, page in enumerate(doc.pages):
         for ref in page.annotations or ():
             annot = ref.get_object()
+            if isinstance(annot, dict) and "/FolioMarginOf" in annot:
+                companions.append((str(annot["/FolioMarginOf"]), page_index, ref))
+                continue
             raw = annot.get("/Qingjing") if isinstance(annot, dict) else None
             if not isinstance(raw, str):
                 continue
@@ -47,9 +53,19 @@ def existing_marks(doc):
                 Mark.model_validate({**meta, "segments": [segment]})
             except (ValueError, KeyError, TypeError):
                 continue
+            if meta.get("margin") is not None:
+                try:
+                    meta["margin"] = MarginNote.model_validate(
+                        meta["margin"]
+                    ).model_dump(mode="json")
+                except ValueError:
+                    meta.pop("margin")
             record = found.setdefault(meta["id"], {**meta, "segments": [], "refs": []})
             record["segments"].append(meta["segment"])
             record["refs"].append((page_index, ref))
+    for key, page_index, ref in companions:
+        if key in found:
+            found[key]["refs"].append((page_index, ref))
     return found
 
 
@@ -76,7 +92,58 @@ def appearance(writer, box, draw):
     return DictionaryObject({K("/N"): writer._add_object(form)})
 
 
-def add_segment(writer, mark, segment, index, revision):
+def ensure_font():
+    if LABEL_FONT not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(LABEL_FONT, str(FONT_FILE), asciiReadable=False))
+
+
+def note_lines(text, width, size):
+    with _label_font_lock:
+        ensure_font()
+        return [line for _, line in wordSplit(text, width, LABEL_FONT, size)]
+
+
+def font_appearance(writer, box, draw):
+    with _label_font_lock:
+        ensure_font()
+        return appearance(writer, box, draw)
+
+
+def add_margin(writer, mark, segment, margin, space):
+    left, t, r, b = margin["rect"]
+    corners = [space.point(x, y) for x in (left, r) for y in (t, b)]
+    xs, ys = zip(*corners)
+    box = (min(xs), min(ys), max(xs), max(ys))
+    font = margin["font"] * dist(space.point(0, 0), space.point(1, 0))
+
+    def draw(c):
+        c.translate(*space.point(left, t))
+        c.rotate(space.rotation)
+        c.setFillColorRGB(0.18, 0.32, 0.27)
+        c.setFont(LABEL_FONT, font)
+        for i, line in enumerate(margin["lines"]):
+            c.drawString(0, -(i * 1.32 + 1) * font, line)
+
+    writer.add_annotation(
+        segment.page - 1,
+        DictionaryObject(
+            {
+                K("/Type"): K("/Annot"),
+                K("/Subtype"): K("/FreeText"),
+                K("/Rect"): numbers(box),
+                K("/F"): NumberObject(4),
+                K("/Contents"): TextStringObject(mark.text),
+                K("/T"): TextStringObject("Folio"),
+                K("/NM"): TextStringObject(f"folio-margin-{mark.id}"),
+                K("/FolioMarginOf"): TextStringObject(str(mark.id)),
+                K("/DA"): TextStringObject(f"0.18 0.32 0.27 rg /Helv {font:.2f} Tf"),
+                K("/AP"): font_appearance(writer, box, draw),
+            }
+        ),
+    )
+
+
+def add_segment(writer, mark, segment, index, revision, margin=None):
     page = writer.pages[segment.page - 1]
     space = PageSpace.for_page(page)
     quads = [
@@ -102,6 +169,7 @@ def add_segment(writer, mark, segment, index, revision):
     meta = {
         **mark.model_dump(mode="json", exclude={"segments"}),
         "revision": revision,
+        "margin": margin,
         "segment": segment.model_dump(),
     }
     annotation = DictionaryObject(
@@ -126,13 +194,13 @@ def add_segment(writer, mark, segment, index, revision):
         if mark.kind == "highlight":
             c.setFillAlpha(0.38)
             c.setBlendMode("Multiply")
+            path = c.beginPath()
             for tl, tr, bl, br in quads:
-                path = c.beginPath()
                 path.moveTo(*tl)
                 for pt in (tr, br, bl):
                     path.lineTo(*pt)
                 path.close()
-                c.drawPath(path, fill=1, stroke=0)
+            c.drawPath(path, fill=1, stroke=0, fillMode=1)
         elif mark.kind == "ink":
             c.setStrokeColorRGB(*rgb)
             c.setLineWidth(1.7)
@@ -145,8 +213,6 @@ def add_segment(writer, mark, segment, index, revision):
             c.drawPath(path)
         else:
             tl, tr, bl, _ = quads[0]
-            from math import dist
-
             width, height = dist(tl, tr), dist(tl, bl)
             c.translate(*bl)
             c.rotate(space.rotation)
@@ -176,12 +242,9 @@ def add_segment(writer, mark, segment, index, revision):
     else:
         annotation[K("/DA")] = TextStringObject("0.1 0.13 0.12 rg /Helv 9 Tf")
     if mark.kind == "label":
-        with _label_font_lock:
-            if LABEL_FONT not in pdfmetrics.getRegisteredFontNames():
-                pdfmetrics.registerFont(
-                    TTFont(LABEL_FONT, str(FONT_FILE), asciiReadable=False)
-                )
-            annotation[K("/AP")] = appearance(writer, box, draw)
+        annotation[K("/AP")] = font_appearance(writer, box, draw)
     else:
         annotation[K("/AP")] = appearance(writer, box, draw)
     writer.add_annotation(segment.page - 1, annotation)
+    if index == 0 and margin:
+        add_margin(writer, mark, segment, margin, space)

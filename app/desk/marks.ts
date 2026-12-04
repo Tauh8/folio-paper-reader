@@ -9,6 +9,7 @@ export type Mark = {
   color: string;
   segments: Segment[];
   revision: number;
+  margin?: { page: number; rect: Rect; lines: string[]; font: number } | null;
 };
 export type LibraryInfo = {
   marks: Mark[];

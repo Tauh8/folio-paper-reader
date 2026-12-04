@@ -91,7 +91,7 @@ class LibraryApiTests(unittest.TestCase):
         )
         page = PdfReader(BytesIO(self.client.get(self.url + "/file").content)).pages[0]
         self.assertEqual(
-            [n.get_object()["/Contents"] for n in page.annotations], ["newer"]
+            [n.get_object()["/Contents"] for n in page.annotations], ["newer", "newer"]
         )
         for _ in range(2):
             self.assertEqual(

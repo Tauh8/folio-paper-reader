@@ -11,6 +11,7 @@ import type { PDFViewer } from "pdfjs-dist/types/web/pdf_viewer";
 import { pageLayout, pdfLib } from "./data";
 import { bodyOrder } from "./bodyLayout";
 import { detectRegions, loadRegionIndex, type Region } from "./layoutRegions";
+import { printedLines } from "./selectionGeometry";
 import { enableSelection, type Excerpt } from "./selection";
 
 export type ReaderNavigation = {
@@ -164,6 +165,7 @@ export default function PdfPage(props: Props) {
           ([label, score]) => label === 7 && score >= 0.4,
         );
         let previous: (typeof order)[number] | undefined;
+        const lines = printedLines(order, base.width, base.height);
         for (const a of order) {
           const span = tl.textDivs[a.index];
           span.dataset.col = String(a.col);
@@ -195,6 +197,13 @@ export default function PdfPage(props: Props) {
             span.dataset.script = a.y > previous.y ? "_" : "^";
           }
           span.dataset.line = a.col + "-" + a.line;
+          const line = lines.get(span.dataset.line)!;
+          span.dataset.lineTop = String(line.top);
+          span.dataset.lineBottom = String(line.bottom);
+          span.dataset.lineRight = String(line.right);
+          span.dataset.lineEdge = String(line.edge);
+          if (parseFloat(span.style.getPropertyValue("--rotate")))
+            span.dataset.rotated = "1";
           const x = (a.x + a.w / 2) / base.width,
             y = (a.y - a.h * 0.35) / base.height;
           const equation = equations.findIndex(
@@ -211,6 +220,26 @@ export default function PdfPage(props: Props) {
         el.replaceChildren(frag);
         old?.remove();
         slot.appendChild(el);
+        // Match hit testing to the same PDF advances as the visible page.
+        // PDF.js measures with its canvas font, browser fallback spans may be wider.
+        const pageWidth = el.getBoundingClientRect().width;
+        const scales = order.map((a) => {
+          const span = tl.textDivs[a.index];
+          if (span.dataset.rotated) return 0;
+          const measured = span.getBoundingClientRect().width;
+          const scale =
+            parseFloat(span.style.getPropertyValue("--scale-x")) || 1;
+          return measured > 0
+            ? (scale * (a.w / base.width) * pageWidth) / measured
+            : 0;
+        });
+        order.forEach((a, i) => {
+          if (scales[i] > 0)
+            tl.textDivs[a.index].style.setProperty(
+              "--scale-x",
+              String(scales[i]),
+            );
+        });
         summary.set(n, [layout.columns, !!order.length]);
         if (v.currentPageNumber === n)
           latest.current.onLayout(layout.columns, !!order.length);
