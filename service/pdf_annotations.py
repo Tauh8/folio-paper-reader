@@ -2,6 +2,8 @@
 
 import json
 from io import BytesIO
+from pathlib import Path
+from threading import Lock
 
 from pypdf import PdfReader
 from pypdf.generic import (
@@ -14,13 +16,16 @@ from pypdf.generic import (
     TextStringObject,
 )
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 from mark_models import Mark, Segment
 from pdf_geometry import PageSpace
 
-pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+LABEL_FONT = "Folio-NotoSansSC"
+FONT_FILE = Path(__file__).resolve().parents[1] / "vendor/fonts/NotoSansSC-Regular.ttf"
+# ReportLab's TrueType subset state is document-specific and cannot be shared concurrently.
+_label_font_lock = Lock()
 K = NameObject
 
 
@@ -153,10 +158,10 @@ def add_segment(writer, mark, segment, index, revision):
                 max(
                     1,
                     (width - 4)
-                    / max(0.01, pdfmetrics.stringWidth(mark.text, "STSong-Light", 1)),
+                    / max(0.01, pdfmetrics.stringWidth(mark.text, LABEL_FONT, 1)),
                 ),
             )
-            c.setFont("STSong-Light", size)
+            c.setFont(LABEL_FONT, size)
             c.drawString(2, max(0, (height - size) * 0.5) + size * 0.12, mark.text)
 
     if mark.kind == "highlight":
@@ -170,5 +175,13 @@ def add_segment(writer, mark, segment, index, revision):
         annotation[K("/BS")] = DictionaryObject({K("/W"): FloatObject(1.7)})
     else:
         annotation[K("/DA")] = TextStringObject("0.1 0.13 0.12 rg /Helv 9 Tf")
-    annotation[K("/AP")] = appearance(writer, box, draw)
+    if mark.kind == "label":
+        with _label_font_lock:
+            if LABEL_FONT not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(
+                    TTFont(LABEL_FONT, str(FONT_FILE), asciiReadable=False)
+                )
+            annotation[K("/AP")] = appearance(writer, box, draw)
+    else:
+        annotation[K("/AP")] = appearance(writer, box, draw)
     writer.add_annotation(segment.page - 1, annotation)

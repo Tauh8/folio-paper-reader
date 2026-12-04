@@ -73,6 +73,15 @@ class AnnotationTests(unittest.TestCase):
         )
         self.assertEqual(len(annotations), 3)
         self.assertTrue(all(a["/AP"]["/N"].get_data() for a in annotations))
+        label = next(a for a in annotations if a["/Subtype"] == "/FreeText")
+        fonts = label["/AP"]["/N"]["/Resources"]["/Font"].values()
+        self.assertTrue(
+            any(
+                "/FontFile2" in font.get_object()["/FontDescriptor"]
+                for font in fonts
+                if "/FontDescriptor" in font.get_object()
+            )
+        )
         self.assertTrue(self.path.read_bytes().startswith(self.original))
         self.assertEqual(
             (self.state / "originals/example.pdf").read_bytes(), self.original
