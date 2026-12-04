@@ -185,6 +185,14 @@ async function selectMeasuredLines(reverse = false, via = null) {
     );
   }
   await page.mouse.move(...(reverse ? start : end), { steps: 12 });
+  // WebKit can deliver the last pointer event before selectionchange paints.
+  // The previous pointer position can also cover exactly three lines.
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
   const bands = page.locator(".selection-bands rect");
   await page.waitForFunction(
     () => document.querySelectorAll(".selection-bands rect").length === 3,
