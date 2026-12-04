@@ -175,7 +175,15 @@ async function selectMeasuredLines(reverse = false, via = null) {
   );
   await page.mouse.move(...(reverse ? end : start));
   await page.mouse.down();
-  if (via) await page.mouse.move(...via, { steps: 8 });
+  if (via) {
+    await page.mouse.move(...via, { steps: 8 });
+    assert.equal(
+      await page
+        .locator(".pdf-margin-note")
+        .evaluate((el) => getComputedStyle(el).pointerEvents),
+      "none",
+    );
+  }
   await page.mouse.move(...(reverse ? start : end), { steps: 12 });
   const bands = page.locator(".selection-bands rect");
   await page.waitForFunction(
@@ -237,7 +245,7 @@ async function marginalNotes() {
     via = [box.x + box.width / 2, box.y + box.height / 2];
   assert.ok(via[0] > 0 && via[1] < 850);
   assert.equal(
-    await note.evaluate((el) => getComputedStyle(el).pointerEvents),
+    await note.evaluate((el) => getComputedStyle(el).userSelect),
     "none",
   );
   const [req] = await Promise.all([
@@ -257,7 +265,8 @@ async function marginalNotes() {
     return data.getData("text/plain");
   });
   assert.equal(copied, text);
-  await page.locator(".pdf-note-pin").first().click();
+  assert.equal(await page.locator(".pdf-note-pin").count(), 0);
+  await note.click();
   await page
     .locator(".mark-dialog textarea")
     .fill("长批注需要打开全文查看。".repeat(5));

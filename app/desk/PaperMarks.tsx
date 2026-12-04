@@ -104,7 +104,7 @@ function PageLayer({
   const pins = new Map<string, { at: Rect; notes: Mark[] }>();
   for (const { mark, segment } of highlights) {
     const r = segment.rects[0];
-    if (!r || mark.id === "preview") continue;
+    if (!r || mark.id === "preview" || mark.margin?.page === page) continue;
     const key = r
       .slice(0, 2)
       .map((n) => n.toFixed(4))
@@ -171,17 +171,18 @@ function PageLayer({
         (mark) =>
           mark.margin &&
           mark.margin.page === page && (
-            <div
+            <button
               key={mark.id}
               className="pdf-margin-note"
-              aria-hidden="true"
+              aria-label={"查看批注：" + mark.text}
+              onClick={() => inspect([mark])}
               style={{
                 ...rectStyle(mark.margin.rect),
                 fontSize: mark.margin.font * 100 + "cqw",
               }}
             >
               {mark.margin.lines.join("\n")}
-            </div>
+            </button>
           ),
       )}
       {[...pins.entries()].map(([key, { at, notes }]) => (
