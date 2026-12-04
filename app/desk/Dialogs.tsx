@@ -197,7 +197,10 @@ export function ImportDialog({
   folders: string[];
   initial: string;
   close: () => void;
-  onImport: (files: File[], folder: string) => Promise<string[]>;
+  onImport: (
+    files: File[],
+    folder: string,
+  ) => Promise<{ file: File; reason: string }[]>;
 }) {
   const [folder, setFolder] = useState(initial),
     [files, setFiles] = useState<File[]>([]),
@@ -229,7 +232,10 @@ export function ImportDialog({
           hidden
           multiple
           accept="application/pdf,.pdf"
-          onChange={(e) => add(Array.from(e.target.files || []))}
+          onChange={(e) => {
+            add(Array.from(e.target.files || []));
+            e.target.value = "";
+          }}
         />
         <button
           className={"dropzone " + (drag ? "over" : "")}
@@ -243,12 +249,13 @@ export function ImportDialog({
           onDrop={(e) => {
             e.preventDefault();
             setDrag(false);
+            if (busy) return;
             add(Array.from(e.dataTransfer.files));
           }}
         >
           <UploadCloud size={32} />
           <strong>选择或拖入 PDF 文件</strong>
-          <small>支持批量导入，文件保存在此浏览器中</small>
+          <small>支持批量导入 PDF</small>
         </button>
         {files.length > 0 && (
           <ul className="file-list">
@@ -270,7 +277,11 @@ export function ImportDialog({
         )}
         <label>
           保存到
-          <select value={folder} onChange={(e) => setFolder(e.target.value)}>
+          <select
+            disabled={busy}
+            value={folder}
+            onChange={(e) => setFolder(e.target.value)}
+          >
             <option value="">未分类</option>
             {folders.map((f) => (
               <option key={f}>{f}</option>
@@ -294,8 +305,12 @@ export function ImportDialog({
               try {
                 const failed = await onImport(files, folder);
                 if (failed.length) {
-                  setFiles(files.filter((f) => failed.includes(f.name)));
-                  setErr("部分文件导入失败，请检查文件是否加密或损坏。");
+                  setFiles(failed.map((f) => f.file));
+                  setErr(
+                    failed
+                      .map((f) => f.file.name + " · " + f.reason)
+                      .join("；"),
+                  );
                 } else close();
               } catch {
                 setErr("导入失败，请检查浏览器存储空间。");

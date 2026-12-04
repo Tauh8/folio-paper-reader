@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
 export const metadata: Metadata = {
-  title: "青鲸研读 · 论文工作台",
+  title: "Folio · 论文工作台",
   description: "管理和阅读学术文献，划词翻译，结合论文原文提问。",
-  icons: { icon: "/favicon.svg" },
+  icons: {
+    icon: { url: "/favicon.svg?brand=folio", type: "image/svg+xml", sizes: "any" },
+  },
 };
 export default function RootLayout({
   children,

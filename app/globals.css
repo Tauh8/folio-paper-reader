@@ -649,10 +649,9 @@ button svg {
 .table-line {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(110px, 1fr) minmax(104px, 15%) minmax(
-      45px,
-      7%
-    ) 67px;
+  grid-template-columns:
+    minmax(110px, 1fr) minmax(104px, 15%) minmax(45px, 7%)
+    67px;
   column-gap: 14px;
   padding: 0 17px;
 }
@@ -1979,16 +1978,13 @@ button svg {
   gap: 8px;
 }
 .wordmark {
-  font-size: 17px;
+  flex: none;
   padding: 0;
-  color: #17181a;
 }
 .wordmark img {
-  height: 24px;
-  width: 24px;
-}
-.wordmark b {
-  font-weight: 680;
+  display: block;
+  height: 32px;
+  width: auto;
 }
 .head-right {
   gap: 16px;
@@ -2262,10 +2258,9 @@ button svg {
 }
 .native-row {
   display: grid;
-  grid-template-columns: 19px minmax(160px, 1.35fr) minmax(
-      140px,
-      1.15fr
-    ) minmax(66px, 0.29fr) minmax(88px, 0.39fr) 94px;
+  grid-template-columns:
+    19px minmax(160px, 1.35fr) minmax(140px, 1.15fr)
+    minmax(66px, 0.29fr) minmax(88px, 0.39fr) 94px;
   gap: 10px;
   align-items: center;
   padding: 0 11px;
@@ -2835,7 +2830,12 @@ button svg {
   .library-filters {
     max-width: 100%;
   }
+  .native .doc-tools .desktop-panel-toggle {
+    display: none;
+  }
   .native .doc-tools {
+    overflow-x: auto;
+    scrollbar-width: thin;
     gap: 2px;
   }
   .native .mobile-assistant {
@@ -2866,8 +2866,8 @@ button svg {
   .local-account {
     display: none;
   }
-  .wordmark {
-    font-size: 14px;
+  .wordmark img {
+    height: 28px;
   }
   .head-right button {
     font-size: 12px;
@@ -2925,4 +2925,548 @@ button svg {
     justify-content: flex-start;
     gap: 13px;
   }
+}
+.folder-branch {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.folder-branch .nav-item {
+  min-width: 0;
+  flex: 1;
+}
+.folder-expand {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 28px;
+  padding: 0;
+  color: #6b727c;
+}
+.folder-expand svg {
+  height: 13px;
+  width: 13px;
+}
+.folder-expand[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.folder-expand + .nav-item {
+  padding-left: 1px;
+}
+
+.pdf-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.native .continuous {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 3px 0 10px;
+  text-align: left;
+  overflow-anchor: none;
+}
+.canvas-area.continuous > .pdfViewer {
+  display: block !important;
+  min-width: 100%;
+  width: max-content;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+.continuous .page {
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  position: relative;
+  isolation: isolate;
+  margin: 0 auto 10px;
+  background: white;
+  box-shadow: 0 1px 4px #21263035;
+}
+.continuous .canvasWrapper {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.continuous .canvasWrapper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.continuous .paper-selection {
+  inset: 0;
+  z-index: 1;
+}
+.continuous .dummyPage {
+  width: 0;
+  height: var(--viewer-container-height);
+}
+.pdf-error {
+  position: absolute;
+  top: 0;
+  padding: 8px;
+  background: white;
+}
+.native-translation {
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+/* PDF subsets can draw a visible missing glyph for U+0020. Only spaces
+   come from this face, so prose and formulae retain their PDF typefaces. */
+@font-face {
+  font-family: ExcerptSpace;
+  src:
+    local("Arial"),
+    local("Liberation Sans"),
+    url("/pdfjs/standard_fonts/LiberationSans-Regular.ttf") format("truetype");
+  unicode-range: U+0020, U+00A0;
+}
+.native blockquote.original-excerpt {
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: #24292d;
+}
+.excerpt-equation {
+  position: relative;
+}
+.excerpt-equation .equation-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.excerpt-equation img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+.translated .katex,
+.message .katex {
+  font-size: 1.04em;
+}
+.translated .katex-display,
+.message .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.native-translation.split-translation {
+  display: grid;
+  grid-template-rows: minmax(0, 1.12fr) minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0;
+}
+.split-translation section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: 12px 14px 0;
+}
+.split-translation .original-section {
+  border-top: 1px solid #e3e7e5;
+}
+.split-translation .selection-label {
+  flex: none;
+  margin: 0 0 7px;
+}
+.translation-scroll,
+.original-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+  padding: 0 2px 10px 0;
+}
+.original-scroll blockquote {
+  margin: 0;
+}
+
+.paper-mark-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.pdf-mark-host,
+.paper-marks,
+.ink-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pdf-mark-host {
+  z-index: 5;
+}
+.paper-marks.drawing {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+.ink-layer polyline {
+  fill: none;
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.ink-layer .ink-hit {
+  pointer-events: stroke;
+  stroke-width: 9px;
+  cursor: pointer;
+}
+.delete-mark {
+  margin-right: auto;
+  color: #a43131;
+}
+.pdf-mark-label {
+  position: absolute;
+}
+/* Composite all highlights once, including overlapping notes on the same lines. */
+.pdf-highlight-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.28;
+}
+.pdf-mark-host {
+  mix-blend-mode: multiply;
+}
+.pdf-mark-label {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  overflow: hidden;
+  white-space: normal;
+  border: 0;
+  border-radius: 2px;
+  padding: 1px 4px;
+  text-align: left;
+  line-height: 1.1;
+  font-size: clamp(8px, 1vw, 13px);
+  color: #26362e;
+}
+.pdf-mark-label:active {
+  cursor: grabbing;
+}
+.drawing .pdf-mark-label {
+  pointer-events: none;
+}
+.mark-dialog {
+  padding: 16px 22px 22px;
+  display: grid;
+  gap: 14px;
+  color: #25352e;
+  font-size: 14px;
+  max-height: 75vh;
+  overflow: auto;
+  text-align: left;
+  white-space: normal;
+}
+.mark-dialog label {
+  display: block;
+}
+.mark-dialog textarea {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  min-height: 78px;
+  resize: vertical;
+  border: 1px solid #cdd9d2;
+  border-radius: 5px;
+  padding: 8px;
+  font: inherit;
+}
+.mark-dialog blockquote {
+  margin: 0;
+  padding: 9px 12px;
+  border-left: 3px solid #93b9a8;
+  background: #f3f7f5;
+  max-height: 110px;
+  overflow: auto;
+}
+.mark-palette,
+.mark-row,
+.paper-file-actions a,
+.paper-file-actions button,
+.answer-note,
+.chat-latest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mark-palette button {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+.mark-palette button[aria-pressed="true"] {
+  outline: 2px solid #356c58;
+  outline-offset: 2px;
+}
+.mark-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.mark-row button,
+.paper-file-actions button,
+.paper-file-actions a {
+  text-align: left;
+  padding: 8px;
+}
+.mark-row button:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mark-row small {
+  color: #587265;
+}
+.paper-file-actions {
+  display: grid;
+  gap: 4px;
+}
+.paper-file-actions svg {
+  width: 18px;
+}
+.selection-actions {
+  display: flex;
+  gap: 7px;
+  flex: none;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+.selection-actions button,
+.align-selection,
+.continue-answer,
+.answer-note {
+  font-size: 12px;
+  color: #296e57;
+  background: #edf5f1;
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.align-selection {
+  align-self: flex-start;
+  margin: 4px 0;
+}
+.selection-actions button:disabled {
+  opacity: 0.45;
+}
+.chat-slot,
+.assistant-conversation {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.chat-slot[hidden] {
+  display: none;
+}
+.assistant-conversation {
+  position: relative;
+}
+.native .assistant-conversation .chat-log {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  flex: 1;
+}
+.chat-latest {
+  align-self: center;
+  font-size: 12px;
+  color: #316c53;
+  border: 1px solid #cddbd3;
+  background: white;
+  border-radius: 16px;
+  padding: 4px 9px;
+}
+.chat-status,
+.continue-answer {
+  padding: 4px 12px;
+  font-size: 12px;
+}
+.composer label {
+  font-size: 12px;
+}
+.paper-markdown {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.paper-markdown p {
+  margin: 0.35em 0 0.65em;
+}
+.paper-markdown :first-child {
+  margin-top: 0;
+}
+.paper-markdown h1,
+.paper-markdown h2,
+.paper-markdown h3 {
+  font-size: 1.12em;
+  margin: 0.8em 0 0.45em;
+}
+.paper-markdown ul,
+.paper-markdown ol {
+  padding-left: 1.4em;
+}
+.paper-markdown ul {
+  list-style: disc;
+}
+.paper-markdown ol {
+  list-style: decimal;
+}
+.paper-markdown pre,
+.paper-markdown .katex-display {
+  max-width: 100%;
+  overflow: auto;
+}
+.paper-markdown pre {
+  background: #f1f4f3;
+  border-radius: 5px;
+  padding: 8px;
+  white-space: pre;
+}
+.paper-markdown table {
+  display: block;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.paper-markdown td,
+.paper-markdown th {
+  border: 1px solid #d6dfdb;
+  padding: 3px 6px;
+}
+.paper-diagram {
+  margin: 10px 0;
+  min-width: 0;
+  border: 1px solid #d9e4df;
+  border-radius: 8px;
+  background: white;
+  overflow: hidden;
+}
+.diagram-toolbar,
+.diagram-tools,
+.diagram-sheet header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.diagram-toolbar {
+  justify-content: flex-end;
+  background: #f6f9f7;
+}
+.diagram-toolbar button,
+.diagram-tools button,
+.diagram-sheet button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #24644e;
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+.diagram-toolbar button:hover,
+.diagram-sheet button:hover,
+.diagram-tools button:hover {
+  background: #e7f1eb;
+}
+.diagram-preview {
+  overflow: auto;
+  padding: 8px;
+}
+.paper-diagram figcaption,
+.paper-diagram details {
+  padding: 7px 10px;
+  font-size: 12px;
+  color: #50655a;
+}
+.diagram-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(96vw, 1100px);
+  height: min(90dvh, 900px);
+  padding: 0;
+  border: 1px solid #cbd9d0;
+  border-radius: 12px;
+  background: white;
+  color: #20372c;
+  box-shadow: 0 12px 65px #0003;
+}
+.diagram-dialog::backdrop {
+  background: #162a2399;
+}
+.diagram-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.diagram-sheet header {
+  flex: none;
+  border-bottom: 1px solid #dae5dd;
+}
+.diagram-sheet header strong {
+  flex: 1;
+}
+.diagram-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+}
+.diagram-image > svg,
+.message.assistant .diagram-image > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: auto;
+}
+.diagram-viewport:not(.actual) .diagram-image {
+  height: 100%;
+}
+.diagram-viewport:not(.actual) .diagram-image > svg {
+  max-width: none !important;
+  width: 100%;
+  height: 100%;
+}
+@media (max-width: 760px) {
+  .paper-mark-tools .tool {
+    padding: 3px;
+    width: 26px;
+  }
+  .doc-tools .zoom-control,
+  .doc-tools .star {
+    display: none;
+  }
+}
+.message > .paper-markdown {
+  white-space: normal;
+}
+.pdf-note-pin {
+  position: absolute;
+  pointer-events: auto;
+  transform: translateX(-100%);
+  padding: 2px;
+  border-radius: 3px;
+  color: #28503f;
+  line-height: 0;
+}
+.drawing .pdf-note-pin,
+.label-ghost {
+  pointer-events: none;
 }

@@ -1,3 +1,4 @@
+import { readSubsetText } from "./pdfText";
 import seeds from "./papers.json";
 import type {
   PDFDocumentProxy,
@@ -16,9 +17,12 @@ export type Paper = {
   pdfUrl: string;
   folder: string;
   outline: Outline[];
+  translatedTitle?: string;
+  kind?: string;
   license?: string;
   licenseUrl?: string;
 };
+export type Catalog = { papers: Paper[]; folders: string[] };
 export const samples: Paper[] = seeds;
 export const defaultFolders = ["自然语言处理", "计算机视觉", "机器学习"];
 export type State = {
@@ -118,13 +122,21 @@ export async function parsePdf(blob: Blob) {
   return lib.getDocument({
     data: await blob.arrayBuffer(),
     isEvalSupported: false,
+    fontExtraProperties: true,
     cMapUrl: "/pdfjs/cmaps/",
     cMapPacked: true,
     standardFontDataUrl: "/pdfjs/standard_fonts/",
     wasmUrl: "/pdfjs/wasm/",
   }).promise;
 }
-export async function openPdf(p: Paper, signal: AbortSignal) {
+export async function openPdf(
+  p: Pick<Paper, "id" | "pdfUrl">,
+  signal: AbortSignal,
+) {
+  const fileUrl = "/api/library/papers/" + encodeURIComponent(p.id);
+  const copy = await fetch(fileUrl + "/file", { signal, cache: "no-store" });
+  if (copy.ok && copy.headers.get("content-type")?.includes("application/pdf"))
+    return parsePdf(await copy.blob());
   let b = await fileGet(p.id);
   if (!b) {
     if (!p.pdfUrl) throw new Error("此浏览器中找不到该文件，请重新导入 PDF。");
@@ -140,6 +152,15 @@ export async function openPdf(p: Paper, signal: AbortSignal) {
     if (!r.ok) throw new Error("原文下载失败，请检查网络后重试。");
     b = await r.blob();
     if (!signal.aborted) await fileSave(p.id, b).catch(() => {});
+  }
+  if (copy.status === 404) {
+    const r = await fetch(fileUrl + "/import", {
+      method: "POST",
+      headers: { "X-Reader-Action": "1", "Content-Type": "application/pdf" },
+      body: b,
+      signal,
+    });
+    if (!r.ok) throw Error("无法将 PDF 存入网站文献库");
   }
   return parsePdf(b);
 }
@@ -180,8 +201,99 @@ export type Placed = {
   line: number;
   prefix: string;
 };
+function findGutter(rows: Placed[][], width: number) {
+  const lines = rows.map((row) => {
+    const runs: { left: number; right: number }[] = [];
+    for (const span of row) {
+      const last = runs[runs.length - 1];
+      if (last && span.x - last.right < Math.max(3, span.h * 0.65)) {
+        last.right = Math.max(last.right, span.x + span.w);
+      } else {
+        runs.push({ left: span.x, right: span.x + span.w });
+      }
+    }
+    return { y: row[0].y, runs };
+  });
+  let split = 0,
+    best = 0;
+  const margin = width * 0.007;
+  for (let k = 38; k <= 62; k++) {
+    const x = (width * k) / 100;
+    const left: number[] = [],
+      right: number[] = [];
+    let crossing = 0;
+    for (const line of lines) {
+      if (line.runs.some((r) => r.left < x - margin && r.right > x + margin)) {
+        crossing++;
+        continue;
+      }
+      // Long lines ending or starting beside the gutter are stronger evidence
+      // of body columns than short numbers scattered across a plot or table.
+      const substantial = line.runs.filter(
+        (r) => r.right - r.left >= width * 0.17,
+      );
+      if (
+        substantial.some(
+          (r) => r.right <= x + margin && r.right >= x - width * 0.13,
+        )
+      )
+        left.push(line.y);
+      if (
+        substantial.some(
+          (r) => r.left >= x - margin && r.left <= x + width * 0.13,
+        )
+      )
+        right.push(line.y);
+    }
+    if (left.length < 3 || right.length < 3) continue;
+    const overlap =
+      Math.min(left[left.length - 1], right[right.length - 1]) -
+      Math.max(left[0], right[0]);
+    if (overlap < width * 0.04) continue;
+    const score =
+      Math.min(left.length, right.length) -
+      crossing * 0.85 -
+      Math.abs(k - 50) * 0.12;
+    if (score > best && score >= 2) {
+      best = score;
+      split = x;
+    }
+  }
+  return split;
+}
 export async function pageLayout(page: PDFPageProxy, smart = true) {
   const content = await page.getTextContent();
+  const suspect = content.items.filter(
+    (item): item is TextItem =>
+      "str" in item && /[!"#$%\uFFFF\uFFFD]/u.test(item.str),
+  );
+  if (suspect.some((item) => !page.commonObjs.has(item.fontName)))
+    await page.getOperatorList();
+  const repaired = new Set<TextItem>();
+  for (const item of suspect) {
+    if (!page.commonObjs.has(item.fontName)) continue;
+    const font = page.commonObjs.get(item.fontName);
+    const em = Math.hypot(item.transform[0], item.transform[1]);
+    const text = readSubsetText(item.str, (1000 * item.width) / em, font);
+    if (text !== item.str) {
+      repaired.add(item);
+      item.str = text;
+    }
+  }
+  // Repaired letters need the alphabetic subset of the same typeface.
+  const faces = new Map<string, string>();
+  const faceName = (id: string) =>
+    page.commonObjs.has(id)
+      ? page.commonObjs.get(id).name?.replace(/^[A-Z]{6}\+/, "")
+      : undefined;
+  if (repaired.size) {
+    for (const item of content.items) {
+      if ("str" in item && /[a-z]{3}/i.test(item.str) && !repaired.has(item)) {
+        const name = faceName(item.fontName);
+        if (name) faces.set(name, item.fontName);
+      }
+    }
+  }
   const v = page.getViewport({ scale: 1 });
   const entries: Placed[] = content.items
     .filter((a): a is TextItem => "str" in a)
@@ -208,7 +320,14 @@ export async function pageLayout(page: PDFPageProxy, smart = true) {
     let row = rows[rows.length - 1];
     if (
       !row ||
-      Math.abs(row[0].y - a.y) > Math.max(2, Math.min(row[0].h, a.h) * 0.35)
+      Math.abs(row[0].y - a.y) >
+        Math.max(
+          2,
+          Math.min(row[0].h, a.h) *
+            (Math.min(row[0].h, a.h) < Math.max(row[0].h, a.h) * 0.88
+              ? 0.62
+              : 0.35),
+        )
     ) {
       row = [];
       rows.push(row);
@@ -216,48 +335,26 @@ export async function pageLayout(page: PDFPageProxy, smart = true) {
     row.push(a);
   }
   rows.forEach((row) => row.sort((a, b) => a.x - b.x));
-  let split = 0,
-    best = 0;
-  if (smart) {
-    for (let k = 38; k <= 62; k++) {
-      const x = (v.width * k) / 100;
-      let pair = 0,
-        cut = 0;
-      const band = v.width * 0.009;
-      for (const row of rows) {
-        const crossing = row.some(
-          (a) => a.x < x - band && a.x + a.w > x + band,
-        );
-        if (crossing) {
-          cut++;
-          continue;
-        }
-        if (
-          row.some((a) => a.x + a.w <= x + band) &&
-          row.some((a) => a.x >= x - band)
-        )
-          pair++;
-      }
-      const score = pair - cut * 0.65 - Math.abs(k - 50) * 0.1;
-      if (
-        pair >= 3 &&
-        score > best &&
-        score >= Math.max(2, rows.length * 0.09)
-      ) {
-        best = score;
-        split = x;
-      }
-    }
-  }
+  // Count independent runs of text on each side. Captions, figures and
+  // unequal font sizes frequently put the two columns on different baselines.
+  const split = smart ? findGutter(rows, v.width) : 0;
+  const abstract =
+    page.pageNumber === 1
+      ? rows.find((row) =>
+          row.some((a) => /^abstract[.:]?$/i.test(a.item.str.trim())),
+        )?.[0].y
+      : undefined;
   const order: Placed[] = [];
   let right: Placed[] = [];
   rows.forEach((row, i) => {
     const wide =
-      split &&
-      row.some(
-        (a) =>
-          a.x < split - v.width * 0.009 && a.x + a.w > split + v.width * 0.009,
-      );
+      (abstract !== undefined && row[0].y < abstract - 2) ||
+      (split &&
+        row.some(
+          (a) =>
+            a.x < split - v.width * 0.009 &&
+            a.x + a.w > split + v.width * 0.009,
+        ));
     if (wide) {
       order.push(...right);
       right = [];
@@ -282,72 +379,12 @@ export async function pageLayout(page: PDFPageProxy, smart = true) {
     }
     prev = a;
   }
-  return { content, order, columns: !!split };
+  return {
+    content,
+    order,
+    columns: !!split,
+    excerptFace: (item: TextItem) =>
+      repaired.has(item) ? faces.get(faceName(item.fontName)) : item.fontName,
+  };
 }
-export function cleanText(s: string) {
-  return s
-    .replace(/\u00ad/g, "")
-    .replace(/([A-Za-z]{2,})-\s*\n\s*([a-z])/g, "$1$2")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-export async function pageText(doc: PDFDocumentProxy, n: number) {
-  const { order } = await pageLayout(await doc.getPage(n));
-  return cleanText(order.map((a) => a.prefix + a.item.str).join(""));
-}
-export async function streamAI(
-  action: "translate" | "ask",
-  payload: object,
-  signal: AbortSignal,
-  update: (s: string) => void,
-) {
-  const r = await fetch("/api/reader/" + action, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-  });
-  if (!r.ok)
-    throw new Error(
-      ((await r.json().catch(() => ({}))) as { error?: string }).error ||
-        "请求失败，请重试。",
-    );
-  if (!r.body) throw new Error("翻译源没有返回内容。");
-  const reader = r.body.getReader(),
-    dec = new TextDecoder();
-  let buffer = "",
-    out = "",
-    done = false;
-  function line(s: string) {
-    if (!s.startsWith("data:")) return;
-    const raw = s.slice(5).trim();
-    if (!raw) return;
-    if (raw === "[DONE]") {
-      done = true;
-      return;
-    }
-    const obj = JSON.parse(raw);
-    if (obj.error) throw new Error("翻译源中断了响应，请重试。");
-    const choice = obj.choices?.[0];
-    if (choice?.delta?.content) {
-      out += choice.delta.content;
-      update(out);
-    }
-    if (choice?.finish_reason) done = true;
-  }
-  try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      buffer += dec.decode(chunk.value, { stream: true });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || "";
-      lines.forEach(line);
-    }
-    line(buffer + dec.decode());
-  } finally {
-    reader.releaseLock();
-  }
-  if (!done || !out.trim()) throw new Error("响应未完整返回，请重试。");
-  return out;
-}
+export { streamAI } from "./translationStream";

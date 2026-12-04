@@ -1,0 +1,95 @@
+"use client";
+import { useMemo, useState } from "react";
+import { readLocal, saveLocal } from "./data";
+import { ChevronRight, Folder } from "lucide-react";
+
+type Branch = { name: string; path: string; children: Map<string, Branch> };
+export default function FolderTree({
+  ready,
+  folders,
+  active,
+  onOpen,
+}: {
+  ready: boolean;
+  folders: string[];
+  active: string;
+  onOpen: (path: string) => void;
+}) {
+  const initial = folders.filter((f) => !f.includes(" / "));
+  const saved = () =>
+    new Set(ready ? readLocal("expandedFolders", initial) : initial);
+  const [expanded, setExpanded] = useState(saved);
+  const [lastView, setLastView] = useState("");
+  if (lastView !== active) {
+    setLastView(active);
+    if (active.startsWith("folder:")) {
+      const names = active.slice(7).split(" / "),
+        next = new Set(expanded);
+      for (let i = 1; i < names.length; i++)
+        next.add(names.slice(0, i).join(" / "));
+      setExpanded(next);
+    }
+  }
+  const roots = useMemo(() => {
+    const root = new Map<string, Branch>();
+    for (const folder of folders) {
+      let nodes = root,
+        path = "";
+      for (const name of folder.split(" / ")) {
+        path = path ? path + " / " + name : name;
+        if (!nodes.has(name))
+          nodes.set(name, { name, path, children: new Map() });
+        nodes = nodes.get(name)!.children;
+      }
+    }
+    return root;
+  }, [folders]);
+  function toggle(path: string) {
+    setExpanded((old) => {
+      const next = new Set(old);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      saveLocal("expandedFolders", [...next]);
+      return next;
+    });
+  }
+  function rows(nodes: Map<string, Branch>, depth: number): React.ReactNode {
+    return Array.from(nodes.values(), (node) => (
+      <div key={node.path}>
+        <div
+          className="folder-branch"
+          style={{ paddingLeft: Math.min(depth, 3) * 8 }}
+        >
+          {node.children.size > 0 && (
+            <button
+              className="folder-expand"
+              aria-label={
+                (expanded.has(node.path) ? "收起" : "展开") + node.name
+              }
+              aria-expanded={expanded.has(node.path)}
+              onClick={() => toggle(node.path)}
+            >
+              <ChevronRight size={13} />
+            </button>
+          )}
+          <button
+            className={
+              "nav-item " + (active === "folder:" + node.path ? "active" : "")
+            }
+            title={node.path}
+            onClick={() => {
+              onOpen(node.path);
+              if (node.children.size && !expanded.has(node.path))
+                toggle(node.path);
+            }}
+          >
+            <Folder />
+            <span>{node.name}</span>
+          </button>
+        </div>
+        {expanded.has(node.path) && rows(node.children, depth + 1)}
+      </div>
+    ));
+  }
+  return <div className="folder-tree">{rows(roots, 0)}</div>;
+}

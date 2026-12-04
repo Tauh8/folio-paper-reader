@@ -1,5 +1,12 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   LibraryBig,
   Clock3,
@@ -28,6 +35,7 @@ import {
   blank,
   samples,
   type Paper,
+  type Catalog,
   type State,
   type Source,
   defaultSource,
@@ -41,7 +49,11 @@ import {
   streamAI,
 } from "./data";
 import { Modal, SourceDialog, ImportDialog } from "./Dialogs";
+import Image from "next/image";
 import Reader from "./Reader";
+import FileActions from "./FileActions";
+import { libraryUrl } from "./marks";
+import FolderTree from "./FolderTree";
 type View = "all" | "recent" | "stars" | string;
 const coverNames: Record<string, string> = {
   attention: "Transformer",
@@ -56,11 +68,45 @@ function PdfMark() {
   );
 }
 
-export default function Desk() {
-  const [state, setState] = useState<State>(blank),
-    [ready, setReady] = useState(false),
+const noopSubscribe = () => () => {};
+function setRoute(hash: string) {
+  window.location.hash = hash;
+}
+function readRoute() {
+  try {
+    return decodeURIComponent(
+      window.location.hash.match(/^#read\/(.+)$/)?.[1] || "",
+    );
+  } catch {
+    return "";
+  }
+}
+export default function Desk({ catalog }: { catalog?: Catalog }) {
+  const ready = useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false,
+  );
+  return (
+    <Workspace
+      key={ready ? "client" : "preview"}
+      catalog={catalog}
+      ready={ready}
+    />
+  );
+}
+function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
+  const defaultState = useMemo(
+    () => (catalog ? { ...blank, folders: catalog.folders } : blank),
+    [catalog],
+  );
+  const [state, showState] = useState<State>(() =>
+      ready
+        ? { ...defaultState, ...readLocal("library", defaultState) }
+        : defaultState,
+    ),
     [view, setView] = useState<View>("all"),
-    [active, setActive] = useState(""),
+    [active, setActive] = useState(ready ? readRoute : ""),
     [initialTab, setInitialTab] = useState<"translate" | "ask">("translate"),
     [query, setQuery] = useState(""),
     [sort, setSort] = useState("default"),
@@ -73,7 +119,16 @@ export default function Desk() {
     [mobileNav, setMobileNav] = useState(false),
     [toast, setToast] = useState(""),
     [folderError, setFolderError] = useState("");
-  const [openIds, setOpenIds] = useState<string[]>([]),
+  const [openIds, setOpenIds] = useState<string[]>(() =>
+      ready
+        ? [
+            ...new Set([
+              ...readLocal<string[]>("open-tabs", []),
+              ...(active ? [active] : []),
+            ]),
+          ]
+        : [],
+    ),
     [selected, setSelected] = useState<string[]>([]),
     [sideFold, setSideFold] = useState(false),
     [listPage, setListPage] = useState(1),
@@ -86,23 +141,24 @@ export default function Desk() {
     vit: "一张图像等于 16×16 个词：大规模图像识别中的 Transformer",
     layernorm: "层归一化",
     adam: "Adam：一种随机优化方法",
+    ...(ready ? readLocal("translated-titles", {}) : {}),
   });
   const search = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const papers = [...state.added, ...samples]
+  const folders = catalog
+    ? Array.from(new Set([...catalog.folders, ...state.folders]))
+    : state.folders;
+  const papers = [...state.added, ...(catalog?.papers ?? samples)]
     .filter((p) => !state.removed.includes(p.id))
     .map((p) => ({ ...p, folder: state.moved[p.id] ?? p.folder }));
   const paper = papers.find((p) => p.id === active);
-  function notify(msg: string) {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(""), 3200);
-  }
+  }, []);
   useEffect(() => {
-    setState({ ...blank, ...readLocal("library", blank) });
-    setOpenIds(readLocal("open-tabs", []));
-    setTitles((t) => ({ ...t, ...readLocal("translated-titles", {}) }));
-    setReady(true);
+    if (!ready) return;
     fetch("/api/reader/source")
       .then((r) => r.json() as Promise<Source>)
       .then((v) => {
@@ -110,31 +166,54 @@ export default function Desk() {
       })
       .catch(() => {});
     function hash() {
-      try {
-        setActive(
-          decodeURIComponent(location.hash.match(/^#read\/(.+)$/)?.[1] || ""),
-        );
-      } catch {
-        setActive("");
-      }
+      const id = readRoute();
+      setActive(id);
+      if (id) setOpenIds((old) => (old.includes(id) ? old : [...old, id]));
     }
-    hash();
     window.addEventListener("hashchange", hash);
     return () => window.removeEventListener("hashchange", hash);
-  }, []);
+  }, [ready]);
+  const memoryState = useRef(state);
+  const unsaved = useRef(false);
   useEffect(() => {
-    if (ready)
+    if (!ready) return;
+    function sync() {
+      if (unsaved.current) return;
+      const latest = { ...defaultState, ...readLocal("library", defaultState) };
+      memoryState.current = latest;
+      showState(latest);
+    }
+    const change = (event: StorageEvent) => {
+      if (event.key === "whale.library" || event.key === null) sync();
+    };
+    window.addEventListener("storage", change);
+    sync();
+    return () => window.removeEventListener("storage", change);
+  }, [ready, defaultState]);
+  function setState(change: (previous: State) => State) {
+    function commit() {
+      const previous = unsaved.current
+        ? memoryState.current
+        : { ...defaultState, ...readLocal("library", defaultState) };
+      const next = change(previous);
+      memoryState.current = next;
       try {
-        saveLocal("library", state);
+        saveLocal("library", next);
+        unsaved.current = false;
       } catch {
-        notify("浏览器存储已满，文献状态无法保存。");
+        unsaved.current = true;
+        notify("浏览器存储已满，文献状态暂存于当前窗口。");
       }
-  }, [state, ready]);
+      showState(next);
+    }
+    if (navigator.locks) void navigator.locks.request("whale.library", commit);
+    else commit();
+  }
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
-        if (location.hash) location.hash = "";
+        if (location.hash) setRoute("");
         setTimeout(() => search.current?.focus(), 50);
       }
       if (e.key === "Escape") {
@@ -154,25 +233,21 @@ export default function Desk() {
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [menu]);
   useEffect(() => {
-    if (active)
-      setOpenIds((old) => (old.includes(active) ? old : [...old, active]));
-  }, [active]);
-  useEffect(() => {
     if (ready)
       try {
         saveLocal("open-tabs", openIds);
       } catch {}
   }, [ready, openIds]);
-  useEffect(() => {
+  function resetList() {
     setListPage(1);
     setSelected([]);
-  }, [view, query, sort]);
+  }
   function open(p: Paper, tab: "translate" | "ask" = "translate") {
     setInitialTab(tab);
     setMenu("");
     setMobileNav(false);
     setActive(p.id);
-    location.hash = "read/" + encodeURIComponent(p.id);
+    setRoute("read/" + encodeURIComponent(p.id));
     setState((s) => ({
       ...s,
       visits: {
@@ -182,10 +257,11 @@ export default function Desk() {
     }));
   }
   function library(v: View) {
+    resetList();
     setView(v);
     setQuery("");
     setActive("");
-    if (location.hash) location.hash = "";
+    if (location.hash) setRoute("");
     setMenu("");
     setMobileNav(false);
   }
@@ -202,8 +278,17 @@ export default function Desk() {
       (view === "all" ||
         (view === "recent" && state.visits[p.id]) ||
         (view === "stars" && state.stars.includes(p.id)) ||
-        view === "folder:" + p.folder) &&
-      [p.title, titles[p.id] || "", p.authors, p.venue, p.folder, p.year]
+        view === "folder:" + p.folder ||
+        (view.startsWith("folder:") &&
+          p.folder.startsWith(view.slice(7) + " / "))) &&
+      [
+        p.title,
+        titles[p.id] || p.translatedTitle || "",
+        p.authors,
+        p.venue,
+        p.folder,
+        p.year,
+      ]
         .join(" ")
         .toLowerCase()
         .includes(query.toLowerCase().trim()),
@@ -273,15 +358,15 @@ export default function Desk() {
   }
   async function addFiles(files: File[], folder: string) {
     const items: Paper[] = [],
-      failed: string[] = [];
+      failed: { file: File; reason: string }[] = [];
     for (const f of files) {
       let d;
       try {
+        if (f.size > 256 * 1024 ** 2) throw Error("文件超过 256 MB");
         d = await parsePdf(f);
         const metadata = await d.getMetadata().catch(() => null);
         const info = metadata?.info as
-          | { Title?: string; Author?: string }
-          | undefined;
+          { Title?: string; Author?: string } | undefined;
         const id = crypto.randomUUID(),
           outline = await loadOutline(d).catch(() => []);
         const p = {
@@ -296,17 +381,40 @@ export default function Desk() {
           folder,
           outline,
         };
-        await fileSave(id, f);
+
+        const copied = await fetch(libraryUrl(id) + "/import", {
+          method: "POST",
+          headers: {
+            "X-Reader-Action": "1",
+            "Content-Type": "application/pdf",
+          },
+          body: f,
+        });
+        if (!copied.ok) {
+          if (catalog || ![404, 503].includes(copied.status))
+            throw Error("未能保存到网站文献库，请稍后重试");
+          await fileSave(id, f);
+        }
         items.push(p);
-      } catch {
-        failed.push(f.name);
+      } catch (e) {
+        const reason = e instanceof Error ? e : new Error();
+        failed.push({
+          file: f,
+          reason:
+            reason.name === "PasswordException"
+              ? "文件已加密，请先解锁"
+              : reason.name === "InvalidPDFException"
+                ? "文件损坏或格式无效"
+                : reason.message || "导入失败",
+        });
       } finally {
-        await d?.destroy();
+        await d?.destroy().catch(() => {});
       }
     }
     if (items.length) {
       setState((s) => ({ ...s, added: [...items, ...s.added] }));
       setQuery("");
+      resetList();
       setView(folder ? "folder:" + folder : "all");
       notify("已导入 " + items.length + " 篇文献");
     }
@@ -328,6 +436,14 @@ export default function Desk() {
               <BookOpen />
               打开阅读
             </button>
+            <FileActions
+              pid={p.id}
+              showFolder={() =>
+                library(p.folder ? "folder:" + p.folder : "all")
+              }
+              close={() => setMenu("")}
+              notify={notify}
+            />
             <button onClick={() => begin("move", p)}>
               <FolderInput />
               移动到文件夹
@@ -430,9 +546,18 @@ export default function Desk() {
         >
           <Menu />
         </button>
-        <button className="wordmark" onClick={() => library("all")}>
-          <img src="/favicon.svg" alt="" />
-          <b>青鲸英文文献阅读器</b>
+        <button
+          className="wordmark"
+          aria-label="Folio 首页"
+          onClick={() => library("all")}
+        >
+          <Image
+            src="/folio-logo.svg"
+            alt=""
+            width={102}
+            height={32}
+            unoptimized
+          />
         </button>
         <div className="head-right">
           <button onClick={() => begin("source")}>
@@ -521,9 +646,12 @@ export default function Desk() {
                       <Plus />
                     </button>
                   </div>
-                  {state.folders.map((f) => (
-                    <div key={f}>{navItem("folder:" + f, f, <Folder />)}</div>
-                  ))}
+                  <FolderTree
+                    ready={ready}
+                    folders={folders}
+                    active={view}
+                    onOpen={(folder) => library("folder:" + folder)}
+                  />
                 </div>
                 <div className="nav-section tools">
                   <div className="side-label">阅读工具</div>
@@ -548,6 +676,9 @@ export default function Desk() {
             <Reader
               key={paper.id}
               paper={paper}
+              showFolder={() =>
+                library(paper.folder ? "folder:" + paper.folder : "all")
+              }
               savedPage={state.visits[paper.id]?.page || 1}
               initialTab={initialTab}
               source={source}
@@ -598,7 +729,10 @@ export default function Desk() {
                       <input
                         ref={search}
                         value={query}
-                        onChange={(e) => setQuery(e.target.value)}
+                        onChange={(e) => {
+                          resetList();
+                          setQuery(e.target.value);
+                        }}
                         placeholder="搜索"
                         aria-label="搜索文献"
                       />
@@ -606,7 +740,10 @@ export default function Desk() {
                         <button
                           className="tiny-btn"
                           aria-label="清除搜索"
-                          onClick={() => setQuery("")}
+                          onClick={() => {
+                            resetList();
+                            setQuery("");
+                          }}
                         >
                           <X />
                         </button>
@@ -619,7 +756,7 @@ export default function Desk() {
                       onChange={(e) => library(e.target.value || "all")}
                     >
                       <option value="">文件夹</option>
-                      {state.folders.map((f) => (
+                      {folders.map((f) => (
                         <option key={f} value={"folder:" + f}>
                           {f}
                         </option>
@@ -644,6 +781,7 @@ export default function Desk() {
                             <button
                               key={v}
                               onClick={() => {
+                                resetList();
                                 setSort(v);
                                 setMenu("");
                               }}
@@ -720,9 +858,10 @@ export default function Desk() {
                             }
                           />
                           <button
-                            onClick={() =>
+                            onClick={() => (
+                              resetList(),
                               setSort(sort === "title" ? "default" : "title")
-                            }
+                            )}
                           >
                             原文标题
                             <ArrowUpDown />
@@ -762,9 +901,9 @@ export default function Desk() {
                             </button>
                             <span
                               className="translated-title"
-                              title={titles[p.id] || ""}
+                              title={titles[p.id] || p.translatedTitle || ""}
                             >
-                              {titles[p.id] || (
+                              {titles[p.id] || p.translatedTitle || (
                                 <button
                                   onClick={() => translateTitle(p)}
                                   disabled={busyTitle.includes(p.id)}
@@ -776,14 +915,15 @@ export default function Desk() {
                               )}
                             </span>
                             <span className="paper-kind">
-                              {p.venue === "arXiv"
-                                ? "预印本"
-                                : p.venue
-                                  ? "会议论文"
-                                  : "PDF 文献"}
+                              {p.kind ||
+                                (p.venue === "arXiv"
+                                  ? "预印本"
+                                  : p.venue
+                                    ? "会议论文"
+                                    : "PDF 文献")}
                             </span>
                             <span className="table-folder" title={p.folder}>
-                              {p.folder || "未分类"}
+                              {p.folder.split(" / ").pop() || "未分类"}
                             </span>
                             <div className="row-actions">
                               <button
@@ -864,7 +1004,7 @@ export default function Desk() {
       )}
       {dialog === "import" && (
         <ImportDialog
-          folders={state.folders}
+          folders={folders}
           initial={folderView ? viewName : ""}
           close={() => setDialog("")}
           onImport={addFiles}
@@ -881,11 +1021,14 @@ export default function Desk() {
               e.preventDefault();
               const name = field.trim();
               if (dialog === "folder") {
-                if (!name || state.folders.includes(name)) {
+                if (!name || folders.includes(name)) {
                   setFolderError("请输入未使用的文件夹名称。");
                   return;
                 }
-                setState((s) => ({ ...s, folders: [...s.folders, name] }));
+                setState((s) => ({
+                  ...s,
+                  folders: Array.from(new Set([...s.folders, name])),
+                }));
                 library("folder:" + name);
               } else {
                 const ids = target ? [target.id] : selected;
@@ -921,7 +1064,7 @@ export default function Desk() {
                   onChange={(e) => setField(e.target.value)}
                 >
                   <option value="">未分类</option>
-                  {state.folders.map((f) => (
+                  {folders.map((f) => (
                     <option key={f}>{f}</option>
                   ))}
                 </select>

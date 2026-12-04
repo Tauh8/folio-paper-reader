@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  diagramInCode,
+  diagramSource,
+  prepareMarkdown,
+  quoteFlowLabels,
+} from "../app/desk/diagramText.ts";
+
+test("recognizes model code fences and keeps programming examples as code", () => {
+  assert.ok(diagramInCode("Mermaid", "pie title 方法"));
+  assert.ok(diagramInCode("text", "sequenceDiagram\nA->>B: 请求"));
+  assert.ok(diagramInCode("", "graph LR; A-->B;"));
+  assert.equal(diagramInCode("python", "flowchart TD"), false);
+  assert.equal(diagramInCode("", "A reference to flowchart"), false);
+});
+test("ignores diagram configuration without dropping any graph edges", () => {
+  const g = "flowchart TD\n A --> B\n B --> C";
+  assert.equal(
+    diagramSource(
+      '---\ntitle: 流程图\n---\n%%{init: {"theme":"dark"}}%%\n' +
+        g +
+        "\n linkStyle 1 stroke:blue",
+    ),
+    g,
+  );
+  assert.throws(() => diagramSource("%%{init: {\nflowchart TD"));
+  assert.throws(() => diagramSource("flowchart TD\n" + "x".repeat(16000)));
+});
+test("quotes academic labels without removing the final edge or changing a database shape", () => {
+  const g = "flowchart TD\n A[输入 (q)] --> B{准确率 (R)?}\n B --> C[(数据库)]";
+  assert.equal(
+    quoteFlowLabels(g),
+    'flowchart TD\n A["输入 (q)"] --> B{"准确率 (R)?"}\n B --> C[(数据库)]',
+  );
+  assert.equal(
+    quoteFlowLabels("sequenceDiagram\nA->>B: R(q)"),
+    "sequenceDiagram\nA->>B: R(q)",
+  );
+});
+test("preserves fenced code inside Markdown lists, plus prose math and citations", () => {
+  const raw =
+    '1. 图\n\n   ~~~Mermaid\n   flowchart LR\n   A["x_{i}"] --> B\n   ~~~\n\n2. 公式 \\(x+y\\) [第 2 页]';
+  assert.equal(
+    prepareMarkdown(raw),
+    raw
+      .replace("\\(x+y\\)", "\u0024x+y\u0024")
+      .replace("[第 2 页]", "[第 2 页](#page-2)"),
+  );
+});
+test("renders a standalone diagram while keeping subsequent paragraphs and code examples", () => {
+  const g = "flowchart TD\n A --> B",
+    raw = "见下图\n\n" + g + "\n\n**结论**";
+  assert.equal(
+    prepareMarkdown(raw),
+    "见下图\n\n~~~mermaid\n" + g + "\n~~~\n\n**结论**",
+  );
+  assert.equal(
+    prepareMarkdown("~~~~text\n" + g + "\n~~~\n~~~~"),
+    "~~~~text\n" + g + "\n~~~\n~~~~",
+  );
+});

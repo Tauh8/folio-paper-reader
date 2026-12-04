@@ -44,3 +44,13 @@ yarn-error.log*
 # OS metadata
 .DS_Store
 /public/pdfjs/
+
+/service/__pycache__/
+/.venv-reader/
+
+# Private libraries, local configuration and tool caches
+/public/local-library/
+/reader.env
+/.folio/
+.ruff_cache/
+__pycache__/

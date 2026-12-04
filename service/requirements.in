@@ -1,0 +1,8 @@
+deepseek-harness-sdk==0.2.2rc2
+pypdf>=7.2,<8
+pypdfium2>=5.15,<6
+reportlab>=5.1,<6
+fastapi>=0.120,<1
+uvicorn>=0.36,<1
+filelock>=3.19,<4
+httpx>=0.28,<1

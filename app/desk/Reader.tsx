@@ -1,11 +1,10 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CircleMinus,
   CirclePlus,
   Hand,
   TextCursor,
-  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -20,28 +19,22 @@ import {
   MessagesSquare,
   Settings2,
   Copy,
-  Send,
   Zap,
   LoaderCircle,
   X,
   RefreshCw,
-  Quote,
   ExternalLink,
-  Square,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
-import {
-  type Paper,
-  type Source,
-  engineName,
-  openPdf,
-  pageText,
-  readLocal,
-  saveLocal,
-  streamAI,
-} from "./data";
-import PdfPage from "./PdfPage";
-type Msg = { role: "user" | "assistant"; content: string };
+import { type Paper, type Source, engineName, openPdf } from "./data";
+import { useSelectionTranslation } from "./useSelectionTranslation";
+import PdfPage, { type ReaderNavigation } from "./PdfPage";
+import OriginalExcerpt from "./OriginalExcerpt";
+import AssistantChat from "./AssistantChat";
+import Markdown from "./Markdown";
+import PaperMarks, { type MarkApi } from "./PaperMarks";
+import { segments } from "./marks";
+import type { Excerpt } from "./selection";
 type Props = {
   paper: Paper;
   savedPage: number;
@@ -50,6 +43,7 @@ type Props = {
   settings: () => void;
   starred: boolean;
   toggleStar: () => void;
+  showFolder: () => void;
   savePage: (n: number) => void;
   notify: (s: string) => void;
 };
@@ -62,15 +56,16 @@ export default function Reader({
   starred,
   toggleStar,
   savePage,
+  showFolder,
   notify,
 }: Props) {
+  const translationPanel = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null),
     [page, setPage] = useState(savedPage),
     [pageField, setPageField] = useState(String(savedPage)),
     [reload, setReload] = useState(0),
     [loadError, setLoadError] = useState("");
   const [zoom, setZoom] = useState(1),
-    [fit, setFit] = useState(670),
     [smart, setSmart] = useState(true),
     [outline, setOutline] = useState(false),
     [aside, setAside] = useState(true),
@@ -78,59 +73,46 @@ export default function Reader({
     [tab, setTab] = useState<"translate" | "ask" | "info">(initialTab),
     [columns, setColumns] = useState(false),
     [hasText, setHasText] = useState(true);
-  const [picked, setPicked] = useState(""),
-    [translation, setTranslation] = useState(""),
-    [lang, setLang] = useState("简体中文"),
-    [transBusy, setTransBusy] = useState(false),
-    [transErr, setTransErr] = useState(""),
+  const [excerpt, setExcerpt] = useState<Excerpt>({
+    text: "",
+    runs: [],
+    anchors: [],
+    page: savedPage,
+  });
+  const {
+    text: picked,
+    runs: pickedRuns,
+    anchors,
+    page: selectionPage,
+  } = excerpt;
+  const [lang, setLang] = useState("简体中文"),
     [retry, setRetry] = useState(0);
-  const [chat, setChat] = useState<Msg[]>([]),
-    [draft, setDraft] = useState(""),
-    [answer, setAnswer] = useState(""),
-    [asking, setAsking] = useState(false),
-    [askErr, setAskErr] = useState(""),
-    [attach, setAttach] = useState(false);
-  const canvasArea = useRef<HTMLDivElement>(null),
-    chatEnd = useRef<HTMLDivElement>(null),
-    askBox = useRef<HTMLTextAreaElement>(null),
-    askAbort = useRef<AbortController | null>(null),
-    cache = useRef(new Map<string, string>()),
-    texts = useRef(new Map<number, string>()),
-    live = useRef(true),
-    selectionPage = useRef(page);
+  const [attach, setAttach] = useState(false);
+  const [fragment, setFragment] = useState({ text: "", offset: 0, key: "" });
+  const markApi = useRef<MarkApi>(null);
+  const navigation = useRef<ReaderNavigation>(null);
+  useLayoutEffect(() => {
+    if (tab === "translate")
+      translationPanel.current
+        ?.querySelectorAll(".translation-scroll,.original-scroll")
+        .forEach((el) => (el.scrollTop = 0));
+  }, [picked, tab, retry]);
   const [locked, setLocked] = useState(false),
     [append, setAppend] = useState(false),
     [academic, setAcademic] = useState(false),
     [fontSize, setFontSize] = useState(14),
     [panelWidth, setPanelWidth] = useState(0),
     [pan, setPan] = useState(false);
-  const drag = useRef<{
-    x: number;
-    y: number;
-    left: number;
-    top: number;
-  } | null>(null);
   const lastPicked = useRef<{ s: string; t: number }>({ s: "", t: 0 });
   const copy = (s: string) =>
     navigator.clipboard
       .writeText(s)
       .then(() => notify("已复制"))
       .catch(() => notify("请选中文字后复制。"));
-  const sourceId = source.kind + "|" + source.base + "|" + source.model;
-  useEffect(() => {
-    live.current = true;
-    setChat(readLocal<Msg[]>("chat." + paper.id, []));
-    return () => {
-      live.current = false;
-      askAbort.current?.abort();
-    };
-  }, [paper.id]);
   useEffect(() => {
     const ctrl = new AbortController();
     let loaded: PDFDocumentProxy | undefined;
-    setLoadError("");
-    setDoc(null);
-    openPdf(paper, ctrl.signal)
+    openPdf({ id: paper.id, pdfUrl: paper.pdfUrl }, ctrl.signal)
       .then((d) => {
         loaded = d;
         if (ctrl.signal.aborted) {
@@ -148,201 +130,70 @@ export default function Reader({
       ctrl.abort();
       void loaded?.destroy();
     };
-  }, [paper.id, reload]);
-  useEffect(() => {
-    const el = canvasArea.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) =>
-      setFit(
-        Math.max(
-          220,
-          Math.min(
-            1800,
-            Math.floor(
-              e.contentRect.width - (e.contentRect.width < 650 ? 12 : 20),
-            ),
-          ),
-        ),
-      ),
+  }, [paper.id, paper.pdfUrl, reload]);
+
+  const { translationKey, translation, transErr, transBusy } =
+    useSelectionTranslation(
+      tab === "translate",
+      source,
+      lang,
+      academic,
+      picked,
+      retry,
     );
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  useEffect(() => {
-    setPageField(String(page));
-    canvasArea.current?.scrollTo(0, 0);
-  }, [page]);
-  useEffect(() => {
-    if (tab !== "translate" || !picked) return;
-    const ctrl = new AbortController();
-    const key = [sourceId, lang, academic, picked].join("\u0000");
-    setTransErr("");
-    const hit = cache.current.get(key);
-    if (hit) {
-      setTranslation(hit);
-      setTransBusy(false);
-      return;
-    }
-    setTranslation("");
-    setTransBusy(true);
-    const t = setTimeout(() => {
-      streamAI(
-        "translate",
-        { text: picked, language: lang, academic },
-        ctrl.signal,
-        (s) => {
-          if (!ctrl.signal.aborted) setTranslation(s);
-        },
-      )
-        .then((s) => {
-          if (cache.current.size > 90) cache.current.clear();
-          cache.current.set(key, s);
-        })
-        .catch((e) => {
-          if (!ctrl.signal.aborted) setTransErr(e.message);
-        })
-        .finally(() => {
-          if (!ctrl.signal.aborted) setTransBusy(false);
-        });
-    }, 100);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [picked, sourceId, lang, academic, retry, tab]);
-  useEffect(() => {
-    if (tab === "ask" && (asking || chat.length))
-      chatEnd.current?.scrollIntoView({ block: "nearest" });
-  }, [tab, answer, chat, asking]);
   function go(n: number) {
     if (!doc) return;
     const next = Math.max(1, Math.min(doc.numPages, Math.round(n) || 1));
-    setPage(next);
+    navigation.current?.go(next);
     setPageField(String(next));
-    savePage(next);
     setMobilePanel(false);
   }
-  function onSelection(s: string) {
+  function onSelection(excerpt: Excerpt) {
+    const s = excerpt.text;
     if (pan || (locked && tab === "translate")) return;
     const now = Date.now();
     if (lastPicked.current.s === s && now - lastPicked.current.t < 480) return;
     lastPicked.current = { s, t: now };
-    const next = append && picked && tab === "translate" ? picked + " " + s : s;
-    if (next.length > 16000) {
+    const merge = append && picked && tab === "translate";
+    const text = merge ? picked + " " + s : s;
+    if (text.length > 16000) {
       notify("选段过长，请分段选择。");
       return;
     }
-    selectionPage.current = page;
-    setPicked(next);
+    setExcerpt(
+      merge
+        ? {
+            text,
+            page: selectionPage,
+            anchors: [...anchors, ...excerpt.anchors],
+            runs: [
+              ...pickedRuns,
+              { text: " ", font: "serif", scale: 1 },
+              ...excerpt.runs,
+            ],
+          }
+        : excerpt,
+    );
+    setFragment({ text: "", offset: 0, key: "" });
     if (tab === "info") setTab("translate");
     setAside(true);
     setMobilePanel(true);
     if (tab === "ask") setAttach(true);
   }
-  async function context(question: string, signal: AbortSignal) {
-    if (!doc) throw Error("请等待文献加载完成。");
-    const all: { n: number; s: string; rank: number }[] = [];
-    const terms = question.toLowerCase().match(/[\p{L}\d-]{2,}/gu) || [];
-    for (let n = 1; n <= doc.numPages; n++) {
-      if (signal.aborted) throw new DOMException("已停止", "AbortError");
-      let s = texts.current.get(n);
-      if (s === undefined) {
-        s = await pageText(doc, n);
-        texts.current.set(n, s);
-      }
-      if (s)
-        all.push({
-          n,
-          s,
-          rank:
-            terms.reduce(
-              (k, w) => k + (s.toLowerCase().includes(w) ? 4 : 0),
-              0,
-            ) +
-            (n === page ? 15 : 0) +
-            (n <= 2 ? 8 : 0) +
-            (n > doc.numPages * 0.83 ? 2 : 0),
-        });
-    }
-    if (!all.length)
-      throw Error("这份 PDF 没有可提取的文字，请导入带文本层的版本。");
-    let total = 0;
-    const part = all
-      .sort((a, b) => b.rank - a.rank)
-      .filter((p) => {
-        if (total + p.s.length > 307000) return false;
-        total += p.s.length;
-        return true;
-      })
-      .sort((a, b) => a.n - b.n);
-    return (
-      paper.title +
-      "\n" +
-      part.map((x) => "[第 " + x.n + " 页]\n" + x.s).join("\n\n")
-    );
-  }
-  async function ask(s: string) {
-    const q = s.trim();
-    if (!q || asking || !doc) return;
-    setAskErr("");
-    setAsking(true);
-    setAnswer("");
-    setDraft("");
-    const ctrl = new AbortController();
-    askAbort.current = ctrl;
-    const sc =
-      attach && picked
-        ? "\n\n选段 [第 " +
-          selectionPage.current +
-          " 页]：" +
-          picked.slice(0, 1600)
-        : "";
-    const next: Msg[] = [...chat, { role: "user", content: q + sc }];
-    setChat(next);
-    setAttach(false);
-    try {
-      const ctx = await context(q, ctrl.signal);
-      const out = await streamAI(
-        "ask",
-        { text: q + sc, context: ctx, history: chat.slice(-8) },
-        ctrl.signal,
-        (s) => {
-          if (live.current) setAnswer(s);
-        },
-      );
-      if (live.current) {
-        const done: Msg[] = [...next, { role: "assistant", content: out }];
-        setChat(done);
-        try {
-          saveLocal("chat." + paper.id, done.slice(-32));
-        } catch {
-          notify("当前对话未能保存到浏览器。");
-        }
-      }
-    } catch (e) {
-      if (live.current) {
-        setAskErr(ctrl.signal.aborted ? "回答已停止。" : (e as Error).message);
-        setDraft(q);
-        setAttach(!!sc);
-        setChat(chat);
-      }
-    } finally {
-      if (live.current) {
-        setAsking(false);
-        setAnswer("");
-      }
-    }
-  }
-  function content(s: string) {
-    return s.split(/(\[第\s*\d+\s*页\])/g).map((part, i) => {
-      const m = part.match(/^\[第\s*(\d+)\s*页\]$/);
-      return m ? (
-        <button key={i} className="citation" onClick={() => go(Number(m[1]))}>
-          {part}
-        </button>
-      ) : (
-        part
-      );
+  const selectedParts = useMemo(() => segments(anchors), [anchors]);
+  function readTranslationSelection() {
+    const sel = window.getSelection(),
+      el = translationPanel.current?.querySelector(".translated");
+    if (!sel?.rangeCount || !el) return;
+    const range = sel.getRangeAt(0);
+    if (!el.contains(range.commonAncestorContainer)) return;
+    const prefix = range.cloneRange();
+    prefix.selectNodeContents(el);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    setFragment({
+      text: sel.toString().trim(),
+      offset: prefix.toString().length,
+      key: translationKey,
     });
   }
   const showPanel = () => {
@@ -411,27 +262,23 @@ export default function Reader({
             <button
               className="zoom-val"
               title="恢复适宽"
-              onClick={() => setZoom(1)}
+              onClick={() => navigation.current?.zoom(1)}
             >
               {Math.round(zoom * 100)}% <ChevronDown />
             </button>
             <button
               className="icon-btn zoom-control"
               aria-label="缩小"
-              disabled={zoom <= 0.65}
-              onClick={() =>
-                setZoom((z) => Math.max(0.65, +(z - 0.15).toFixed(2)))
-              }
+              disabled={zoom <= 0.35}
+              onClick={() => navigation.current?.zoom(zoom - 0.15)}
             >
               <CircleMinus />
             </button>
             <button
               className="icon-btn zoom-control"
               aria-label="放大"
-              disabled={zoom >= 2}
-              onClick={() =>
-                setZoom((z) => Math.min(2, +(z + 0.15).toFixed(2)))
-              }
+              disabled={zoom >= 4}
+              onClick={() => navigation.current?.zoom(zoom + 0.15)}
             >
               <CirclePlus />
             </button>
@@ -440,7 +287,10 @@ export default function Reader({
               className={"tool " + (pan ? "active" : "")}
               aria-label="拖动页面"
               title="拖动页面"
-              onClick={() => setPan(true)}
+              onClick={() => {
+                markApi.current?.stopDrawing();
+                setPan(true);
+              }}
             >
               <Hand />
             </button>
@@ -448,7 +298,10 @@ export default function Reader({
               className={"tool " + (!pan ? "active" : "")}
               aria-label="选择文本"
               title="选择文本"
-              onClick={() => setPan(false)}
+              onClick={() => {
+                markApi.current?.stopDrawing();
+                setPan(false);
+              }}
             >
               <TextCursor />
             </button>
@@ -468,6 +321,16 @@ export default function Reader({
             >
               <Scan />
             </button>
+            <PaperMarks
+              onDraw={() => setPan(false)}
+              pid={paper.id}
+              page={page}
+              ready={!!doc}
+              api={markApi}
+              go={go}
+              showFolder={showFolder}
+              notify={notify}
+            />
             <div className="grow" />
             <button
               className={"tool smart " + (smart ? "active" : "")}
@@ -486,7 +349,7 @@ export default function Reader({
               <Star />
             </button>
             <button
-              className="icon-btn"
+              className="icon-btn desktop-panel-toggle"
               title="切换阅读助手"
               aria-label="切换阅读助手"
               onClick={() => {
@@ -498,69 +361,51 @@ export default function Reader({
               <PanelRight />
             </button>
           </div>
-          <div
-            className={"canvas-area " + (pan ? "pan" : "")}
-            ref={canvasArea}
-            onPointerDown={(e) => {
-              if (!pan) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              drag.current = {
-                x: e.clientX,
-                y: e.clientY,
-                left: e.currentTarget.scrollLeft,
-                top: e.currentTarget.scrollTop,
-              };
-            }}
-            onPointerMove={(e) => {
-              const d = drag.current;
-              if (pan && d)
-                e.currentTarget.scrollTo(
-                  d.left + d.x - e.clientX,
-                  d.top + d.y - e.clientY,
-                );
-            }}
-            onPointerUp={() => {
-              drag.current = null;
-            }}
-            onPointerCancel={() => {
-              drag.current = null;
-            }}
-          >
-            {doc ? (
-              <PdfPage
-                doc={doc}
-                page={page}
-                width={Math.round(fit * zoom)}
-                smart={smart}
-                onSelection={onSelection}
-                onLayout={(c, t) => {
-                  setColumns(c);
-                  setHasText(t);
-                }}
-              />
-            ) : (
-              <div className="load-paper">
-                {loadError ? (
-                  <>
-                    <FileText size={32} />
-                    <p>{loadError}</p>
-                    <button
-                      className="quiet-btn"
-                      onClick={() => setReload((n) => n + 1)}
-                    >
-                      <RefreshCw size={15} />
-                      重新加载
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <LoaderCircle className="spin" />
-                    <p>正在打开 PDF…</p>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          {doc ? (
+            <PdfPage
+              doc={doc}
+              pdfUrl={paper.pdfUrl}
+              start={page}
+              smart={smart}
+              pan={pan}
+              navigation={navigation}
+              onZoom={setZoom}
+              onSelection={onSelection}
+              onPage={(n) => {
+                setPage(n);
+                setPageField(String(n));
+                savePage(n);
+              }}
+              onLayout={(c, t) => {
+                setColumns(c);
+                setHasText(t);
+              }}
+            />
+          ) : (
+            <div className="load-paper">
+              {loadError ? (
+                <>
+                  <FileText size={32} />
+                  <p>{loadError}</p>
+                  <button
+                    className="quiet-btn"
+                    onClick={() => {
+                      setLoadError("");
+                      setReload((n) => n + 1);
+                    }}
+                  >
+                    <RefreshCw size={15} />
+                    重新加载
+                  </button>
+                </>
+              ) : (
+                <>
+                  <LoaderCircle className="spin" />
+                  <p>正在打开 PDF…</p>
+                </>
+              )}
+            </div>
+          )}
           <div className="page-jump">
             <button
               aria-label="上一页"
@@ -574,7 +419,11 @@ export default function Reader({
               value={pageField}
               onFocus={(e) => e.target.select()}
               onChange={(e) => setPageField(e.target.value)}
-              onBlur={() => go(Number(pageField))}
+              inputMode="numeric"
+              onBlur={() => {
+                if (/^\d+$/.test(pageField.trim())) go(Number(pageField));
+                else setPageField(String(page));
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") e.currentTarget.blur();
               }}
@@ -666,6 +515,12 @@ export default function Reader({
                 智能问答
               </button>
               <button
+                className={tab === "info" ? "active" : ""}
+                onClick={() => setTab("info")}
+              >
+                <FileText /> 文献信息
+              </button>
+              <button
                 aria-label="收起助手"
                 onClick={() => setMobilePanel(false)}
               >
@@ -729,71 +584,163 @@ export default function Reader({
                     ))}
                   </select>
                 </div>
-                <div className="translation-body native-translation">
-                  <div className="selection-label output-label">
-                    <strong>译文</strong>
-                    {transBusy && <LoaderCircle className="spin" />}
-                    {picked && (
-                      <>
+                <div
+                  ref={translationPanel}
+                  className="translation-body native-translation split-translation"
+                >
+                  <section className="translation-section" aria-label="译文">
+                    <div className="selection-label output-label">
+                      <strong>译文</strong>
+                      {transBusy && <LoaderCircle className="spin" />}
+                      {picked && (
+                        <>
+                          <button
+                            className="interpret"
+                            onClick={() => {
+                              setTab("ask");
+                              setAttach(true);
+                              setTimeout(
+                                () =>
+                                  document
+                                    .querySelector<HTMLTextAreaElement>(
+                                      ".composer textarea",
+                                    )
+                                    ?.focus(),
+                                20,
+                              );
+                            }}
+                          >
+                            <MessagesSquare />
+                            解读
+                          </button>
+                          <button
+                            disabled={!translation}
+                            aria-label="复制译文"
+                            onClick={() => copy(translation)}
+                          >
+                            <Copy />
+                            复制
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <div
+                      className="translation-scroll"
+                      onPointerUp={readTranslationSelection}
+                      onKeyUp={readTranslationSelection}
+                    >
+                      {picked ? (
+                        <div
+                          className="translated"
+                          aria-live="polite"
+                          style={{ fontSize }}
+                        >
+                          {translation ? (
+                            <Markdown text={translation} pending={transBusy} />
+                          ) : !transErr ? (
+                            "正在翻译…"
+                          ) : (
+                            ""
+                          )}
+                        </div>
+                      ) : (
+                        <p className="await-selection">
+                          在左侧论文中选中单词或段落，译文将显示在这里。
+                        </p>
+                      )}
+                      {transErr && (
+                        <div className="error">
+                          {transErr}
+                          <button onClick={() => setRetry((n) => n + 1)}>
+                            重试
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {fragment.text &&
+                      fragment.key === translationKey &&
+                      !transBusy &&
+                      !transErr && (
                         <button
-                          className="interpret"
+                          className="align-selection"
+                          onPointerDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            markApi.current?.align(
+                              fragment.text,
+                              translation,
+                              picked,
+                              anchors,
+                              fragment.offset,
+                            )
+                          }
+                        >
+                          定位原文并批注
+                        </button>
+                      )}
+                  </section>
+                  <section className="original-section" aria-label="原文">
+                    <div className="selection-label original-label">
+                      <strong>原文</strong>
+                      {picked && (
+                        <>
+                          <small>第 {selectionPage} 页</small>
+                          <button
+                            aria-label="复制原文"
+                            onClick={() => copy(picked)}
+                          >
+                            <Copy />
+                            复制
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {picked && (
+                      <div className="selection-actions">
+                        <button
+                          disabled={transBusy || !!transErr || !translation}
+                          onClick={() =>
+                            markApi.current?.note(
+                              translation,
+                              picked,
+                              selectedParts,
+                            )
+                          }
+                        >
+                          译文批注
+                        </button>
+                        <button
+                          onClick={() =>
+                            markApi.current?.note("", picked, selectedParts)
+                          }
+                        >
+                          写批注
+                        </button>
+                        <button
                           onClick={() => {
-                            setTab("ask");
-                            setAttach(true);
-                            setTimeout(() => askBox.current?.focus(), 20);
+                            markApi.current?.startDrawing(picked);
+                            setMobilePanel(false);
                           }}
                         >
-                          <MessagesSquare />
-                          解读
+                          手写
                         </button>
                         <button
-                          disabled={!translation}
-                          aria-label="复制译文"
-                          onClick={() => copy(translation)}
+                          onClick={() => {
+                            setAttach(true);
+                            setTab("ask");
+                          }}
                         >
-                          <Copy />
-                          复制
+                          向助手提问
                         </button>
-                      </>
+                      </div>
                     )}
-                  </div>
-                  {picked ? (
-                    <div
-                      className="translated"
-                      aria-live="polite"
-                      style={{ fontSize }}
-                    >
-                      {translation || (!transErr ? "正在翻译…" : "")}
+                    <div className="original-scroll">
+                      <OriginalExcerpt
+                        runs={pickedRuns}
+                        text={picked}
+                        size={fontSize}
+                      />
                     </div>
-                  ) : (
-                    <p className="await-selection">
-                      在左侧论文中选中单词或段落，译文将显示在这里。
-                    </p>
-                  )}
-                  {transErr && (
-                    <div className="error">
-                      {transErr}
-                      <button onClick={() => setRetry((n) => n + 1)}>
-                        重试
-                      </button>
-                    </div>
-                  )}
-                  <div className="selection-label original-label">
-                    <strong>原文</strong>
-                    {picked && (
-                      <>
-                        <small>第 {selectionPage.current} 页</small>
-                        <button
-                          aria-label="复制原文"
-                          onClick={() => copy(picked)}
-                        >
-                          <Copy />
-                          复制
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  <blockquote>{picked || "等待选择原文…"}</blockquote>
+                  </section>
                 </div>
               </>
             ) : tab === "info" ? (
@@ -834,109 +781,29 @@ export default function Reader({
                   </a>
                 )}
               </div>
-            ) : (
-              <>
-                <div className="chat-log">
-                  {!chat.length && !asking && (
-                    <div className="ask-intro">
-                      <span className="assistant-icon">
-                        <MessagesSquare />
-                      </span>
-                      <h3>向这篇论文提问</h3>
-                      <p>回答会引用文中的相关页码。</p>
-                      {[
-                        "这篇论文的核心贡献是什么？",
-                        "请解释本文的研究方法。",
-                        "实验结果支持哪些结论？",
-                      ].map((q) => (
-                        <button key={q} disabled={!doc} onClick={() => ask(q)}>
-                          {q}
-                          <ChevronRight />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {chat.map((m, i) => (
-                    <div key={i} className={"message " + m.role}>
-                      <small>{m.role === "user" ? "你" : "阅读助手"}</small>
-                      <div>{content(m.content)}</div>
-                    </div>
-                  ))}
-                  {asking && (
-                    <div className="message assistant">
-                      <small>阅读助手</small>
-                      <div>
-                        {answer ? (
-                          content(answer)
-                        ) : (
-                          <>
-                            <LoaderCircle className="spin" /> 正在查阅论文…
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  {askErr && <p className="error">{askErr}</p>}
-                  <div ref={chatEnd} />
-                </div>
-                <div className="composer">
-                  {attach && picked && (
-                    <div className="attached">
-                      <Quote />
-                      <span>{picked}</span>
-                      <button
-                        aria-label="移除选段"
-                        onClick={() => setAttach(false)}
-                      >
-                        <X />
-                      </button>
-                    </div>
-                  )}
-                  <textarea
-                    ref={askBox}
-                    aria-label="输入论文问题"
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    maxLength={680}
-                    placeholder="就这篇论文提问…"
-                    onKeyDown={(e) => {
-                      if (
-                        e.key === "Enter" &&
-                        !e.shiftKey &&
-                        !e.nativeEvent.isComposing
-                      ) {
-                        e.preventDefault();
-                        ask(draft);
-                      }
-                    }}
-                  />
-                  <div>
-                    <small>Enter 发送</small>
-                    {asking ? (
-                      <button
-                        className="send"
-                        aria-label="停止生成"
-                        onClick={() => askAbort.current?.abort()}
-                      >
-                        <Square />
-                      </button>
-                    ) : (
-                      <button
-                        className="send"
-                        disabled={!draft.trim() || !doc}
-                        aria-label="发送问题"
-                        onClick={() => ask(draft)}
-                      >
-                        <Send />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
+            ) : null}
+            <div className="chat-slot" hidden={tab !== "ask"}>
+              <AssistantChat
+                pid={paper.id}
+                page={attach ? selectionPage : page}
+                ready={!!doc}
+                quote={picked}
+                parts={selectedParts}
+                attach={attach}
+                detach={() => setAttach(false)}
+                go={go}
+                note={(t, q, s) => markApi.current?.note(t, q, s)}
+                refresh={() => markApi.current?.refresh()}
+                notify={notify}
+              />
+            </div>
             <button className="panel-engine" onClick={settings}>
               <Zap />
-              <span>{engineName(source)}</span>
+              <span>
+                {tab === "ask"
+                  ? "DeepSeek Harness · Flash"
+                  : engineName(source)}
+              </span>
               <Settings2 />
             </button>
           </aside>

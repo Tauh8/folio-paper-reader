@@ -1,0 +1,35 @@
+name: Folio checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: service/requirements.txt
+      - run: npm ci
+      - run: python -m pip install --require-hashes -r service/requirements.txt
+      - run: python -m pip install ruff==0.17.6
+      - run: ruff check service scripts/folio.py tests/browser/fixture.py
+      - run: ruff format --check service scripts/folio.py tests/browser/fixture.py
+      - run: npm run check
+      - run: python -m unittest discover -s service -q
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:browser
+        env:
+          FOLIO_PYTHON: python
+      - run: npm run test:browser
+        env:
+          FOLIO_PYTHON: python
+          FOLIO_BROWSER: webkit

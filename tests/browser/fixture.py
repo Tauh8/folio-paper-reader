@@ -1,0 +1,83 @@
+"""An original two-column paper. All its text and artwork may be redistributed under MIT."""
+
+import json
+import sys
+from pathlib import Path
+
+from reportlab.lib.utils import simpleSplit
+from reportlab.pdfgen.canvas import Canvas
+
+home = Path(sys.argv[1])
+root = home / "library"
+(root / "papers").mkdir(parents=True, exist_ok=True)
+pdf = Canvas(str(root / "papers/1.pdf"), pagesize=(600, 495), invariant=1)
+pdf.setTitle("Reading across columns")
+pdf.setFillColorRGB(0.1, 0.22, 0.21)
+pdf.setFont("Helvetica-Bold", 9)
+pdf.drawString(34, 464, "FOLIO   /   READING NOTES")
+pdf.setStrokeColorRGB(0.12, 0.4, 0.34)
+pdf.line(34, 453, 566, 453)
+pdf.setFont("Times-Bold", 28)
+pdf.drawString(34, 410, "Reading across columns")
+pdf.setFont("Times-Italic", 12)
+pdf.drawString(
+    35, 386, "A short guide to following evidence through a two-column paper"
+)
+pdf.setFillColorRGB(0.12, 0.13, 0.13)
+
+
+def section(x, y, heading, paragraphs):
+    pdf.setFont("Times-Bold", 15)
+    pdf.drawString(x, y, heading)
+    y -= 24
+    pdf.setFont("Times-Roman", 11)
+    for paragraph in paragraphs:
+        for line in simpleSplit(paragraph, "Times-Roman", 11, 246):
+            pdf.drawString(x, y, line)
+            y -= 14
+        y -= 10
+    return y
+
+
+section(
+    34,
+    342,
+    "1    Reading order",
+    [
+        "A research paper often places two stories side by side. The reader follows each column from top to bottom before moving to the next.",
+        "A figure caption can sit between two bodies of text. Selecting a rectangular area may capture unrelated labels or leave a paragraph unfinished.",
+        "Keep the last sentence of the first column together with the first sentence of the next. Their connection gives the passage its meaning.",
+    ],
+)
+section(
+    316,
+    342,
+    "2    Evidence and notes",
+    [
+        "The next column continues the argument. Translate the whole passage so that the evidence stays in context.",
+        "A note can point back to the same words after the document is closed. Saving its position in the PDF makes the note travel with the paper.",
+        "A diagram can trace the path from a question to its evidence. Each step points back to a passage that the reader can inspect.",
+    ],
+)
+pdf.setFont("Helvetica", 8)
+pdf.drawString(34, 59, "Figure 1. A caption outside the selected body text.")
+pdf.line(34, 39, 566, 39)
+pdf.setFillColorRGB(0.30, 0.33, 0.32)
+pdf.drawString(34, 25, "Folio contributors   /   Original demonstration paper")
+pdf.drawRightString(566, 25, "1")
+pdf.save()
+paper = dict(
+    id="xlj-1",
+    title="Reading across columns",
+    authors="Folio contributors",
+    venue="Reading Notes",
+    year=2026,
+    pages=1,
+    sourceUrl="",
+    pdfUrl="/local-library/papers/1.pdf",
+    folder="Reading Notes",
+    outline=[],
+)
+(root / "catalog.json").write_text(
+    json.dumps({"folders": ["Reading Notes"], "papers": [paper]})
+)
