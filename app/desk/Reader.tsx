@@ -47,7 +47,46 @@ type Props = {
   savePage: (n: number) => void;
   notify: (s: string) => void;
 };
-export default function Reader({
+export default function Reader(props: Props) {
+  const { paper, showFolder } = props;
+  if (paper.availability !== "reference") return <PdfReader {...props} />;
+  return (
+    <main className="flex-1 overflow-auto p-8">
+      <article className="mx-auto max-w-2xl space-y-4 py-8">
+        <p>
+          {paper.venue} · {paper.year} · 论文书目
+        </p>
+        <h1 className="text-2xl font-semibold">{paper.title}</h1>
+        {paper.authors && <p>{paper.authors}</p>}
+        <p>本地暂无已核验的全文 PDF。</p>
+        <div className="flex flex-wrap gap-5">
+          <a
+            className="underline"
+            href={paper.sourceUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            查看公开来源
+          </a>
+          {paper.proceedingsUrl && paper.proceedingsUrl !== paper.sourceUrl && (
+            <a
+              className="underline"
+              href={paper.proceedingsUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              会议论文目录
+            </a>
+          )}
+          <button className="underline" onClick={showFolder}>
+            返回文献文件夹
+          </button>
+        </div>
+      </article>
+    </main>
+  );
+}
+function PdfReader({
   paper,
   savedPage,
   initialTab,

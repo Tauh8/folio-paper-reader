@@ -434,16 +434,18 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
           <div className="popup">
             <button onClick={() => open(p)}>
               <BookOpen />
-              打开阅读
+              {p.availability === "reference" ? "查看书目信息" : "打开阅读"}
             </button>
-            <FileActions
-              pid={p.id}
-              showFolder={() =>
-                library(p.folder ? "folder:" + p.folder : "all")
-              }
-              close={() => setMenu("")}
-              notify={notify}
-            />
+            {p.availability !== "reference" && (
+              <FileActions
+                pid={p.id}
+                showFolder={() =>
+                  library(p.folder ? "folder:" + p.folder : "all")
+                }
+                close={() => setMenu("")}
+                notify={notify}
+              />
+            )}
             <button onClick={() => begin("move", p)}>
               <FolderInput />
               移动到文件夹
@@ -508,9 +510,11 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
           <p>
             {authorLabel(p)}
             <span className="dot-sep">·</span>
-            {state.visits[p.id]
-              ? "读至第 " + state.visits[p.id].page + " 页"
-              : p.pages + " 页"}
+            {p.availability === "reference"
+              ? "论文书目"
+              : state.visits[p.id]
+                ? "读至第 " + state.visits[p.id].page + " 页"
+                : p.pages + " 页"}
           </p>
         </div>
       </button>
@@ -896,7 +900,11 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                               onClick={() => open(p)}
                               title={p.title}
                             >
-                              <PdfMark />
+                              {p.availability === "reference" ? (
+                                <BookOpen size={16} aria-label="论文书目" />
+                              ) : (
+                                <PdfMark />
+                              )}
                               <span>{p.title}</span>
                             </button>
                             <span

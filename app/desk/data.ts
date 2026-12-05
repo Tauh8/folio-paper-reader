@@ -15,6 +15,8 @@ export type Paper = {
   pages: number;
   sourceUrl: string;
   pdfUrl: string;
+  availability?: "local" | "reference";
+  proceedingsUrl?: string;
   folder: string;
   outline: Outline[];
   translatedTitle?: string;
