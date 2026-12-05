@@ -18,7 +18,9 @@ const worker = {
       url.pathname = "/api/library/papers/xlj-" + original[1] + "/file";
     if (url.pathname.startsWith("/api/library/")) {
       const path = url.pathname.slice("/api/library".length);
+      const readCatalog = path === "/catalog" && request.method === "GET";
       if (
+        !readCatalog &&
         !/^\/papers\/[\w-]+\/(?:file|import|chat(?:\/[\w-]+(?:\/stop)?)?|marks(?:\/[\w-]+)?|desktop\/(?:open|source|reveal))$/.test(
           path,
         )
@@ -52,6 +54,12 @@ const worker = {
           signal: request.signal,
           redirect: "manual",
         });
+        if (readCatalog && !res.ok && env.LOCAL_ASSETS) {
+          const fallback = await env.LOCAL_ASSETS.fetch(
+            "https://local-reader.invalid/local-library/catalog.json",
+          );
+          if (fallback.ok) return fallback;
+        }
         const out = new Response(res.body, res);
         out.headers.set("Cache-Control", "private, no-store, no-transform");
         return out;
