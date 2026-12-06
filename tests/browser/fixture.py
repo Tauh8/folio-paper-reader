@@ -116,6 +116,7 @@ abstract_paper = {
     "id": "xlj-2",
     "title": "Index maintenance in streams",
     "pdfUrl": "/local-library/papers/2.pdf",
+    "pages": 2,
 }
 pdf = Canvas(str(root / "papers/2.pdf"), pagesize=(600, 495), invariant=1)
 pdf.drawString(34, 430, abstract_paper["title"])
@@ -125,6 +126,38 @@ pdf.drawString(34, 318, "We update the posting lists incrementally.")
 pdf.drawString(34, 280, "1 Introduction")
 pdf.drawString(316, 365, "Neighbouring column body.")
 pdf.drawString(316, 340, "A comparison of implementation details.")
+pdf.showPage()
+# Two long runs bias a coarse gutter scan to x=312. The right-hand heading
+# number starts at x=308.5, in its own PDF text object beside the left prose.
+for i in range(16):
+    y = 448 - 19 * i
+    left = {
+        4: "Start here with 2 controls.",
+        5: "Check the observations.",
+        6: "Finish with the results.",
+        15: "Last line on the left.",
+    }.get(i, "A measured line of text in the first column.")
+    left_end = 312 if i < 2 else 293
+    for x, end, words in [
+        (64, left_end, left),
+        (308.5, 538, "The right column continues here."),
+    ]:
+        if x > 300 and i < 2:
+            continue
+        if x > 300 and i == 5:
+            pdf.setFont("Times-Bold", 11)
+            pdf.drawString(x, y, "2")
+            pdf.setFont("Helvetica-Bold", 11)
+            pdf.drawString(x + 18, y, "Related Work")
+            continue
+        pdf.saveState()
+        line = pdf.beginText(x, y)
+        line.setFont("Times-Roman", 10)
+        if x > 300 or i not in (4, 5, 6, 15):
+            line.setHorizScale(100 * (end - x) / stringWidth(words, "Times-Roman", 10))
+        line.textOut(words)
+        pdf.drawText(line)
+        pdf.restoreState()
 pdf.save()
 doi_reference = {
     **paper,

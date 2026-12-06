@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium, webkit } from "playwright";
 import { replayProxy } from "./streams.mjs";
 import { checkLibraryTitles } from "./library-titles.mjs";
+import { checkColumnHeading } from "./column-heading.mjs";
 
 const engine = process.env.FOLIO_BROWSER || "chromium";
 const record = process.argv.includes("--record");
@@ -430,6 +431,7 @@ try {
   await marginalNotes();
   await diagram();
   await scrollWhileStreaming();
+  await checkColumnHeading(page);
   console.log(
     engine +
       ": line geometry, cross-column translation, margin notes, PDF changes and streamed Mermaid passed",

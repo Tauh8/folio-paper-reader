@@ -264,7 +264,27 @@ function findGutter(rows: Placed[][], width: number) {
       split = x;
     }
   }
-  return split;
+  if (!split) return 0;
+
+  // The scan tolerates imprecise PDF advances. Its best sample can therefore
+  // lie inside a short glyph at the start of the other column. Centre the
+  // separator between the recurring edges of long lines before ordering runs.
+  const leftEnds: number[] = [],
+    rightStarts: number[] = [];
+  for (const { runs } of lines) {
+    for (const { left, right } of runs) {
+      if (right - left < width * 0.17) continue;
+      if (Math.abs(right - split) < width * 0.13) leftEnds.push(right);
+      if (Math.abs(left - split) < width * 0.13) rightStarts.push(left);
+    }
+  }
+  if (leftEnds.length < 3 || rightStarts.length < 3) return split;
+  // Short paragraph endings and first-line indents sit inside the text block.
+  leftEnds.sort((a, b) => a - b);
+  rightStarts.sort((a, b) => a - b);
+  const left = leftEnds[Math.floor((leftEnds.length - 1) * 0.75)];
+  const right = rightStarts[Math.floor((rightStarts.length - 1) * 0.25)];
+  return left < right ? (left + right) / 2 : split;
 }
 export async function pageLayout(page: PDFPageProxy, smart = true) {
   const content = await page.getTextContent();
