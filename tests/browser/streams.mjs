@@ -42,7 +42,12 @@ export function replayProxy(webPort, received) {
             (_, i) => "第 " + i + " 处证据。分段核对原文与标注。\n\n",
           )
         : answer;
-      for (const text of translate ? translation : content) {
+      const output = translate
+        ? body.mode === "title"
+          ? ["示例译名"]
+          : translation
+        : content;
+      for (const text of output) {
         const data = translate
           ? { choices: [{ delta: { content: text } }] }
           : { type: "running", text, replace: false };

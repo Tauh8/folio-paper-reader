@@ -20,6 +20,8 @@ export type Paper = {
   folder: string;
   outline: Outline[];
   translatedTitle?: string;
+  abstract?: string;
+  doi?: string;
   kind?: string;
   license?: string;
   licenseUrl?: string;
@@ -119,17 +121,18 @@ export async function pdfLib() {
   lib.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
   return lib;
 }
+export const pdfOptions = {
+  isEvalSupported: false,
+  fontExtraProperties: true,
+  cMapUrl: "/pdfjs/cmaps/",
+  cMapPacked: true,
+  standardFontDataUrl: "/pdfjs/standard_fonts/",
+  wasmUrl: "/pdfjs/wasm/",
+};
 export async function parsePdf(blob: Blob) {
   const lib = await pdfLib();
-  return lib.getDocument({
-    data: await blob.arrayBuffer(),
-    isEvalSupported: false,
-    fontExtraProperties: true,
-    cMapUrl: "/pdfjs/cmaps/",
-    cMapPacked: true,
-    standardFontDataUrl: "/pdfjs/standard_fonts/",
-    wasmUrl: "/pdfjs/wasm/",
-  }).promise;
+  return lib.getDocument({ ...pdfOptions, data: await blob.arrayBuffer() })
+    .promise;
 }
 export async function openPdf(
   p: Pick<Paper, "id" | "pdfUrl">,

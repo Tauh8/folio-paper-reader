@@ -111,11 +111,34 @@ long_reference = {
     + "跨语言检索中的长标题排版与可读性研究" * 3,
     "folder": "Reading Notes / " + "ConferenceProceedings" * 7,
 }
+abstract_paper = {
+    **paper,
+    "id": "xlj-2",
+    "title": "Index maintenance in streams",
+    "pdfUrl": "/local-library/papers/2.pdf",
+}
+pdf = Canvas(str(root / "papers/2.pdf"), pagesize=(600, 495), invariant=1)
+pdf.drawString(34, 430, abstract_paper["title"])
+pdf.drawString(34, 365, "Abstract")
+pdf.drawString(34, 340, "Streams here are updates to a search index.")
+pdf.drawString(34, 318, "We update the posting lists incrementally.")
+pdf.drawString(34, 280, "1 Introduction")
+pdf.drawString(316, 365, "Neighbouring column body.")
+pdf.drawString(316, 340, "A comparison of implementation details.")
+pdf.save()
+doi_reference = {
+    **paper,
+    "id": "reference-with-doi",
+    "title": "Postings in context",
+    "doi": "10.5555/folio-fixture",
+    "pdfUrl": "",
+    "availability": "reference",
+}
 (root / "catalog.json").write_text(
     json.dumps(
         {
             "folders": [paper["folder"], long_reference["folder"]],
-            "papers": [paper, long_reference],
+            "papers": [paper, long_reference, abstract_paper, doi_reference],
         }
     )
 )

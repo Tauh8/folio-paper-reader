@@ -53,6 +53,7 @@ import Image from "next/image";
 import Reader from "./Reader";
 import FileActions from "./FileActions";
 import { libraryUrl } from "./marks";
+import { paperAbstract } from "./paperAbstract";
 import FolderTree from "./FolderTree";
 type View = "all" | "recent" | "stars" | string;
 const coverNames: Record<string, string> = {
@@ -329,9 +330,10 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
   async function translateTitle(p: Paper) {
     setBusyTitle((v) => [...v, p.id]);
     try {
+      const abstract = await paperAbstract(p);
       const t = await streamAI(
         "translate",
-        { text: p.title, language: "简体中文" },
+        { mode: "title", text: p.title, abstract, language: "简体中文" },
         new AbortController().signal,
         () => {},
       );
@@ -436,6 +438,18 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
               <BookOpen />
               {p.availability === "reference" ? "查看书目信息" : "打开阅读"}
             </button>
+            {(titles[p.id] || p.translatedTitle) && (
+              <button
+                disabled={busyTitle.includes(p.id)}
+                onClick={() => {
+                  setMenu("");
+                  void translateTitle(p);
+                }}
+              >
+                <Languages />
+                {busyTitle.includes(p.id) ? "翻译中…" : "重新翻译标题"}
+              </button>
+            )}
             {p.availability !== "reference" && (
               <FileActions
                 pid={p.id}

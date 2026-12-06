@@ -2,6 +2,48 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mergeTurn } from "../app/desk/chatHistory.ts";
 import { readTranslation } from "../app/desk/translationStream.ts";
+import { abstractSection } from "../app/desk/pdfText.ts";
+import { titleMessages } from "../app/api/reader/titleMessages.ts";
+
+test("title translation isolates a labelled abstract from the following section", () => {
+  assert.equal(
+    abstractSection("We compare abstract interpretation methods."),
+    null,
+  );
+  for (const boundary of [
+    "Index Terms—documents",
+    "PVLDB Reference Format:",
+    "1\nIntroduction",
+  ]) {
+    assert.deepEqual(
+      abstractSection(
+        "Abstract—We study infor-\nmation retrieval.\n" +
+          boundary +
+          "\nBody text.",
+      ),
+      {
+        text: "We study information retrieval.",
+        ended: true,
+      },
+    );
+  }
+  assert.equal(
+    abstractSection("摘要：使用向量检索。\n关键词：索引").text,
+    "使用向量检索。",
+  );
+});
+
+test("title requests send a single title and optional abstract as model data", () => {
+  const title = "Working with streams";
+  const abstract = "Streams denote incremental database changes.";
+  const [prompt, data] = titleMessages(title, abstract, "简体中文");
+  assert.match(prompt.content, /只返回一行译名/);
+  assert.deepEqual(JSON.parse(data.content), { title, abstract });
+  assert.deepEqual(
+    JSON.parse(titleMessages(title, "", "简体中文")[1].content),
+    { title },
+  );
+});
 
 const user = (id) => ({ id, role: "user", content: id });
 const answer = (id, content, incomplete = true) => ({

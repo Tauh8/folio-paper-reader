@@ -123,7 +123,8 @@ async function dragAcrossColumns() {
       !document.querySelector(".output-label .spin") &&
       document.querySelector(".translated")?.textContent.includes("上下文"),
   );
-  const selected = received.find((x) => x.translate).body.text;
+  const selected = received.find((x) => x.translate && x.body.mode !== "title")
+    .body.text;
   assert.match(selected, /Keep the last sentence/);
   assert.match(selected, /The next column continues/);
   assert.doesNotMatch(selected, /Figure 1|Original demonstration/);
@@ -376,6 +377,51 @@ try {
     deviceScaleFactor: 1,
   });
   page.setDefaultTimeout(20000);
+  await page.goto("/");
+  await page.route("https://api.crossref.org/works/**", (route) =>
+    route.fulfill({
+      json: {
+        message: {
+          DOI: "10.5555/folio-fixture",
+          abstract:
+            "<jats:title>Abstract</jats:title><jats:p>Postings belong to an <jats:italic>inverted index</jats:italic>.</jats:p>",
+        },
+      },
+    }),
+  );
+  for (const [name, abstract] of [
+    [
+      "Index maintenance in streams",
+      "Streams here are updates to a search index. We update the posting lists incrementally.",
+    ],
+    ["Reading across columns", ""],
+    ["Postings in context", "Postings belong to an inverted index."],
+  ]) {
+    const row = page.locator(".paper-row").filter({
+      has: page.getByRole("checkbox", { name: "选中：" + name, exact: true }),
+    });
+    await row.getByRole("button", { name: "翻译标题" }).click();
+    await row.getByText("示例译名", { exact: true }).waitFor();
+    assert.deepEqual(received.at(-1).body, {
+      mode: "title",
+      text: name,
+      abstract,
+      language: "简体中文",
+    });
+  }
+  const translatedRow = page
+    .locator(".paper-row")
+    .filter({ hasText: "Postings in context" });
+  await translatedRow.getByRole("button", { name: /更多操作/ }).click();
+  const retry = page.waitForRequest((request) =>
+    request.url().endsWith("/api/reader/translate"),
+  );
+  await translatedRow.getByRole("button", { name: "重新翻译标题" }).click();
+  assert.equal(
+    (await retry).postDataJSON().abstract,
+    "Postings belong to an inverted index.",
+  );
+  await translatedRow.getByText("示例译名", { exact: true }).waitFor();
   await checkLibraryTitles(page);
   await page.locator(".paper-selection [data-line]").first().waitFor();
   await frame(1);

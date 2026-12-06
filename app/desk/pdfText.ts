@@ -60,3 +60,27 @@ export function cleanText(text: string) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+// Work on lines in reading order. A mention of "abstract" inside a paragraph
+// or an Introduction in the neighbouring column is not an abstract heading.
+export function abstractSection(text: string) {
+  const heading =
+    /^[ \t]*(?:abstract|摘[ \t]*要)[ \t]*(?:[:.：—–-]+[ \t]*|\r?$)/im.exec(
+      text,
+    );
+  if (!heading) return null;
+  const body = text.slice(heading.index + heading[0].length).trimStart();
+  const boundary =
+    /^[ \t]*(?:(?:(?:\d+(?:\.\d+)*|[IVX]+)[.)]?[ \t\n]*)?(?:introduction|background|overview|preliminaries|引言|绪论)(?=\s|[.:：—–-]|$)|key[ -]?words?\b|index terms\b|CCS concepts\b|(?:ACM|PVLDB) (?:reference format|artifact availability)\b|additional key words\b|关键词|关键字|(?:figure|table)\s+\d+[.:]|this work is licensed\b|permission to make digital\b)/im.exec(
+      body,
+    );
+  const content = body
+    .slice(0, boundary?.index)
+    .replace(
+      /This (?:CVPR|ICCV|WACV) paper is the Open Access version[\s\S]{0,400}?IEEE Xplore\.?[ \t]*\d*/gi,
+      "",
+    )
+    .replace(/^[ \t]*[∗*†‡]?[ \t]*corresponding authors?\.?[ \t]*$/gim, "")
+    .replace(/\u0002/g, "");
+  return { text: cleanText(content).slice(0, 12000), ended: !!boundary };
+}
