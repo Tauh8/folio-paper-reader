@@ -42,6 +42,7 @@ export function wrapJoin(left: string, right: string, context: string) {
   return /^(?:based|level|aware|specific|adaptive|hop|free|driven|dependent|independent)$/.test(
     after,
   ) ||
+    (before.toLowerCase() === "machine" && /^[a-z]+ed$/.test(after)) ||
     /^(?:and|or)-/.test(after) ||
     /-to$/.test(before)
     ? "-"

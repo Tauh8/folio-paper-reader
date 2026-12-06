@@ -287,8 +287,24 @@ function hit(
   const pos = doc.caretPositionFromPoint?.(x, y);
   const r = pos ? null : doc.caretRangeFromPoint?.(x, y);
   const node = pos?.offsetNode ?? r?.startContainer;
-  if (node?.nodeType === Node.TEXT_NODE && layer.contains(node))
+  if (node?.nodeType === Node.TEXT_NODE && layer.contains(node)) {
+    // Chromium may return an interior caret for a click on the fractional
+    // edge of a transformed PDF span. Use its painted edge in that case.
+    const span = node.parentElement!;
+    if (!span.dataset.rotated) {
+      const box = span.getBoundingClientRect();
+      const length = node.textContent!.length;
+      const edge = Math.min(1.5, (box.width / Math.max(1, length)) * 0.4);
+      if (y >= box.top - 1 && y <= box.bottom + 1) {
+        const rtl = span.dir === "rtl";
+        if (Math.abs(x - box.left) <= edge)
+          return { node, offset: rtl ? length : 0 };
+        if (Math.abs(x - box.right) <= edge)
+          return { node, offset: rtl ? 0 : length };
+      }
+    }
     return { node, offset: pos?.offset ?? r!.startOffset };
+  }
   if (!nearest) return null;
   let best: HTMLElement | undefined,
     distance = Infinity;

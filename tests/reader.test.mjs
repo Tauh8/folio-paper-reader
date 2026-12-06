@@ -156,6 +156,10 @@ test("wrapped abstract preserves compound words and joins split syllables", asyn
   const { cleanText } = await import("../app/desk/pdfText.ts");
   assert.equal(cleanText("a k-\ncore"), "a k-core");
   assert.equal(
+    cleanText("machine-\nautomated analysis"),
+    "machine-automated analysis",
+  );
+  assert.equal(
     cleanText("ca-\npabilities, up-to-\ndate, vector-\nbased, plug-\nand-play"),
     "capabilities, up-to-date, vector-based, plug-and-play",
   );

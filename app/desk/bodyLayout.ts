@@ -53,6 +53,7 @@ export function bodyOrder(
     let captionFont = "",
       prevY = 0,
       captionHeight = 0;
+    let captionFaces = new Set<string>();
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const first = line[0];
@@ -88,6 +89,8 @@ export function bodyOrder(
         )
       ) {
         captionFont = first.item.fontName;
+        // A caption title can start in bold on one line and end on the next.
+        captionFaces = new Set(line.map((a) => a.item.fontName));
         captionHeight = first.h;
         // Include small legends just outside the graphic detector's box.
         const image = regions
@@ -124,6 +127,7 @@ export function bodyOrder(
         if (
           (!withinCaption && previousEnded) ||
           (first.item.fontName !== captionFont &&
+            !(withinCaption && captionFaces.has(first.item.fontName)) &&
             first.h >= captionHeight * 0.88) ||
           first.y - prevY > captionHeight * 1.46 ||
           first.h > captionHeight * 1.15
