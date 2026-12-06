@@ -8,6 +8,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium, webkit } from "playwright";
 import { replayProxy } from "./streams.mjs";
+import { checkLibraryTitles } from "./library-titles.mjs";
 
 const engine = process.env.FOLIO_BROWSER || "chromium";
 const record = process.argv.includes("--record");
@@ -36,8 +37,11 @@ async function waitForServer(port) {
   for (let i = 0; i < 180; i++) {
     if (runner.exitCode !== null) break;
     try {
-      const r = await fetch("http://127.0.0.1:" + port);
-      if (r.ok && (await r.text()).includes("Reading across columns")) return;
+      const r = await fetch(
+        "http://127.0.0.1:" + port + "/api/library/catalog",
+      );
+      if (r.ok && (await r.json()).papers.some((paper) => paper.id === "xlj-1"))
+        return;
     } catch {}
     await delay(350);
   }
@@ -372,7 +376,7 @@ try {
     deviceScaleFactor: 1,
   });
   page.setDefaultTimeout(20000);
-  await page.goto("/#read/xlj-1");
+  await checkLibraryTitles(page);
   await page.locator(".paper-selection [data-line]").first().waitFor();
   await frame(1);
   await dragAcrossColumns();

@@ -898,7 +898,6 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                             <button
                               className="native-paper-title"
                               onClick={() => open(p)}
-                              title={p.title}
                             >
                               {p.availability === "reference" ? (
                                 <BookOpen size={16} aria-label="论文书目" />
@@ -907,10 +906,7 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                               )}
                               <span>{p.title}</span>
                             </button>
-                            <span
-                              className="translated-title"
-                              title={titles[p.id] || p.translatedTitle || ""}
-                            >
+                            <span className="translated-title">
                               {titles[p.id] || p.translatedTitle || (
                                 <button
                                   onClick={() => translateTitle(p)}

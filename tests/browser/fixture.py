@@ -100,6 +100,22 @@ paper = dict(
     folder="Reading Notes",
     outline=[],
 )
+long_reference = {
+    **paper,
+    "id": "reference-long-title",
+    "availability": "reference",
+    "pdfUrl": "",
+    "title": "Reading long bilingual titles in digital libraries: "
+    + "MultilingualRetrieval" * 5,
+    "translatedTitle": "多语言数字文献库中的信息检索与论文阅读体验："
+    + "跨语言检索中的长标题排版与可读性研究" * 3,
+    "folder": "Reading Notes / " + "ConferenceProceedings" * 7,
+}
 (root / "catalog.json").write_text(
-    json.dumps({"folders": ["Reading Notes"], "papers": [paper]})
+    json.dumps(
+        {
+            "folders": [paper["folder"], long_reference["folder"]],
+            "papers": [paper, long_reference],
+        }
+    )
 )
