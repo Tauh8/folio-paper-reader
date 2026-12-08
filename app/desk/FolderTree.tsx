@@ -1,18 +1,20 @@
 "use client";
 import { useMemo, useState } from "react";
 import { readLocal, saveLocal } from "./data";
-import { ChevronRight, Folder } from "lucide-react";
+import { ChevronRight, Compass, Folder } from "lucide-react";
 
 type Branch = { name: string; path: string; children: Map<string, Branch> };
 export default function FolderTree({
   ready,
   folders,
   active,
+  roadmapFolders,
   onOpen,
 }: {
   ready: boolean;
   folders: string[];
   active: string;
+  roadmapFolders?: Set<string>;
   onOpen: (path: string) => void;
 }) {
   const initial = folders.filter((f) => !f.includes(" / "));
@@ -85,6 +87,13 @@ export default function FolderTree({
           >
             <Folder />
             <span>{node.name}</span>
+            {roadmapFolders?.has(node.path) && (
+              <Compass
+                className="folder-roadmap-indicator"
+                size={13}
+                aria-label="已绑定研究路线图"
+              />
+            )}
           </button>
         </div>
         {expanded.has(node.path) && rows(node.children, depth + 1)}

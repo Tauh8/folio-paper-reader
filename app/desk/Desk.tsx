@@ -30,6 +30,8 @@ import {
   FolderInput,
   Trash2,
   ExternalLink,
+  Compass,
+  ArrowRight,
 } from "lucide-react";
 import {
   blank,
@@ -55,6 +57,21 @@ import FileActions from "./FileActions";
 import { libraryUrl } from "./marks";
 import { paperAbstract } from "./paperAbstract";
 import FolderTree from "./FolderTree";
+import RoadmapView, { RoadmapGeneratorDialog } from "./RoadmapView";
+import {
+  PRIORITY_LABELS,
+  ROLE_LABELS,
+  computeReorganizationPlan,
+  findRoadmapForFolder,
+  findRoadmapForPaper,
+  orderedNodes,
+  orderedStages,
+  readRoadmaps,
+  saveRoadmaps,
+  stageFolderPath,
+  type FolderRoadmap,
+  type RoadmapStore,
+} from "./roadmap";
 import {
   decodeIncomingFile,
   handleTitlebarDoubleClick,
@@ -117,7 +134,12 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
     [initialTab, setInitialTab] = useState<"translate" | "ask">("translate"),
     [query, setQuery] = useState(""),
     [sort, setSort] = useState("default"),
-    [grid, setGrid] = useState(false),
+    [viewMode, setViewMode] = useState<"table" | "grid" | "roadmap">("table"),
+    [roadmaps, setRoadmaps] = useState<RoadmapStore>(() =>
+      ready ? readRoadmaps() : {},
+    ),
+    [draftRoadmap, setDraftRoadmap] = useState<FolderRoadmap | null>(null),
+    [focusPaperId, setFocusPaperId] = useState(""),
     [menu, setMenu] = useState(""),
     [dialog, setDialog] = useState(""),
     [field, setField] = useState(""),
@@ -192,6 +214,9 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
     }
     const change = (event: StorageEvent) => {
       if (event.key === "whale.library" || event.key === null) sync();
+      if (event.key === "whale.roadmaps" || event.key === null) {
+        setRoadmaps(readRoadmaps());
+      }
     };
     window.addEventListener("storage", change);
     sync();
@@ -263,6 +288,17 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
       },
     }));
   }
+  function persistRoadmaps(change: (old: RoadmapStore) => RoadmapStore) {
+    setRoadmaps((old) => {
+      const next = change(old);
+      try {
+        saveRoadmaps(next);
+      } catch {
+        notify("浏览器存储已满，路线图暂存于当前窗口。");
+      }
+      return next;
+    });
+  }
   function library(v: View) {
     resetList();
     setView(v);
@@ -271,6 +307,21 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
     if (location.hash) setRoute("");
     setMenu("");
     setMobileNav(false);
+    setFocusPaperId("");
+    if (viewMode === "roadmap") {
+      setViewMode("table");
+    }
+  }
+  function openRoadmapNode(folder: string, pid: string) {
+    resetList();
+    setView("folder:" + folder);
+    setQuery("");
+    setActive("");
+    if (location.hash) setRoute("");
+    setMenu("");
+    setMobileNav(false);
+    setViewMode("roadmap");
+    setFocusPaperId(pid);
   }
   function star(p: Paper) {
     setState((s) => ({
@@ -328,6 +379,170 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
           ? "星标文献"
           : view.replace("folder:", "");
   const folderView = view.startsWith("folder:");
+  const activeFolderPath = folderView ? view.slice(7) : "";
+  const roadmapFolderSet = useMemo(
+    () =>
+      new Set(
+        Object.values(roadmaps)
+          .filter((r) => r.status === "approved")
+          .map((r) => r.folder),
+      ),
+    [roadmaps],
+  );
+  const boundRoadmap = useMemo(
+    () =>
+      activeFolderPath
+        ? findRoadmapForFolder(roadmaps, activeFolderPath)
+        : undefined,
+    [roadmaps, activeFolderPath],
+  );
+  const activeRoadmap =
+    draftRoadmap &&
+    activeFolderPath &&
+    (draftRoadmap.folder === activeFolderPath ||
+      activeFolderPath.startsWith(draftRoadmap.folder + " / "))
+      ? draftRoadmap
+      : boundRoadmap;
+  const roadmapRootFolder = activeRoadmap
+    ? activeRoadmap.folder
+    : activeFolderPath;
+  const roadmapFolderPapers = roadmapRootFolder
+    ? papers.filter(
+        (p) =>
+          p.folder === roadmapRootFolder ||
+          p.folder.startsWith(roadmapRootFolder + " / "),
+      )
+    : [];
+  const effectiveViewMode: "table" | "grid" | "roadmap" =
+    viewMode === "roadmap" && activeRoadmap
+      ? "roadmap"
+      : viewMode === "grid"
+        ? "grid"
+        : "table";
+  const paperRoadmapMap = useMemo(() => {
+    const map = new Map<
+      string,
+      NonNullable<ReturnType<typeof findRoadmapForPaper>>
+    >();
+    for (const rm of Object.values(roadmaps)) {
+      if (rm.status !== "approved") continue;
+      const ordered = orderedNodes(rm);
+      const stageMap = new Map(rm.stages.map((s) => [s.id, s]));
+      ordered.forEach((node, index) => {
+        if (map.has(node.paperId)) return;
+        const stage = stageMap.get(node.stageId) ?? rm.stages[0];
+        if (!stage) return;
+        map.set(node.paperId, {
+          roadmap: rm,
+          node,
+          stage,
+          index,
+          previous: index > 0 ? ordered[index - 1] : undefined,
+          next: index < ordered.length - 1 ? ordered[index + 1] : undefined,
+        });
+      });
+    }
+    return map;
+  }, [roadmaps]);
+  function approveRoadmap(next: FolderRoadmap) {
+    const rootPapers = papers.filter(
+      (p) =>
+        p.folder === next.folder || p.folder.startsWith(next.folder + " / "),
+    );
+    const plan = computeReorganizationPlan(next, rootPapers);
+    let backup = next.reorganizationBackup;
+    if (
+      next.applyFolders &&
+      (plan.moves.length > 0 || plan.newFolders.length > 0)
+    ) {
+      const movedBackup: Record<string, string | null> = {
+        ...(backup?.moved ?? {}),
+      };
+      for (const m of plan.moves) {
+        if (!(m.paperId in movedBackup)) {
+          movedBackup[m.paperId] =
+            m.paperId in state.moved ? state.moved[m.paperId] : null;
+        }
+      }
+      const addedFolders = Array.from(
+        new Set([...(backup?.addedFolders ?? []), ...plan.newFolders]),
+      );
+      backup = { moved: movedBackup, addedFolders };
+      setState((s) => {
+        const moved = { ...s.moved };
+        for (const m of plan.moves) moved[m.paperId] = m.to;
+        return {
+          ...s,
+          folders: Array.from(new Set([...s.folders, ...plan.newFolders])),
+          moved,
+        };
+      });
+    }
+    persistRoadmaps((old) => {
+      const now = Date.now();
+      return {
+        ...old,
+        [next.folder]: {
+          ...next,
+          status: "approved",
+          approvedAt: now,
+          updatedAt: now,
+          reorganizationBackup: backup,
+        },
+      };
+    });
+    setDraftRoadmap(null);
+    setView("folder:" + next.folder);
+    setViewMode("roadmap");
+    notify(
+      next.applyFolders && plan.moves.length > 0
+        ? `已认可路线图，并按 ${next.stages.length} 个阶段编排了 ${plan.moves.length} 篇文献`
+        : "研究路线图已认可并绑定至该文件夹",
+    );
+  }
+  function restoreRoadmapFolders(rm: FolderRoadmap) {
+    const backup = rm.reorganizationBackup;
+    if (!backup) return;
+    setState((s) => {
+      const moved = { ...s.moved };
+      for (const [pid, prev] of Object.entries(backup.moved)) {
+        if (prev === null) delete moved[pid];
+        else moved[pid] = prev;
+      }
+      const restoredPapers = [...s.added, ...(catalog?.papers ?? samples)]
+        .filter((p) => !s.removed.includes(p.id))
+        .map((p) => ({ ...p, folder: moved[p.id] ?? p.folder }));
+      const occupied = new Set(restoredPapers.map((p) => p.folder));
+      const addedSet = new Set(backup.addedFolders);
+      const nextFolders = s.folders.filter(
+        (f) => !addedSet.has(f) || occupied.has(f),
+      );
+      return { ...s, folders: nextFolders, moved };
+    });
+    persistRoadmaps((old) => ({
+      ...old,
+      [rm.folder]: {
+        ...rm,
+        applyFolders: false,
+        reorganizationBackup: undefined,
+        updatedAt: Date.now(),
+      },
+    }));
+    if (activeFolderPath !== rm.folder) {
+      setView("folder:" + rm.folder);
+    }
+    notify("已还原该文件夹的原始目录结构");
+  }
+  function deleteRoadmap(rm: FolderRoadmap) {
+    if (draftRoadmap?.folder === rm.folder) setDraftRoadmap(null);
+    persistRoadmaps((old) => {
+      const next = { ...old };
+      delete next[rm.folder];
+      return next;
+    });
+    setViewMode("table");
+    notify("已解除该文件夹的研究路线图绑定");
+  }
   function openTool(tab: "translate" | "ask") {
     const p = recent[0] || papers.find((x) => x.id === "bert") || papers[0];
     if (p) open(p, tab);
@@ -582,6 +797,7 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
     const art = coverNames[p.id]
       ? p.id
       : ["attention", "bert", "resnet"][i % 3];
+    const rmInfo = paperRoadmapMap.get(p.id);
     return (
       <button key={p.id} className="shelf-card" onClick={() => open(p)}>
         <div
@@ -600,6 +816,15 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
           </span>
         </div>
         <div className="card-info">
+          {rmInfo && (
+            <span
+              className={"card-roadmap-badge accent-" + rmInfo.stage.accent}
+              title={`路线图：${rmInfo.roadmap.title}`}
+            >
+              <Compass size={11} />#{String(rmInfo.index + 1).padStart(2, "0")}{" "}
+              · {rmInfo.stage.title}
+            </span>
+          )}
           <h3>{p.title}</h3>
           <p>
             {authorLabel(p)}
@@ -752,6 +977,7 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                     ready={ready}
                     folders={folders}
                     active={view}
+                    roadmapFolders={roadmapFolderSet}
                     onOpen={(folder) => library("folder:" + folder)}
                   />
                 </div>
@@ -797,6 +1023,12 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                 }))
               }
               notify={notify}
+              roadmapContext={paperRoadmapMap.get(paper.id) ?? null}
+              onOpenRoadmap={openRoadmapNode}
+              onOpenPaperById={(pid) => {
+                const targetPaper = papers.find((x) => x.id === pid);
+                if (targetPaper) open(targetPaper);
+              }}
             />
           ) : (
             <div className="library-scroll">
@@ -824,6 +1056,34 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                       <MessagesSquare />
                       智能问答
                     </button>
+                    {folderView && (
+                      <button
+                        className={
+                          "desk-control roadmap-shortcut " +
+                          (effectiveViewMode === "roadmap" ? "active" : "")
+                        }
+                        onClick={() => {
+                          if (activeRoadmap) {
+                            setViewMode(
+                              effectiveViewMode === "roadmap"
+                                ? "table"
+                                : "roadmap",
+                            );
+                          } else if (roadmapFolderPapers.length === 0) {
+                            notify("当前文件夹还没有文献，请先导入论文");
+                          } else {
+                            begin("roadmap-gen");
+                          }
+                        }}
+                      >
+                        <Compass />
+                        {activeRoadmap
+                          ? effectiveViewMode === "roadmap"
+                            ? "返回列表"
+                            : "研究路线图"
+                          : "整理路线图"}
+                      </button>
+                    )}
                   </div>
                   <div className="library-filters">
                     <label className="search">
@@ -902,11 +1162,16 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                     <select
                       className="desk-control"
                       aria-label="文献视图"
-                      value={grid ? "grid" : "table"}
-                      onChange={(e) => setGrid(e.target.value === "grid")}
+                      value={effectiveViewMode}
+                      onChange={(e) =>
+                        setViewMode(
+                          e.target.value as "table" | "grid" | "roadmap",
+                        )
+                      }
                     >
                       <option value="table">表格视图</option>
                       <option value="grid">书架视图</option>
+                      {activeRoadmap && <option value="roadmap">路线图</option>}
                     </select>
                   </div>
                 </div>
@@ -927,8 +1192,147 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                     </button>
                   )}
                 </div>
-                {filtered.length ? (
-                  grid ? (
+                {folderView &&
+                  activeRoadmap &&
+                  effectiveViewMode !== "roadmap" &&
+                  !query &&
+                  (() => {
+                    const rmStages = orderedStages(activeRoadmap);
+                    const mappedIds = new Set(
+                      activeRoadmap.nodes.map((n) => n.paperId),
+                    );
+                    const totalMapped = roadmapFolderPapers.filter((p) =>
+                      mappedIds.has(p.id),
+                    ).length;
+                    const readMapped = roadmapFolderPapers.filter(
+                      (p) => mappedIds.has(p.id) && state.visits[p.id],
+                    ).length;
+                    const unmapped = roadmapFolderPapers.length - totalMapped;
+                    return (
+                      <div className="folder-roadmap-banner">
+                        <div className="folder-roadmap-banner-top">
+                          <div className="folder-roadmap-banner-info">
+                            <span
+                              className={
+                                "folder-roadmap-status " +
+                                (activeRoadmap.status === "draft"
+                                  ? "draft"
+                                  : "approved")
+                              }
+                            >
+                              <Compass size={13} />
+                              {activeRoadmap.status === "draft"
+                                ? "路线图草稿 · 待认可"
+                                : "已绑定研究路线图"}
+                            </span>
+                            <h3>{activeRoadmap.title}</h3>
+                            <span className="folder-roadmap-progress">
+                              已读 {readMapped}/{totalMapped} 篇
+                              {unmapped > 0 ? ` · ${unmapped} 篇待纳入` : ""}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="folder-roadmap-open-btn"
+                            onClick={() => setViewMode("roadmap")}
+                          >
+                            {activeRoadmap.status === "draft"
+                              ? "审阅并认可"
+                              : "打开路线图"}
+                            <ArrowRight size={14} />
+                          </button>
+                        </div>
+                        <div className="folder-roadmap-stages">
+                          <button
+                            type="button"
+                            className={
+                              "folder-stage-pill " +
+                              (activeFolderPath === activeRoadmap.folder
+                                ? "current"
+                                : "")
+                            }
+                            onClick={() =>
+                              library("folder:" + activeRoadmap.folder)
+                            }
+                          >
+                            全部阶段
+                          </button>
+                          {rmStages.map((s) => {
+                            const sf = stageFolderPath(activeRoadmap.folder, s);
+                            const count = activeRoadmap.nodes.filter(
+                              (n) => n.stageId === s.id,
+                            ).length;
+                            const exists = folders.includes(sf);
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                className={
+                                  "folder-stage-pill accent-" +
+                                  s.accent +
+                                  (activeFolderPath === sf ? " current" : "")
+                                }
+                                onClick={() => {
+                                  if (exists) library("folder:" + sf);
+                                  else setViewMode("roadmap");
+                                }}
+                                title={
+                                  exists
+                                    ? `查看子文件夹：${sf}`
+                                    : `在路线图中查看阶段：${s.title}`
+                                }
+                              >
+                                <i aria-hidden="true" />
+                                {String(s.order).padStart(2, "0")} {s.title}
+                                <small>{count}</small>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                {effectiveViewMode === "roadmap" && activeRoadmap ? (
+                  <RoadmapView
+                    key={activeRoadmap.id + ":" + activeRoadmap.status}
+                    roadmap={activeRoadmap}
+                    papers={roadmapFolderPapers}
+                    titles={titles}
+                    visits={state.visits}
+                    stars={state.stars}
+                    focusPaperId={focusPaperId}
+                    onClearFocus={() => setFocusPaperId("")}
+                    onOpenPaper={(p) => open(p)}
+                    onOpenFolder={(f) => {
+                      setViewMode("table");
+                      library("folder:" + f);
+                    }}
+                    onChangeDraft={(next) => {
+                      if (next.status === "draft") {
+                        setDraftRoadmap(next);
+                      } else {
+                        persistRoadmaps((old) => ({
+                          ...old,
+                          [next.folder]: next,
+                        }));
+                      }
+                    }}
+                    onApprove={approveRoadmap}
+                    onDiscardDraft={() => {
+                      setDraftRoadmap(null);
+                      if (!boundRoadmap) setViewMode("table");
+                      notify("已放弃路线图草稿");
+                    }}
+                    onRestoreFolders={() =>
+                      restoreRoadmapFolders(activeRoadmap)
+                    }
+                    onDeleteRoadmap={() => deleteRoadmap(activeRoadmap)}
+                    onOpenGenerator={() => begin("roadmap-gen")}
+                    onBackToTable={() => setViewMode("table")}
+                    notify={notify}
+                  />
+                ) : filtered.length ? (
+                  effectiveViewMode === "grid" ? (
                     <div className="shelf-grid grid-results">
                       {pageRows.map(card)}
                     </div>
@@ -973,72 +1377,113 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                           <span>文件夹</span>
                           <span>操作</span>
                         </div>
-                        {pageRows.map((p) => (
-                          <div
-                            className={
-                              "native-row paper-row " +
-                              (selected.includes(p.id) ? "checked" : "")
-                            }
-                            key={p.id}
-                          >
-                            <input
-                              type="checkbox"
-                              aria-label={"选中：" + p.title}
-                              checked={selected.includes(p.id)}
-                              onChange={(e) =>
-                                setSelected(
-                                  e.target.checked
-                                    ? [...selected, p.id]
-                                    : selected.filter((id) => id !== p.id),
-                                )
+                        {pageRows.map((p) => {
+                          const rmInfo = paperRoadmapMap.get(p.id);
+                          return (
+                            <div
+                              className={
+                                "native-row paper-row " +
+                                (selected.includes(p.id) ? "checked " : "") +
+                                (rmInfo ? "has-roadmap" : "")
                               }
-                            />
-                            <button
-                              className="native-paper-title"
-                              onClick={() => open(p)}
+                              key={p.id}
                             >
-                              {p.availability === "reference" ? (
-                                <BookOpen size={16} aria-label="论文书目" />
-                              ) : (
-                                <PdfMark />
-                              )}
-                              <span>{p.title}</span>
-                            </button>
-                            <span className="translated-title">
-                              {titles[p.id] || p.translatedTitle || (
-                                <button
-                                  onClick={() => translateTitle(p)}
-                                  disabled={busyTitle.includes(p.id)}
-                                >
-                                  {busyTitle.includes(p.id)
-                                    ? "翻译中…"
-                                    : "翻译标题"}
-                                </button>
-                              )}
-                            </span>
-                            <span className="paper-kind">
-                              {p.kind ||
-                                (p.venue === "arXiv"
-                                  ? "预印本"
-                                  : p.venue
-                                    ? "会议论文"
-                                    : "PDF 文献")}
-                            </span>
-                            <span className="table-folder" title={p.folder}>
-                              {p.folder.split(" / ").pop() || "未分类"}
-                            </span>
-                            <div className="row-actions">
+                              <input
+                                type="checkbox"
+                                aria-label={"选中：" + p.title}
+                                checked={selected.includes(p.id)}
+                                onChange={(e) =>
+                                  setSelected(
+                                    e.target.checked
+                                      ? [...selected, p.id]
+                                      : selected.filter((id) => id !== p.id),
+                                  )
+                                }
+                              />
                               <button
-                                className="row-read"
+                                className="native-paper-title"
                                 onClick={() => open(p)}
                               >
-                                阅读
+                                {p.availability === "reference" ? (
+                                  <BookOpen size={16} aria-label="论文书目" />
+                                ) : (
+                                  <PdfMark />
+                                )}
+                                <span>{p.title}</span>
                               </button>
-                              {starBtn(p)}
-                              {rowMenu(p)}
+                              <span className="translated-title">
+                                {titles[p.id] || p.translatedTitle || (
+                                  <button
+                                    onClick={() => translateTitle(p)}
+                                    disabled={busyTitle.includes(p.id)}
+                                  >
+                                    {busyTitle.includes(p.id)
+                                      ? "翻译中…"
+                                      : "翻译标题"}
+                                  </button>
+                                )}
+                              </span>
+                              <span className="paper-kind">
+                                {p.kind ||
+                                  (p.venue === "arXiv"
+                                    ? "预印本"
+                                    : p.venue
+                                      ? "会议论文"
+                                      : "PDF 文献")}
+                              </span>
+                              <span className="table-folder" title={p.folder}>
+                                {p.folder.split(" / ").pop() || "未分类"}
+                              </span>
+                              <div className="row-actions">
+                                <button
+                                  className="row-read"
+                                  onClick={() => open(p)}
+                                >
+                                  阅读
+                                </button>
+                                {starBtn(p)}
+                                {rowMenu(p)}
+                              </div>
+                              {rmInfo && (
+                                <div className="paper-roadmap-strip">
+                                  <button
+                                    type="button"
+                                    className={
+                                      "paper-roadmap-chip accent-" +
+                                      rmInfo.stage.accent
+                                    }
+                                    onClick={() =>
+                                      openRoadmapNode(
+                                        rmInfo.roadmap.folder,
+                                        p.id,
+                                      )
+                                    }
+                                    title={`在研究路线图《${rmInfo.roadmap.title}》中定位`}
+                                  >
+                                    <Compass size={12} />
+                                    <span>
+                                      #
+                                      {String(rmInfo.index + 1).padStart(
+                                        2,
+                                        "0",
+                                      )}{" "}
+                                      · {rmInfo.stage.title}
+                                    </span>
+                                    <em>
+                                      {ROLE_LABELS[rmInfo.node.role]} ·{" "}
+                                      {PRIORITY_LABELS[rmInfo.node.priority]}
+                                    </em>
+                                  </button>
+                                  {rmInfo.node.takeaway && (
+                                    <span className="paper-roadmap-note">
+                                      {rmInfo.node.takeaway}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )
@@ -1057,43 +1502,62 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                     </p>
                   </div>
                 )}
-                <div className="pagination">
-                  <span>共{filtered.length}条</span>
-                  <button
-                    disabled={currentPage <= 1}
-                    aria-label="上一页文献"
-                    onClick={() => setListPage(currentPage - 1)}
-                  >
-                    <ChevronLeft />
-                  </button>
-                  <b>{currentPage}</b>
-                  <button
-                    disabled={currentPage * perPage >= filtered.length}
-                    aria-label="下一页文献"
-                    onClick={() => setListPage(currentPage + 1)}
-                  >
-                    <ChevronRight />
-                  </button>
-                  <select
-                    aria-label="每页数量"
-                    value={perPage}
-                    onChange={(e) => {
-                      setPerPage(Number(e.target.value));
-                      setListPage(1);
-                    }}
-                  >
-                    {[10, 20, 50].map((n) => (
-                      <option key={n} value={n}>
-                        {n} 条/页
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {effectiveViewMode !== "roadmap" && (
+                  <div className="pagination">
+                    <span>共{filtered.length}条</span>
+                    <button
+                      disabled={currentPage <= 1}
+                      aria-label="上一页文献"
+                      onClick={() => setListPage(currentPage - 1)}
+                    >
+                      <ChevronLeft />
+                    </button>
+                    <b>{currentPage}</b>
+                    <button
+                      disabled={currentPage * perPage >= filtered.length}
+                      aria-label="下一页文献"
+                      onClick={() => setListPage(currentPage + 1)}
+                    >
+                      <ChevronRight />
+                    </button>
+                    <select
+                      aria-label="每页数量"
+                      value={perPage}
+                      onChange={(e) => {
+                        setPerPage(Number(e.target.value));
+                        setListPage(1);
+                      }}
+                    >
+                      {[10, 20, 50].map((n) => (
+                        <option key={n} value={n}>
+                          {n} 条/页
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             </div>
           )}
         </main>
       </div>
+      {dialog === "roadmap-gen" && roadmapRootFolder && (
+        <RoadmapGeneratorDialog
+          folder={roadmapRootFolder}
+          papers={roadmapFolderPapers}
+          titles={titles}
+          source={source}
+          existing={boundRoadmap}
+          close={() => setDialog("")}
+          onGenerated={(draft) => {
+            setDraftRoadmap(draft);
+            setDialog("");
+            setView("folder:" + draft.folder);
+            setViewMode("roadmap");
+            notify("路线图草稿已生成，请审阅并认可");
+          }}
+        />
+      )}
       {dialog === "source" && (
         <SourceDialog
           source={source}

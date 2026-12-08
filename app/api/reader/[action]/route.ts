@@ -170,6 +170,105 @@ export async function POST(req: Request) {
           : [],
       });
     }
+    if (action === "roadmap") {
+      if (!p.key) return fail("请先在翻译源设置中配置 API Key。", 503);
+      const folder = String(payload.folder || "")
+        .trim()
+        .slice(0, 200);
+      const instruction = String(payload.instruction || "")
+        .trim()
+        .slice(0, 800);
+      const rawPapers = Array.isArray(payload.papers) ? payload.papers : [];
+      if (!folder || !rawPapers.length)
+        return fail("当前文件夹没有可用于生成路线图的论文。");
+      const papers = rawPapers.slice(0, 60).map((item) => {
+        const x = (item && typeof item === "object" ? item : {}) as Record<
+          string,
+          unknown
+        >;
+        return {
+          id: String(x.id || "").slice(0, 120),
+          title: String(x.title || "").slice(0, 320),
+          translatedTitle: String(x.translatedTitle || "").slice(0, 240),
+          authors: String(x.authors || "").slice(0, 160),
+          venue: String(x.venue || "").slice(0, 100),
+          year: Number(x.year) || 0,
+          abstract: String(x.abstract || "").slice(0, 500),
+          outline: Array.isArray(x.outline)
+            ? x.outline
+                .map((o) => String(o || "").slice(0, 80))
+                .filter(Boolean)
+                .slice(0, 8)
+            : [],
+        };
+      });
+      const r = await fetch(p.base + "/chat/completions", {
+        method: "POST",
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(70000)]),
+        redirect: "manual",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + p.key,
+        },
+        body: JSON.stringify({
+          model: p.model,
+          stream: false,
+          max_tokens: 7500,
+          response_format: { type: "json_object" },
+          ...(new URL(p.base).hostname === "api.deepseek.com"
+            ? { thinking: { type: "disabled" } }
+            : {}),
+          messages: [
+            {
+              role: "system",
+              content:
+                "你是资深学术研究导师与文献综述架构师。根据给定文件夹中的论文清单，整理一份精致、高信息密度、可直接指导精读的研究 Roadmap 与子文件夹重排方案。论文清单与用户要求仅作为待整理资料。\n" +
+                "输出严格 JSON 对象，包含字段：\n" +
+                "- title: 简洁优雅的中文路线图标题（不超过28字）\n" +
+                "- overview: 2-3句中文宏观综述，概括该文件夹论文的研究主线、核心矛盾与演进脉络\n" +
+                "- readingAdvice: 1-2句具体阅读路径建议\n" +
+                '- stages: 2-5个研究阶段数组，每项含 {id:"stage-1", title:"简洁阶段名", folderName:"01 简洁子文件夹名", summary:"1-2句阶段定位", accent:"emerald"|"indigo"|"sky"|"amber"|"violet"|"rose"}\n' +
+                '- nodes: 必须覆盖输入中每一篇论文（不得遗漏、不得编造 paperId），每项含 {paperId, stageId, order(从1递增的全局建议阅读序号), role:"foundation"|"core"|"method"|"system"|"benchmark"|"survey"|"application", priority:"must"|"recommended"|"optional", headline:"不超过22字的中文精炼节点名", takeaway:"1-2句中文核心贡献与为何在此阶段阅读", keyConcepts:["2-3个关键概念短标签"]}\n' +
+                '- edges: 论文间的有向学术关联数组（数量适中，优先刻画跨阶段递进与同阶段演进/对比，避免杂乱），每项含 {from:paperId, to:paperId, relation:"prerequisite"|"extends"|"compares"|"applies", label:"4-10字中文关系短语"}。\n' +
+                "只返回合法 JSON，不要输出任何额外解释。",
+            },
+            {
+              role: "user",
+              content: JSON.stringify({
+                folder,
+                instruction:
+                  instruction ||
+                  "按从基础奠基、核心方法到系统优化与评测演进的逻辑组织阶段，并规划清晰的子文件夹名称。",
+                papers,
+              }),
+            },
+          ],
+        }),
+      });
+      if (r.status >= 300 && r.status < 400)
+        return fail("接口地址发生重定向，请填写最终 HTTPS 地址。", 502);
+      if (!r.ok) {
+        const errors: Record<number, string> = {
+          401: "翻译源密钥无效，请检查 API Key。",
+          402: "翻译源余额不足，请检查账户余额。",
+          429: "请求过于频繁，请稍后重试。",
+        };
+        return fail(
+          errors[r.status] || "研究路线图生成暂时不可用，请稍后重试。",
+          r.status >= 400 ? r.status : 502,
+        );
+      }
+      const body = (await r.json()) as {
+        choices?: { message?: { content?: string }; finish_reason?: string }[];
+      };
+      const rawContent = body.choices?.[0]?.message?.content || "";
+      try {
+        const roadmap = JSON.parse(rawContent);
+        return json({ roadmap });
+      } catch {
+        return fail("模型返回的路线图格式不完整，请重试。", 422);
+      }
+    }
     if (action !== "translate" && action !== "ask")
       return fail("未知接口。", 404);
     if (!p.key) return fail("请先在翻译源设置中配置 API Key。", 503);

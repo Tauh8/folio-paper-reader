@@ -24,6 +24,7 @@ import {
   X,
   RefreshCw,
   ExternalLink,
+  Compass,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import { type Paper, type Source, engineName, openPdf } from "./data";
@@ -35,7 +36,17 @@ import Markdown from "./Markdown";
 import PaperMarks, { type MarkApi } from "./PaperMarks";
 import { segments } from "./marks";
 import type { Excerpt } from "./selection";
+import type { FolderRoadmap, RoadmapNode, RoadmapStage } from "./roadmap";
+import { PRIORITY_LABELS, ROLE_LABELS } from "./roadmap";
 import { isDesktopShell, postDesktopMessage } from "../../lib/desktop-bridge";
+export type ReaderRoadmapContext = {
+  roadmap: FolderRoadmap;
+  node: RoadmapNode;
+  stage: RoadmapStage;
+  index: number;
+  previous?: RoadmapNode;
+  next?: RoadmapNode;
+};
 type Props = {
   paper: Paper;
   savedPage: number;
@@ -47,6 +58,9 @@ type Props = {
   showFolder: () => void;
   savePage: (n: number) => void;
   notify: (s: string) => void;
+  roadmapContext?: ReaderRoadmapContext | null;
+  onOpenRoadmap?: (folder: string, paperId: string) => void;
+  onOpenPaperById?: (paperId: string) => void;
 };
 export default function Reader(props: Props) {
   const { paper, showFolder } = props;
@@ -82,6 +96,20 @@ export default function Reader(props: Props) {
           <button className="underline" onClick={showFolder}>
             返回文献文件夹
           </button>
+          {props.roadmapContext && props.onOpenRoadmap && (
+            <button
+              className="underline"
+              onClick={() =>
+                props.onOpenRoadmap!(
+                  props.roadmapContext!.roadmap.folder,
+                  paper.id,
+                )
+              }
+            >
+              在研究路线图中定位（#{props.roadmapContext.index + 1} ·{" "}
+              {props.roadmapContext.stage.title}）
+            </button>
+          )}
         </div>
       </article>
     </main>
@@ -98,6 +126,9 @@ function PdfReader({
   savePage,
   showFolder,
   notify,
+  roadmapContext,
+  onOpenRoadmap,
+  onOpenPaperById,
 }: Props) {
   const translationPanel = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null),
@@ -486,6 +517,61 @@ function PdfReader({
               <FileText />
               {page} / {doc?.numPages || paper.pages} 页
             </span>
+            {roadmapContext && (
+              <div className="reader-roadmap-nav">
+                <button
+                  type="button"
+                  className="reader-roadmap-pill"
+                  onClick={() =>
+                    onOpenRoadmap?.(roadmapContext.roadmap.folder, paper.id)
+                  }
+                  title={`返回研究路线图：${roadmapContext.roadmap.title}`}
+                >
+                  <Compass size={12} />
+                  <span>
+                    路线图 #{String(roadmapContext.index + 1).padStart(2, "0")}/
+                    {roadmapContext.roadmap.nodes.length} ·{" "}
+                    {roadmapContext.stage.title}
+                  </span>
+                </button>
+                {onOpenPaperById && (
+                  <div className="reader-roadmap-steps">
+                    <button
+                      type="button"
+                      disabled={!roadmapContext.previous}
+                      aria-label="路线图上一篇"
+                      title={
+                        roadmapContext.previous
+                          ? `上一篇：${roadmapContext.previous.headline}`
+                          : "已是路线图第一篇"
+                      }
+                      onClick={() =>
+                        roadmapContext.previous &&
+                        onOpenPaperById(roadmapContext.previous.paperId)
+                      }
+                    >
+                      <ChevronLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!roadmapContext.next}
+                      aria-label="路线图下一篇"
+                      title={
+                        roadmapContext.next
+                          ? `下一篇：${roadmapContext.next.headline}`
+                          : "已是路线图最后一篇"
+                      }
+                      onClick={() =>
+                        roadmapContext.next &&
+                        onOpenPaperById(roadmapContext.next.paperId)
+                      }
+                    >
+                      <ChevronRight size={13} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <span>
               {!hasText
                 ? "本页没有可选择的文本"
@@ -804,6 +890,41 @@ function PdfReader({
                   <dd>{paper.pages}</dd>
                   <dt>文件夹</dt>
                   <dd>{paper.folder || "未分类"}</dd>
+                  {roadmapContext && (
+                    <>
+                      <dt>研究路线图</dt>
+                      <dd className="info-roadmap-box">
+                        <div className="info-roadmap-head">
+                          <strong>
+                            #{String(roadmapContext.index + 1).padStart(2, "0")}{" "}
+                            {roadmapContext.stage.title}
+                          </strong>
+                          <span>
+                            {ROLE_LABELS[roadmapContext.node.role]} ·{" "}
+                            {PRIORITY_LABELS[roadmapContext.node.priority]}
+                          </span>
+                        </div>
+                        {roadmapContext.node.takeaway && (
+                          <p>{roadmapContext.node.takeaway}</p>
+                        )}
+                        {onOpenRoadmap && (
+                          <button
+                            type="button"
+                            className="info-roadmap-link"
+                            onClick={() =>
+                              onOpenRoadmap(
+                                roadmapContext.roadmap.folder,
+                                paper.id,
+                              )
+                            }
+                          >
+                            <Compass size={13} />
+                            在路线图中定位
+                          </button>
+                        )}
+                      </dd>
+                    </>
+                  )}
                   {paper.license && (
                     <>
                       <dt>许可</dt>
