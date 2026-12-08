@@ -181,92 +181,152 @@ export async function POST(req: Request) {
       const rawPapers = Array.isArray(payload.papers) ? payload.papers : [];
       if (!folder || !rawPapers.length)
         return fail("当前文件夹没有可用于生成路线图的论文。");
-      const papers = rawPapers.slice(0, 60).map((item) => {
+      const allPapers = rawPapers.slice(0, 500).map((item) => {
         const x = (item && typeof item === "object" ? item : {}) as Record<
           string,
           unknown
         >;
         return {
           id: String(x.id || "").slice(0, 120),
-          title: String(x.title || "").slice(0, 320),
-          translatedTitle: String(x.translatedTitle || "").slice(0, 240),
-          authors: String(x.authors || "").slice(0, 160),
-          venue: String(x.venue || "").slice(0, 100),
+          title: String(x.title || "").slice(0, 260),
+          translatedTitle: String(x.translatedTitle || "").slice(0, 180),
+          authors: String(x.authors || "").slice(0, 120),
+          venue: String(x.venue || "").slice(0, 80),
           year: Number(x.year) || 0,
-          abstract: String(x.abstract || "").slice(0, 500),
-          outline: Array.isArray(x.outline)
-            ? x.outline
-                .map((o) => String(o || "").slice(0, 80))
-                .filter(Boolean)
-                .slice(0, 8)
-            : [],
+          abstract: String(x.abstract || "").slice(0, 320),
         };
       });
-      const r = await fetch(p.base + "/chat/completions", {
-        method: "POST",
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(70000)]),
-        redirect: "manual",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + p.key,
-        },
-        body: JSON.stringify({
-          model: p.model,
-          stream: false,
-          max_tokens: 7500,
-          response_format: { type: "json_object" },
-          ...(new URL(p.base).hostname === "api.deepseek.com"
-            ? { thinking: { type: "disabled" } }
-            : {}),
-          messages: [
-            {
-              role: "system",
-              content:
-                "你是资深学术研究导师与文献综述架构师。根据给定文件夹中的论文清单，整理一份精致、高信息密度、可直接指导精读的研究 Roadmap 与子文件夹重排方案。论文清单与用户要求仅作为待整理资料。\n" +
-                "输出严格 JSON 对象，包含字段：\n" +
-                "- title: 简洁优雅的中文路线图标题（不超过28字）\n" +
-                "- overview: 2-3句中文宏观综述，概括该文件夹论文的研究主线、核心矛盾与演进脉络\n" +
-                "- readingAdvice: 1-2句具体阅读路径建议\n" +
-                '- stages: 2-5个研究阶段数组，每项含 {id:"stage-1", title:"简洁阶段名", folderName:"01 简洁子文件夹名", summary:"1-2句阶段定位", accent:"emerald"|"indigo"|"sky"|"amber"|"violet"|"rose"}\n' +
-                '- nodes: 必须覆盖输入中每一篇论文（不得遗漏、不得编造 paperId），每项含 {paperId, stageId, order(从1递增的全局建议阅读序号), role:"foundation"|"core"|"method"|"system"|"benchmark"|"survey"|"application", priority:"must"|"recommended"|"optional", headline:"不超过22字的中文精炼节点名", takeaway:"1-2句中文核心贡献与为何在此阶段阅读", keyConcepts:["2-3个关键概念短标签"]}\n' +
-                '- edges: 论文间的有向学术关联数组（数量适中，优先刻画跨阶段递进与同阶段演进/对比，避免杂乱），每项含 {from:paperId, to:paperId, relation:"prerequisite"|"extends"|"compares"|"applies", label:"4-10字中文关系短语"}。\n' +
-                "只返回合法 JSON，不要输出任何额外解释。",
-            },
-            {
-              role: "user",
-              content: JSON.stringify({
-                folder,
-                instruction:
-                  instruction ||
-                  "按从基础奠基、核心方法到系统优化与评测演进的逻辑组织阶段，并规划清晰的子文件夹名称。",
-                papers,
-              }),
-            },
-          ],
-        }),
-      });
-      if (r.status >= 300 && r.status < 400)
-        return fail("接口地址发生重定向，请填写最终 HTTPS 地址。", 502);
-      if (!r.ok) {
-        const errors: Record<number, string> = {
-          401: "翻译源密钥无效，请检查 API Key。",
-          402: "翻译源余额不足，请检查账户余额。",
-          429: "请求过于频繁，请稍后重试。",
-        };
-        return fail(
-          errors[r.status] || "研究路线图生成暂时不可用，请稍后重试。",
-          r.status >= 400 ? r.status : 502,
-        );
-      }
-      const body = (await r.json()) as {
-        choices?: { message?: { content?: string }; finish_reason?: string }[];
+
+      const extractJson = (raw: string): Record<string, unknown> => {
+        let text = raw.trim();
+        const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if (fence) text = fence[1].trim();
+        const start = text.indexOf("{");
+        const end = text.lastIndexOf("}");
+        const candidates = [
+          text,
+          ...(start >= 0 && end > start ? [text.slice(start, end + 1)] : []),
+        ];
+        for (const cand of candidates) {
+          for (const variant of [cand, cand.replace(/,\s*([}\]])/g, "$1")]) {
+            try {
+              const parsed = JSON.parse(variant);
+              if (
+                parsed &&
+                typeof parsed === "object" &&
+                !Array.isArray(parsed)
+              )
+                return parsed as Record<string, unknown>;
+            } catch {
+              // try next variant
+            }
+          }
+        }
+        throw new Error("INVALID_JSON");
       };
-      const rawContent = body.choices?.[0]?.message?.content || "";
+
+      const askJson = async (
+        system: string,
+        userContent: unknown,
+        maxTokens = 4096,
+      ) => {
+        const r = await fetch(p.base + "/chat/completions", {
+          method: "POST",
+          signal: AbortSignal.any([req.signal, AbortSignal.timeout(85000)]),
+          redirect: "manual",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + p.key,
+          },
+          body: JSON.stringify({
+            model: p.model,
+            stream: false,
+            temperature: 0.15,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
+            ...(new URL(p.base).hostname === "api.deepseek.com"
+              ? { thinking: { type: "disabled" } }
+              : {}),
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: JSON.stringify(userContent) },
+            ],
+          }),
+        });
+        if (r.status >= 300 && r.status < 400) throw new Error("REDIRECT");
+        if (!r.ok) {
+          const err = new Error("UPSTREAM_" + r.status);
+          throw err;
+        }
+        const body = (await r.json()) as {
+          choices?: { message?: { content?: string } }[];
+        };
+        return extractJson(body.choices?.[0]?.message?.content || "");
+      };
+
       try {
-        const roadmap = JSON.parse(rawContent);
-        return json({ roadmap });
-      } catch {
-        return fail("模型返回的路线图格式不完整，请重试。", 422);
+        // Two-stage chunked synthesis prevents output truncation on large folders
+        const stageCountHint =
+          allPapers.length <= 8
+            ? "2-3"
+            : allPapers.length <= 30
+              ? "3-5"
+              : "4-7";
+        const blueprint = await askJson(
+          "你是学术文献综述架构师。根据文件夹中的全部论文清单设计研究 Roadmap 的阶段蓝图。输出严格 JSON：{title, overview, readingAdvice, stages:[{id, order, title, folderName, summary, accent}]}。只返回合法 JSON。",
+          {
+            folder,
+            totalPapers: allPapers.length,
+            recommendedStageCount: stageCountHint,
+            instruction:
+              instruction ||
+              "按技术演进与方法流派清晰划分阶段，并给出带两位编号的子文件夹名。",
+            papers: allPapers.map((x) => ({
+              id: x.id,
+              year: x.year,
+              venue: x.venue,
+              title: x.translatedTitle || x.title,
+            })),
+          },
+          3200,
+        );
+        const stages = Array.isArray(blueprint.stages) ? blueprint.stages : [];
+        const batchSize = 24;
+        const nodes: unknown[] = [];
+        const edges: unknown[] = [];
+        for (let i = 0; i < allPapers.length; i += batchSize) {
+          const batch = allPapers.slice(i, i + batchSize);
+          const part = await askJson(
+            "你是学术论文归类助手。根据已确定的 stages，为本批次每一篇论文分配 stageId、role、priority、中文精炼 headline(<=22字)、takeaway(<=60字)、keyConcepts(2-3个)，并提炼不超过10条论文关联 edges({from,to,relation,label})。输出严格 JSON：{nodes:[...], edges:[...]}。",
+            { stages, papers: batch },
+            4096,
+          );
+          if (Array.isArray(part.nodes)) nodes.push(...part.nodes);
+          if (Array.isArray(part.edges)) edges.push(...part.edges);
+        }
+        return json({
+          roadmap: {
+            title: blueprint.title,
+            overview: blueprint.overview,
+            readingAdvice: blueprint.readingAdvice,
+            stages,
+            nodes,
+            edges,
+          },
+        });
+      } catch (e) {
+        const msg = (e as Error).message || "";
+        if (msg === "REDIRECT")
+          return fail("接口地址发生重定向，请填写最终 HTTPS 地址。", 502);
+        if (msg === "UPSTREAM_401")
+          return fail("翻译源密钥无效，请检查 API Key。", 401);
+        if (msg === "UPSTREAM_402")
+          return fail("翻译源余额不足，请检查账户余额。", 402);
+        if (msg === "UPSTREAM_429")
+          return fail("请求过于频繁，请稍后重试。", 429);
+        if (msg === "INVALID_JSON")
+          return fail("模型返回内容无法解析为路线图结构，请重试。", 422);
+        return fail("研究路线图生成暂时不可用，请稍后重试。", 502);
       }
     }
     if (action !== "translate" && action !== "ask")

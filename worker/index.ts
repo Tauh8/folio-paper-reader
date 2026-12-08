@@ -19,8 +19,12 @@ const worker = {
     if (url.pathname.startsWith("/api/library/")) {
       const path = url.pathname.slice("/api/library".length);
       const readCatalog = path === "/catalog" && request.method === "GET";
+      const roadmapRoute =
+        request.method === "POST" &&
+        /^\/roadmap(?:\/[\w-]+\/stop)?$/.test(path);
       if (
         !readCatalog &&
+        !roadmapRoute &&
         !/^\/papers\/[\w-]+\/(?:file|import|chat(?:\/[\w-]+(?:\/stop)?)?|marks(?:\/[\w-]+)?|desktop\/(?:open|source|reveal))$/.test(
           path,
         )

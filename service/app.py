@@ -16,6 +16,7 @@ from pypdf.errors import PdfReadError
 from starlette.concurrency import run_in_threadpool
 
 from assistant import router
+from roadmap_agents import router as roadmap_router
 from library import (
     LIB,
     STATE,
@@ -171,3 +172,4 @@ def desktop(pid: str, action: str):
 
 
 app.include_router(router)
+app.include_router(roadmap_router)

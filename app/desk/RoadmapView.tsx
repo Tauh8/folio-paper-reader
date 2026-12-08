@@ -20,6 +20,7 @@ import {
   LoaderCircle,
   Plus,
   RotateCcw,
+  Search,
   Sparkles,
   Star,
   Trash2,
@@ -73,6 +74,28 @@ const PRESETS = [
   },
 ];
 
+type AgentFeedItem = {
+  paperId: string;
+  headline: string;
+  methodFamily: string;
+  readPdf: boolean;
+  fromCache: boolean;
+};
+
+type AgentProgress = {
+  jobId: string;
+  phase: "reading" | "architect" | "assigning";
+  done: number;
+  total: number;
+  cached: number;
+  readPdfCount: number;
+  concurrency: number;
+  batchDone: number;
+  batchTotal: number;
+  message: string;
+  recent: AgentFeedItem[];
+};
+
 export function RoadmapGeneratorDialog({
   folder,
   papers,
@@ -96,11 +119,59 @@ export function RoadmapGeneratorDialog({
   );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [progress, setProgress] = useState<AgentProgress | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const jobIdRef = useRef<string>("");
+
+  function stopActiveJob() {
+    const jid = jobIdRef.current;
+    if (jid) {
+      jobIdRef.current = "";
+      void fetch(`/api/library/roadmap/${encodeURIComponent(jid)}/stop`, {
+        method: "POST",
+        headers: { "X-Reader-Action": "1" },
+      }).catch(() => {});
+    }
+    abortRef.current?.abort();
+  }
 
   useEffect(() => {
-    return () => abortRef.current?.abort();
+    return () => stopActiveJob();
   }, []);
+
+  async function runFallbackRoute(
+    payload: {
+      folder: string;
+      instruction: string;
+      papers: {
+        id: string;
+        title: string;
+        translatedTitle: string;
+        authors: string;
+        venue: string;
+        year: number;
+        abstract: string;
+        pages: number;
+        outline: string[];
+      }[];
+    },
+    signal: AbortSignal,
+  ) {
+    const res = await fetch("/api/reader/roadmap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as {
+      roadmap?: unknown;
+      error?: string;
+    };
+    if (!res.ok || !data.roadmap) {
+      throw new Error(data.error || "路线图生成失败，请重试。");
+    }
+    return data.roadmap;
+  }
 
   async function generateWithAI() {
     if (!papers.length) {
@@ -109,42 +180,204 @@ export function RoadmapGeneratorDialog({
     }
     setBusy(true);
     setErr("");
+    setProgress({
+      jobId: "",
+      phase: "reading",
+      done: 0,
+      total: papers.length,
+      cached: 0,
+      readPdfCount: 0,
+      concurrency: 12,
+      batchDone: 0,
+      batchTotal: Math.max(1, Math.ceil(papers.length / 25)),
+      message: `正在为全部 ${papers.length} 篇论文派遣独立阅读子 Agent…`,
+      recent: [],
+    });
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    jobIdRef.current = "";
+
+    const payload = {
+      folder,
+      instruction: instruction.trim(),
+      papers: papers.map((p) => ({
+        id: p.id,
+        title: p.title,
+        translatedTitle: titles[p.id] || p.translatedTitle || "",
+        authors: p.authors,
+        venue: p.venue,
+        year: p.year,
+        abstract: p.abstract || "",
+        pages: p.pages || 0,
+        outline: (p.outline || []).map((o) => o.title).slice(0, 12),
+      })),
+    };
+
     try {
-      const res = await fetch("/api/reader/roadmap", {
+      const res = await fetch("/api/library/roadmap", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Reader-Action": "1",
+        },
         signal: ctrl.signal,
-        body: JSON.stringify({
-          folder,
-          instruction: instruction.trim(),
-          papers: papers.slice(0, 60).map((p) => ({
-            id: p.id,
-            title: p.title,
-            translatedTitle: titles[p.id] || p.translatedTitle || "",
-            authors: p.authors,
-            venue: p.venue,
-            year: p.year,
-            abstract: p.abstract || "",
-            outline: (p.outline || []).map((o) => o.title).slice(0, 8),
-          })),
-        }),
+        body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as {
-        roadmap?: unknown;
-        error?: string;
-      };
-      if (!res.ok || !data.roadmap) {
-        throw new Error(data.error || "路线图生成失败，请重试。");
+
+      if (res.status === 404 || res.status === 503) {
+        // Standalone web mode without local FastAPI library service
+        setProgress((prev) =>
+          prev
+            ? {
+                ...prev,
+                phase: "architect",
+                message: `正在分批分析全部 ${papers.length} 篇论文并生成路线图…`,
+              }
+            : null,
+        );
+        const rawRoadmap = await runFallbackRoute(payload, ctrl.signal);
+        const draft = normalizeRoadmap(
+          rawRoadmap,
+          folder,
+          papers,
+          titles,
+          instruction,
+        );
+        onGenerated(draft);
+        close();
+        return;
       }
+
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error || `路线图服务异常 (${res.status})`);
+      }
+
+      if (!res.body) {
+        throw new Error("未收到路线图生成事件流，请重试。");
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finishedRoadmap: unknown = null;
+      let streamError = "";
+      let wasStopped = false;
+
+      const handleEvent = (ev: Record<string, unknown>) => {
+        const type = String(ev.type || "");
+        if (type === "stage") {
+          const jid = String(ev.jobId || "");
+          if (jid) jobIdRef.current = jid;
+          const phase =
+            ev.phase === "architect" || ev.phase === "assigning"
+              ? ev.phase
+              : "reading";
+          setProgress((prev) => ({
+            jobId: jid || prev?.jobId || "",
+            phase,
+            done: prev?.done ?? 0,
+            total: Number(ev.total) || prev?.total || papers.length,
+            cached: prev?.cached ?? 0,
+            readPdfCount: prev?.readPdfCount ?? 0,
+            concurrency: Number(ev.concurrency) || prev?.concurrency || 12,
+            batchDone: Number(ev.batchDone) || prev?.batchDone || 0,
+            batchTotal: Number(ev.batchTotal) || prev?.batchTotal || 1,
+            message: String(ev.message || prev?.message || ""),
+            recent: prev?.recent ?? [],
+          }));
+        } else if (type === "paper_done") {
+          const item: AgentFeedItem = {
+            paperId: String(ev.paperId || ""),
+            headline: String(ev.headline || ""),
+            methodFamily: String(ev.methodFamily || ""),
+            readPdf: Boolean(ev.readPdf),
+            fromCache: Boolean(ev.fromCache),
+          };
+          setProgress((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phase: "reading",
+                  done: Number(ev.done) || prev.done + 1,
+                  total: Number(ev.total) || prev.total,
+                  cached: Number(ev.cached) || prev.cached,
+                  readPdfCount: Number(ev.readPdfCount) || prev.readPdfCount,
+                  recent: [item, ...prev.recent].slice(0, 5),
+                }
+              : prev,
+          );
+        } else if (type === "blueprint") {
+          const stageCount = Array.isArray(ev.stages) ? ev.stages.length : 0;
+          setProgress((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phase: "assigning",
+                  message: `阶段蓝图已确立（${stageCount} 个阶段），正在归类全部论文…`,
+                }
+              : prev,
+          );
+        } else if (type === "batch_done") {
+          setProgress((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phase: "assigning",
+                  batchDone: Number(ev.batchDone) || prev.batchDone + 1,
+                  batchTotal: Number(ev.batchTotal) || prev.batchTotal,
+                }
+              : prev,
+          );
+        } else if (type === "done") {
+          finishedRoadmap = ev.roadmap;
+        } else if (type === "error") {
+          streamError = String(ev.error || "多 Agent 路线图生成失败，请重试。");
+        } else if (type === "stopped") {
+          wasStopped = true;
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        let nl = buffer.indexOf("\n");
+        while (nl >= 0) {
+          const line = buffer.slice(0, nl).trim();
+          buffer = buffer.slice(nl + 1);
+          if (line) {
+            try {
+              handleEvent(JSON.parse(line) as Record<string, unknown>);
+            } catch {
+              // ignore partial malformed line
+            }
+          }
+          nl = buffer.indexOf("\n");
+        }
+        if (done) break;
+      }
+      if (buffer.trim()) {
+        try {
+          handleEvent(JSON.parse(buffer.trim()) as Record<string, unknown>);
+        } catch {
+          // ignore
+        }
+      }
+
+      if (wasStopped) return;
+      if (streamError) throw new Error(streamError);
+      if (!finishedRoadmap) {
+        throw new Error("未收到完整路线图结果，请重试。");
+      }
+
       const draft = normalizeRoadmap(
-        data.roadmap,
+        finishedRoadmap,
         folder,
         papers,
         titles,
         instruction,
       );
+      jobIdRef.current = "";
       onGenerated(draft);
       close();
     } catch (e) {
@@ -152,6 +385,7 @@ export function RoadmapGeneratorDialog({
         setErr((e as Error).message || "路线图生成失败，请重试。");
       }
     } finally {
+      jobIdRef.current = "";
       setBusy(false);
     }
   }
@@ -162,11 +396,27 @@ export function RoadmapGeneratorDialog({
     close();
   }
 
+  const overallPct = progress
+    ? progress.phase === "reading"
+      ? Math.round((progress.done / Math.max(1, progress.total)) * 75)
+      : progress.phase === "architect"
+        ? 80
+        : 82 +
+          Math.round(
+            (progress.batchDone / Math.max(1, progress.batchTotal)) * 16,
+          )
+    : 0;
+
   return (
     <Modal
       title={existing ? "重新规划研究路线图" : "生成文件夹研究路线图"}
       onClose={() => {
-        if (!busy) close();
+        if (busy) {
+          stopActiveJob();
+          setBusy(false);
+          setProgress(null);
+        }
+        close();
       }}
     >
       <div className="dialog-body roadmap-gen-dialog">
@@ -177,48 +427,123 @@ export function RoadmapGeneratorDialog({
           <div>
             <strong>{folder}</strong>
             <p>
-              共 {papers.length} 篇文献 ·
-              将生成可视化研究路线图与建议子文件夹编排，经你确认后再应用。
+              共 {papers.length} 篇文献 · 为每篇论文派遣独立子 Agent
+              精读原文后统一编排，囊括全部论文，经你确认后再应用。
             </p>
           </div>
         </div>
 
-        <div className="roadmap-presets">
-          <span className="roadmap-field-label">编排风格</span>
-          <div className="roadmap-preset-grid">
-            {PRESETS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                disabled={busy}
-                className={preset === item.id ? "active" : ""}
-                onClick={() => {
-                  setPreset(item.id);
-                  setInstruction(item.prompt);
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        {!busy ? (
+          <>
+            <div className="roadmap-presets">
+              <span className="roadmap-field-label">编排风格</span>
+              <div className="roadmap-preset-grid">
+                {PRESETS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={preset === item.id ? "active" : ""}
+                    onClick={() => {
+                      setPreset(item.id);
+                      setInstruction(item.prompt);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        <label>
-          研究焦点与编排偏好（可选）
-          <textarea
-            rows={3}
-            disabled={busy}
-            value={instruction}
-            onChange={(e) => setInstruction(e.target.value)}
-            placeholder="例如：按方法流派拆分子文件夹，把综述与必读奠基论文排在第一阶段…"
-          />
-        </label>
+            <label>
+              研究焦点与编排偏好（可选）
+              <textarea
+                rows={3}
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+                placeholder="例如：按方法流派拆分子文件夹，把综述与必读奠基论文排在第一阶段…"
+              />
+            </label>
 
-        {papers.length > 60 && (
-          <p className="help">
-            当前文件夹包含 {papers.length} 篇文献，AI 将优先分析前 60
-            篇并把其余论文归入延伸阶段。
-          </p>
+            <p className="help">
+              多 Agent 架构：每篇论文由独立子 Agent 阅读 PDF
+              关键页并本地持久化缓存（二次重排或新增论文秒级命中缓存），再由架构师
+              Agent 汇总全量 {papers.length} 篇论文设计阶段并分批建立关联。
+            </p>
+          </>
+        ) : (
+          progress && (
+            <div
+              className="roadmap-agent-panel"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="roadmap-agent-steps">
+                <span
+                  className={
+                    progress.phase === "reading" ? "active" : "completed"
+                  }
+                >
+                  1. 子 Agent 精读 ({progress.done}/{progress.total})
+                </span>
+                <span
+                  className={
+                    progress.phase === "architect"
+                      ? "active"
+                      : progress.phase === "assigning"
+                        ? "completed"
+                        : ""
+                  }
+                >
+                  2. 架构师规划阶段
+                </span>
+                <span
+                  className={progress.phase === "assigning" ? "active" : ""}
+                >
+                  3. 全量归类连线 ({progress.batchDone}/{progress.batchTotal})
+                </span>
+              </div>
+
+              <div className="roadmap-agent-bar-head">
+                <span>
+                  <LoaderCircle className="spin" size={14} />
+                  {progress.phase === "reading"
+                    ? `子 Agent 并发精读中（${progress.done} / ${progress.total} 篇）`
+                    : progress.message}
+                </span>
+                <strong>{overallPct}%</strong>
+              </div>
+              <div className="roadmap-progress-track">
+                <div
+                  className="roadmap-progress-fill"
+                  style={{ width: `${Math.max(4, overallPct)}%` }}
+                />
+              </div>
+              <div className="roadmap-agent-meta">
+                <span>PDF 实读 {progress.readPdfCount} 篇</span>
+                <span>命中缓存 {progress.cached} 篇</span>
+                <span>并发子 Agent {progress.concurrency} 路</span>
+              </div>
+
+              {progress.recent.length > 0 && (
+                <ul className="roadmap-agent-feed">
+                  {progress.recent.map((item) => (
+                    <li key={item.paperId}>
+                      <CheckCircle2 size={13} />
+                      <span className="feed-title">{item.headline}</span>
+                      <span className="feed-family">{item.methodFamily}</span>
+                      <small>
+                        {item.fromCache
+                          ? "缓存"
+                          : item.readPdf
+                            ? "已读 PDF"
+                            : "元数据"}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )
         )}
 
         {err && (
@@ -228,32 +553,41 @@ export function RoadmapGeneratorDialog({
         )}
 
         <div className="dialog-actions roadmap-gen-actions">
-          <button
-            type="button"
-            className="quiet-btn"
-            disabled={busy || !papers.length}
-            onClick={generateOffline}
-          >
-            本地快速编排
-          </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={busy || !papers.length}
-            onClick={() => void generateWithAI()}
-          >
-            {busy ? (
-              <>
-                <LoaderCircle className="spin" size={15} />
-                正在分析论文脉络…
-              </>
-            ) : (
-              <>
+          {busy ? (
+            <button
+              type="button"
+              className="quiet-btn"
+              onClick={() => {
+                stopActiveJob();
+                setBusy(false);
+                setProgress(null);
+              }}
+            >
+              取消规划
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="quiet-btn"
+                disabled={!papers.length}
+                onClick={generateOffline}
+              >
+                本地快速编排
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={!papers.length}
+                onClick={() => void generateWithAI()}
+              >
                 <Sparkles size={15} />
-                {source.configured ? "AI 智能规划" : "AI 生成路线图"}
-              </>
-            )}
-          </button>
+                {source.configured
+                  ? `多 Agent 精读全量 (${papers.length} 篇)`
+                  : `AI 规划全量 (${papers.length} 篇)`}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </Modal>
@@ -307,11 +641,17 @@ export default function RoadmapView({
 }) {
   const [layoutMode, setLayoutMode] = useState<"graph" | "list">("graph");
   const [filter, setFilter] = useState<"all" | "must" | "unread">("all");
+  const [rmQuery, setRmQuery] = useState("");
   const [editing, setEditing] = useState(roadmap.status === "draft");
   const [showDiff, setShowDiff] = useState(false);
+  const [showAllDiff, setShowAllDiff] = useState(false);
+  const [expandedLanes, setExpandedLanes] = useState<Record<string, boolean>>(
+    {},
+  );
   const [hoveredId, setHoveredId] = useState<string>("");
   const [edgePaths, setEdgePaths] = useState<EdgeGeom[]>([]);
   const [canvasSize, setCanvasSize] = useState({ w: 0, h: 0 });
+  const LANE_PREVIEW_LIMIT = 14;
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef(new Map<string, HTMLElement>());
@@ -332,13 +672,30 @@ export default function RoadmapView({
   }, [papers, roadmap.nodes]);
 
   const visibleNodes = useMemo(() => {
+    const q = rmQuery.trim().toLowerCase();
     return allNodes.filter((n) => {
-      if (!paperMap.has(n.paperId)) return false;
+      const p = paperMap.get(n.paperId);
+      if (!p) return false;
       if (filter === "must" && n.priority !== "must") return false;
       if (filter === "unread" && visits[n.paperId]) return false;
+      if (q) {
+        const hay = [
+          n.headline,
+          n.takeaway,
+          n.keyConcepts.join(" "),
+          p.title,
+          titles[p.id] || p.translatedTitle || "",
+          p.authors,
+          p.venue,
+          p.year,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [allNodes, paperMap, filter, visits]);
+  }, [allNodes, paperMap, filter, visits, rmQuery, titles]);
 
   const visibleNodeSet = useMemo(
     () => new Set(visibleNodes.map((n) => n.paperId)),
@@ -474,7 +831,14 @@ export default function RoadmapView({
       cancelAnimationFrame(frame);
       ro.disconnect();
     };
-  }, [layoutMode, visibleEdges, visibleNodes, stages, editActive]);
+  }, [
+    layoutMode,
+    visibleEdges,
+    visibleNodes,
+    stages,
+    editActive,
+    expandedLanes,
+  ]);
 
   function updateRoadmap(mutator: (rm: FolderRoadmap) => FolderRoadmap) {
     onChangeDraft(reindexRoadmap(mutator(roadmap)));
@@ -687,17 +1051,30 @@ export default function RoadmapView({
                 ))}
               </div>
               <ul className="roadmap-diff-list">
-                {plan.moves.map((m) => (
-                  <li key={m.paperId} className={m.changed ? "changed" : ""}>
-                    <span className="diff-title">{m.title}</span>
-                    <span className="diff-arrow">
-                      <small>{m.from.split(" / ").pop()}</small>
-                      <ArrowRight size={12} />
-                      <b>{m.to.split(" / ").pop()}</b>
-                    </span>
-                  </li>
-                ))}
+                {(showAllDiff ? plan.moves : plan.moves.slice(0, 60)).map(
+                  (m) => (
+                    <li key={m.paperId} className={m.changed ? "changed" : ""}>
+                      <span className="diff-title">{m.title}</span>
+                      <span className="diff-arrow">
+                        <small>{m.from.split(" / ").pop()}</small>
+                        <ArrowRight size={12} />
+                        <b>{m.to.split(" / ").pop()}</b>
+                      </span>
+                    </li>
+                  ),
+                )}
               </ul>
+              {plan.moves.length > 60 && (
+                <button
+                  type="button"
+                  className="roadmap-diff-more"
+                  onClick={() => setShowAllDiff((v) => !v)}
+                >
+                  {showAllDiff
+                    ? "收起迁移列表"
+                    : `展开全部 ${plan.moves.length} 条目录迁移记录`}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -851,6 +1228,28 @@ export default function RoadmapView({
           ))}
         </div>
 
+        {stats.total > 15 && (
+          <label className="roadmap-search">
+            <Search size={13} />
+            <input
+              value={rmQuery}
+              onChange={(e) => setRmQuery(e.target.value)}
+              placeholder={`在 ${stats.total} 篇节点中筛选…`}
+              aria-label="在路线图中筛选论文"
+            />
+            {rmQuery && (
+              <button
+                type="button"
+                className="tiny-btn"
+                aria-label="清空路线图筛选"
+                onClick={() => setRmQuery("")}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </label>
+        )}
+
         <div className="roadmap-toolbar-actions">
           {!isDraft && (
             <button
@@ -989,6 +1388,18 @@ export default function RoadmapView({
                 (n) => n.stageId === stage.id,
               );
               const fullStagePath = stageFolderPath(roadmap.folder, stage);
+              const hasFocused =
+                !!focusPaperId &&
+                stageNodes.some((n) => n.paperId === focusPaperId);
+              const isExpanded =
+                !!expandedLanes[stage.id] ||
+                !!rmQuery.trim() ||
+                hasFocused ||
+                stageNodes.length <= LANE_PREVIEW_LIMIT;
+              const displayed = isExpanded
+                ? stageNodes
+                : stageNodes.slice(0, LANE_PREVIEW_LIMIT);
+              const hiddenCount = stageNodes.length - displayed.length;
               return (
                 <section
                   key={stage.id}
@@ -1066,209 +1477,251 @@ export default function RoadmapView({
 
                   <div className="roadmap-lane-nodes">
                     {stageNodes.length ? (
-                      stageNodes.map((node, nodeIdx) => {
-                        const paper = paperMap.get(node.paperId)!;
-                        const visit = visits[paper.id];
-                        const isStarred = stars.includes(paper.id);
-                        const isDimmed =
-                          !!relatedSet && !relatedSet.has(paper.id);
-                        const isHighlighted =
-                          focusPaperId === paper.id || hoveredId === paper.id;
-                        const zhTitle =
-                          titles[paper.id] || paper.translatedTitle || "";
-                        const outgoing = visibleEdges.filter(
-                          (e) => e.from === paper.id,
-                        );
-                        const incoming = visibleEdges.filter(
-                          (e) => e.to === paper.id,
-                        );
+                      <>
+                        {displayed.map((node, nodeIdx) => {
+                          const paper = paperMap.get(node.paperId)!;
+                          const visit = visits[paper.id];
+                          const isStarred = stars.includes(paper.id);
+                          const isDimmed =
+                            !!relatedSet && !relatedSet.has(paper.id);
+                          const isHighlighted =
+                            focusPaperId === paper.id || hoveredId === paper.id;
+                          const zhTitle =
+                            titles[paper.id] || paper.translatedTitle || "";
+                          const outgoing = visibleEdges.filter(
+                            (e) => e.from === paper.id,
+                          );
+                          const incoming = visibleEdges.filter(
+                            (e) => e.to === paper.id,
+                          );
 
-                        return (
-                          <article
-                            key={paper.id}
-                            ref={(el) => {
-                              if (el) nodeRefs.current.set(paper.id, el);
-                              else nodeRefs.current.delete(paper.id);
-                            }}
-                            className={
-                              "roadmap-node " +
-                              `priority-${node.priority} ` +
-                              (visit ? "is-read " : "") +
-                              (isDimmed ? "dimmed " : "") +
-                              (isHighlighted ? "highlighted " : "")
-                            }
-                            onMouseEnter={() => setHoveredId(paper.id)}
-                            onMouseLeave={() =>
-                              setHoveredId((cur) =>
-                                cur === paper.id ? "" : cur,
-                              )
-                            }
-                          >
-                            <div className="roadmap-node-top">
-                              <span className="roadmap-node-order">
-                                #{String(node.order).padStart(2, "0")}
-                              </span>
-                              <span
-                                className={`roadmap-role-tag role-${node.role}`}
-                              >
-                                {ROLE_LABELS[node.role]}
-                              </span>
-                              <button
-                                type="button"
-                                className={`roadmap-prio-tag prio-${node.priority}`}
-                                title={
-                                  editActive
-                                    ? "点击切换优先级（必读/推荐/拓展）"
-                                    : PRIORITY_LABELS[node.priority]
-                                }
-                                onClick={(e) => {
-                                  if (!editActive) return;
-                                  e.stopPropagation();
-                                  updateNode(paper.id, {
-                                    priority: cyclePriority(node.priority),
-                                  });
-                                }}
-                              >
-                                {PRIORITY_LABELS[node.priority]}
-                              </button>
-                              <span className="roadmap-node-status">
-                                {isStarred && (
-                                  <Star size={12} className="rm-star" />
-                                )}
-                                {visit ? (
-                                  <span
-                                    className="rm-read-pill"
-                                    title={`已读至第 ${visit.page} 页`}
-                                  >
-                                    <CheckCircle2 size={12} />
-                                    P.{visit.page}
-                                  </span>
-                                ) : null}
-                              </span>
-                            </div>
-
-                            <button
-                              type="button"
-                              className="roadmap-node-open"
-                              onClick={() => onOpenPaper(paper)}
+                          return (
+                            <article
+                              key={paper.id}
+                              ref={(el) => {
+                                if (el) nodeRefs.current.set(paper.id, el);
+                                else nodeRefs.current.delete(paper.id);
+                              }}
+                              className={
+                                "roadmap-node " +
+                                `priority-${node.priority} ` +
+                                (visit ? "is-read " : "") +
+                                (isDimmed ? "dimmed " : "") +
+                                (isHighlighted ? "highlighted " : "")
+                              }
+                              onMouseEnter={() => setHoveredId(paper.id)}
+                              onMouseLeave={() =>
+                                setHoveredId((cur) =>
+                                  cur === paper.id ? "" : cur,
+                                )
+                              }
                             >
-                              <h3>{node.headline}</h3>
-                              <p className="roadmap-node-orig">{paper.title}</p>
-                              {zhTitle && zhTitle !== node.headline && (
-                                <p className="roadmap-node-zh">{zhTitle}</p>
-                              )}
-                            </button>
-
-                            {editActive ? (
-                              <textarea
-                                className="roadmap-node-takeaway-input"
-                                rows={2}
-                                value={node.takeaway}
-                                aria-label="节点核心要点"
-                                onChange={(e) =>
-                                  updateNode(paper.id, {
-                                    takeaway: e.target.value,
-                                  })
-                                }
-                              />
-                            ) : (
-                              <p className="roadmap-node-takeaway">
-                                {node.takeaway}
-                              </p>
-                            )}
-
-                            <div className="roadmap-node-foot">
-                              <div className="roadmap-concepts">
-                                {paper.year ? (
-                                  <span className="rm-year-chip">
-                                    {paper.venue
-                                      ? `${paper.venue} ${paper.year}`
-                                      : paper.year}
-                                  </span>
-                                ) : null}
-                                {node.keyConcepts.slice(0, 2).map((c) => (
-                                  <span key={c} className="rm-concept-chip">
-                                    {c}
-                                  </span>
-                                ))}
+                              <div className="roadmap-node-top">
+                                <span className="roadmap-node-order">
+                                  #{String(node.order).padStart(2, "0")}
+                                </span>
+                                <span
+                                  className={`roadmap-role-tag role-${node.role}`}
+                                >
+                                  {ROLE_LABELS[node.role]}
+                                </span>
+                                <button
+                                  type="button"
+                                  className={`roadmap-prio-tag prio-${node.priority}`}
+                                  title={
+                                    editActive
+                                      ? "点击切换优先级（必读/推荐/拓展）"
+                                      : PRIORITY_LABELS[node.priority]
+                                  }
+                                  onClick={(e) => {
+                                    if (!editActive) return;
+                                    e.stopPropagation();
+                                    updateNode(paper.id, {
+                                      priority: cyclePriority(node.priority),
+                                    });
+                                  }}
+                                >
+                                  {PRIORITY_LABELS[node.priority]}
+                                </button>
+                                <span className="roadmap-node-status">
+                                  {isStarred && (
+                                    <Star size={12} className="rm-star" />
+                                  )}
+                                  {visit ? (
+                                    <span
+                                      className="rm-read-pill"
+                                      title={`已读至第 ${visit.page} 页`}
+                                    >
+                                      <CheckCircle2 size={12} />
+                                      P.{visit.page}
+                                    </span>
+                                  ) : null}
+                                </span>
                               </div>
+
                               <button
                                 type="button"
-                                className="roadmap-read-cta"
+                                className="roadmap-node-open"
                                 onClick={() => onOpenPaper(paper)}
                               >
-                                <BookOpen size={12} />
-                                阅读
+                                <h3>{node.headline}</h3>
+                                <p className="roadmap-node-orig">
+                                  {paper.title}
+                                </p>
+                                {zhTitle && zhTitle !== node.headline && (
+                                  <p className="roadmap-node-zh">{zhTitle}</p>
+                                )}
                               </button>
-                            </div>
 
-                            {(incoming.length > 0 || outgoing.length > 0) &&
-                              !editActive && (
-                                <div className="roadmap-node-links">
-                                  {incoming.slice(0, 1).map((e) => {
-                                    const src = allNodes.find(
-                                      (n) => n.paperId === e.from,
-                                    );
-                                    return src ? (
-                                      <span key={e.from}>
-                                        ← #{String(src.order).padStart(2, "0")}{" "}
-                                        {e.label}
-                                      </span>
-                                    ) : null;
-                                  })}
-                                  {outgoing.slice(0, 1).map((e) => {
-                                    const dst = allNodes.find(
-                                      (n) => n.paperId === e.to,
-                                    );
-                                    return dst ? (
-                                      <span key={e.to}>
-                                        → #{String(dst.order).padStart(2, "0")}{" "}
-                                        {e.label}
-                                      </span>
-                                    ) : null;
-                                  })}
-                                </div>
-                              )}
-
-                            {editActive && (
-                              <div className="roadmap-node-editor">
-                                <select
-                                  aria-label="移动到阶段"
-                                  value={node.stageId}
+                              {editActive ? (
+                                <textarea
+                                  className="roadmap-node-takeaway-input"
+                                  rows={2}
+                                  value={node.takeaway}
+                                  aria-label="节点核心要点"
                                   onChange={(e) =>
                                     updateNode(paper.id, {
-                                      stageId: e.target.value,
+                                      takeaway: e.target.value,
                                     })
                                   }
-                                >
-                                  {stages.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                      {String(s.order).padStart(2, "0")}{" "}
-                                      {s.title}
-                                    </option>
+                                />
+                              ) : (
+                                <p className="roadmap-node-takeaway">
+                                  {node.takeaway}
+                                </p>
+                              )}
+
+                              <div className="roadmap-node-foot">
+                                <div className="roadmap-concepts">
+                                  {paper.year ? (
+                                    <span className="rm-year-chip">
+                                      {paper.venue
+                                        ? `${paper.venue} ${paper.year}`
+                                        : paper.year}
+                                    </span>
+                                  ) : null}
+                                  {node.keyConcepts.slice(0, 2).map((c) => (
+                                    <span key={c} className="rm-concept-chip">
+                                      {c}
+                                    </span>
                                   ))}
-                                </select>
+                                </div>
                                 <button
                                   type="button"
-                                  disabled={nodeIdx === 0}
-                                  aria-label="上移节点"
-                                  onClick={() => shiftNodeInStage(paper.id, -1)}
+                                  className="roadmap-read-cta"
+                                  onClick={() => onOpenPaper(paper)}
                                 >
-                                  <ArrowUp size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={nodeIdx === stageNodes.length - 1}
-                                  aria-label="下移节点"
-                                  onClick={() => shiftNodeInStage(paper.id, 1)}
-                                >
-                                  <ArrowDown size={13} />
+                                  <BookOpen size={12} />
+                                  阅读
                                 </button>
                               </div>
-                            )}
-                          </article>
-                        );
-                      })
+
+                              {(incoming.length > 0 || outgoing.length > 0) &&
+                                !editActive && (
+                                  <div className="roadmap-node-links">
+                                    {incoming.slice(0, 1).map((e) => {
+                                      const src = allNodes.find(
+                                        (n) => n.paperId === e.from,
+                                      );
+                                      return src ? (
+                                        <span key={e.from}>
+                                          ← #
+                                          {String(src.order).padStart(2, "0")}{" "}
+                                          {e.label}
+                                        </span>
+                                      ) : null;
+                                    })}
+                                    {outgoing.slice(0, 1).map((e) => {
+                                      const dst = allNodes.find(
+                                        (n) => n.paperId === e.to,
+                                      );
+                                      return dst ? (
+                                        <span key={e.to}>
+                                          → #
+                                          {String(dst.order).padStart(2, "0")}{" "}
+                                          {e.label}
+                                        </span>
+                                      ) : null;
+                                    })}
+                                  </div>
+                                )}
+
+                              {editActive && (
+                                <div className="roadmap-node-editor">
+                                  <select
+                                    aria-label="移动到阶段"
+                                    value={node.stageId}
+                                    onChange={(e) =>
+                                      updateNode(paper.id, {
+                                        stageId: e.target.value,
+                                      })
+                                    }
+                                  >
+                                    {stages.map((s) => (
+                                      <option key={s.id} value={s.id}>
+                                        {String(s.order).padStart(2, "0")}{" "}
+                                        {s.title}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={nodeIdx === 0}
+                                    aria-label="上移节点"
+                                    onClick={() =>
+                                      shiftNodeInStage(paper.id, -1)
+                                    }
+                                  >
+                                    <ArrowUp size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={nodeIdx === stageNodes.length - 1}
+                                    aria-label="下移节点"
+                                    onClick={() =>
+                                      shiftNodeInStage(paper.id, 1)
+                                    }
+                                  >
+                                    <ArrowDown size={13} />
+                                  </button>
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
+                        {hiddenCount > 0 && (
+                          <button
+                            type="button"
+                            className="roadmap-lane-more"
+                            onClick={() =>
+                              setExpandedLanes((old) => ({
+                                ...old,
+                                [stage.id]: true,
+                              }))
+                            }
+                          >
+                            展开本阶段其余 {hiddenCount} 篇论文（共{" "}
+                            {stageNodes.length} 篇）
+                          </button>
+                        )}
+                        {isExpanded &&
+                          stageNodes.length > LANE_PREVIEW_LIMIT &&
+                          !rmQuery.trim() && (
+                            <button
+                              type="button"
+                              className="roadmap-lane-more subtle"
+                              onClick={() =>
+                                setExpandedLanes((old) => ({
+                                  ...old,
+                                  [stage.id]: false,
+                                }))
+                              }
+                            >
+                              收起部分论文（仅显示前 {LANE_PREVIEW_LIMIT}{" "}
+                              篇核心）
+                            </button>
+                          )}
+                      </>
                     ) : (
                       <div className="roadmap-lane-empty">
                         当前筛选下该阶段暂无文献
@@ -1285,7 +1738,7 @@ export default function RoadmapView({
               );
             })}
 
-            {editActive && stages.length < 6 && (
+            {editActive && stages.length < 8 && (
               <button
                 type="button"
                 className="roadmap-add-lane"

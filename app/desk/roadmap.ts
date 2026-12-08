@@ -294,7 +294,7 @@ export function normalizeRoadmap(
   const usedFolderNames = new Set<string>();
   const stages: RoadmapStage[] = [];
 
-  for (let i = 0; i < rawStages.length && stages.length < 6; i++) {
+  for (let i = 0; i < rawStages.length && stages.length < 8; i++) {
     const item = rawStages[i] as Record<string, unknown>;
     const order = stages.length + 1;
     const prefix = String(order).padStart(2, "0");
