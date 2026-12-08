@@ -1,0 +1,197 @@
+import AppKit
+import Foundation
+import UniformTypeIdentifiers
+import WebKit
+
+protocol NativeBridgeDelegate: AnyObject {
+    func bridgeStartWindowDrag()
+    func bridgeToggleWindowZoom()
+    func bridgeToggleFullscreen()
+    func bridgeRetryRuntime()
+    func bridgeOpenDataDirectory()
+    func bridgeOpenConfigFile()
+    func bridgeOpenLogsDirectory()
+    func bridgePickPdfFiles()
+    func bridgeWebAppDidReady()
+}
+
+final class NativeBridge: NSObject, WKScriptMessageHandler {
+    static let handlerName = "folio"
+    static let maxInlineFileBytes = 32 * 1024 * 1024
+
+    weak var webView: WKWebView?
+    weak var delegate: NativeBridgeDelegate?
+
+    private var webAppReady = false
+    private var queuedPdfURLs: [URL] = []
+
+    func resetReadyState() {
+        webAppReady = false
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == Self.handlerName,
+              let body = message.body as? [String: Any],
+              let action = body["action"] as? String
+        else {
+            return
+        }
+
+        let payload = body["payload"] as? [String: Any] ?? [:]
+
+        switch action {
+        case "window.startDrag":
+            delegate?.bridgeStartWindowDrag()
+        case "window.toggleZoom":
+            delegate?.bridgeToggleWindowZoom()
+        case "window.toggleFullscreen":
+            delegate?.bridgeToggleFullscreen()
+        case "shell.openExternal":
+            if let raw = payload["url"] as? String,
+               let url = URL(string: raw),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "http" || scheme == "https"
+            {
+                NSWorkspace.shared.open(url)
+            }
+        case "shell.openDataDir":
+            delegate?.bridgeOpenDataDirectory()
+        case "shell.openConfig":
+            delegate?.bridgeOpenConfigFile()
+        case "shell.openLogs":
+            delegate?.bridgeOpenLogsDirectory()
+        case "app.pickPdfs":
+            delegate?.bridgePickPdfFiles()
+        case "runtime.retry":
+            delegate?.bridgeRetryRuntime()
+        case "runtime.copyCommand":
+            if let text = payload["text"] as? String, !text.isEmpty {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(text, forType: .string)
+            }
+        case "app.ready":
+            webAppReady = true
+            delegate?.bridgeWebAppDidReady()
+            flushQueuedPdfURLs()
+        default:
+            break
+        }
+    }
+
+    func send(event: String, payload: [String: Any]) {
+        let envelope: [String: Any] = [
+            "v": 1,
+            "event": event,
+            "payload": payload,
+        ]
+        guard JSONSerialization.isValidJSONObject(envelope),
+              let data = try? JSONSerialization.data(withJSONObject: envelope, options: []),
+              let json = String(data: data, encoding: .utf8)
+        else {
+            return
+        }
+
+        let script = "window.__FOLIO_DESKTOP_RECEIVE__ && window.__FOLIO_DESKTOP_RECEIVE__(\(json));"
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(script, completionHandler: nil)
+        }
+    }
+
+    func sendCommand(_ name: String) {
+        send(event: "command", payload: ["name": name])
+    }
+
+    func sendWindowState(fullscreen: Bool, focused: Bool) {
+        send(
+            event: "window-state",
+            payload: [
+                "platform": "macos",
+                "fullscreen": fullscreen,
+                "focused": focused,
+                "appVersion": AppConfig.appVersion,
+            ]
+        )
+
+        let js = """
+        (function() {
+          var root = document.documentElement;
+          if (!root) return;
+          root.dataset.desktopPlatform = "macos";
+          root.dataset.desktopFullscreen = "\(fullscreen ? "true" : "false")";
+          root.dataset.desktopFocused = "\(focused ? "true" : "false")";
+        })();
+        """
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    func enqueueOrDeliverPdfURLs(_ urls: [URL], openFirst: Bool = true) {
+        let pdfs = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "pdf" }
+        guard !pdfs.isEmpty else { return }
+
+        if !webAppReady {
+            queuedPdfURLs.append(contentsOf: pdfs)
+            return
+        }
+        deliverPdfURLs(pdfs, openFirst: openFirst)
+    }
+
+    private func flushQueuedPdfURLs() {
+        guard !queuedPdfURLs.isEmpty else { return }
+        let pending = queuedPdfURLs
+        queuedPdfURLs.removeAll()
+        deliverPdfURLs(pending, openFirst: true)
+    }
+
+    private func deliverPdfURLs(_ urls: [URL], openFirst: Bool) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            var encodedFiles: [[String: Any]] = []
+            var oversizedNames: [String] = []
+
+            for url in urls {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed { url.stopAccessingSecurityScopedResource() }
+                }
+                guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                      let size = attrs[.size] as? Int
+                else {
+                    continue
+                }
+                if size > Self.maxInlineFileBytes {
+                    oversizedNames.append(url.lastPathComponent)
+                    continue
+                }
+                guard let data = try? Data(contentsOf: url) else { continue }
+                encodedFiles.append([
+                    "name": url.lastPathComponent,
+                    "mimeType": "application/pdf",
+                    "base64": data.base64EncodedString(),
+                ])
+            }
+
+            DispatchQueue.main.async {
+                if !encodedFiles.isEmpty {
+                    self.send(
+                        event: "import-files",
+                        payload: [
+                            "files": encodedFiles,
+                            "openFirst": openFirst,
+                        ]
+                    )
+                }
+                if !oversizedNames.isEmpty {
+                    let alert = NSAlert()
+                    alert.messageText = "部分 PDF 体积较大"
+                    alert.informativeText = "以下文件超过 32 MB，请使用 Folio 内的「导入文献」弹窗直接选择以流式上传：\n\(oversizedNames.joined(separator: "、"))"
+                    alert.alertStyle = .informational
+                    alert.runModal()
+                    self.sendCommand("open-import")
+                }
+            }
+        }
+    }
+}

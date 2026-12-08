@@ -50,6 +50,7 @@
     "outputs",
     "work",
     ".venv-reader",
-    ".folio"
+    ".folio",
+    "desktop"
   ]
 }

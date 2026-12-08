@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Folio · 论文工作台</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #fbfcfd;
+        --surface: #f4f6f9;
+        --ink: #171d1b;
+        --muted: #6c7773;
+        --line: rgba(15, 23, 42, 0.08);
+        --green: #0f6b54;
+        --green-deep: #0b5643;
+        --green-soft: rgba(15, 107, 84, 0.09);
+        --danger: #c6362b;
+        --danger-soft: #fef2f2;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background:
+          radial-gradient(640px 420px at 50% 24%, rgba(15, 107, 84, 0.065), transparent 72%),
+          radial-gradient(520px 360px at 66% 32%, rgba(99, 102, 241, 0.045), transparent 74%),
+          var(--bg);
+        color: var(--ink);
+        font-family:
+          -apple-system,
+          BlinkMacSystemFont,
+          "SF Pro Text",
+          "SF Pro Display",
+          "PingFang SC",
+          "Segoe UI",
+          "Microsoft YaHei",
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      .drag-bar {
+        position: fixed;
+        inset: 0 0 auto 0;
+        height: 49px;
+        z-index: 10;
+      }
+
+      .shell {
+        min-height: 100%;
+        display: grid;
+        place-items: center;
+        padding: 64px 28px 36px;
+      }
+
+      .card {
+        width: min(560px, 100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 18px;
+      }
+
+      .emblem {
+        width: 72px;
+        height: 72px;
+        border-radius: 18px;
+        background: linear-gradient(155deg, #f5faf7 0%, #e7f3ec 100%);
+        border: 1px solid #d5e6dc;
+        display: grid;
+        place-items: center;
+        box-shadow:
+          0 1px 2px rgba(18, 85, 72, 0.06),
+          0 10px 26px rgba(18, 85, 72, 0.08);
+      }
+
+      .emblem svg {
+        width: 42px;
+        height: 42px;
+      }
+
+      .title-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 680;
+        letter-spacing: 0.01em;
+        color: #17372f;
+      }
+
+      .subtitle {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 7px 14px;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        font-size: 13px;
+        color: var(--ink);
+      }
+
+      .status-pill.error {
+        background: var(--danger-soft);
+        border-color: #fecdca;
+        color: var(--danger);
+      }
+
+      .spinner {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid #c7ddd2;
+        border-top-color: var(--green);
+        animation: spin 0.78s linear infinite;
+      }
+
+      .status-pill.error .spinner {
+        display: none;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .panel {
+        width: 100%;
+        text-align: left;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px 18px;
+        display: none;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .panel.visible {
+        display: flex;
+      }
+
+      .checks {
+        display: grid;
+        gap: 8px;
+      }
+
+      .check-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 12.5px;
+      }
+
+      .check-label {
+        color: var(--muted);
+        flex: none;
+      }
+
+      .check-val {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        user-select: text;
+      }
+
+      .check-val.ok {
+        color: var(--green-deep);
+      }
+
+      .check-val.bad {
+        color: var(--danger);
+      }
+
+      .cmd-box {
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.55;
+        color: #17372f;
+        white-space: pre-wrap;
+        word-break: break-all;
+        user-select: text;
+      }
+
+      .logs {
+        max-height: 140px;
+        overflow: auto;
+        background: #141e1b;
+        color: #d7e6df;
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11.5px;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        user-select: text;
+        display: none;
+      }
+
+      .logs.visible {
+        display: block;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+      }
+
+      button {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: #ffffff;
+        color: var(--ink);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 550;
+        padding: 8px 14px;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: background 0.14s, border-color 0.14s, transform 0.08s;
+      }
+
+      button:hover {
+        background: #f0f5f2;
+        border-color: #c8d8cf;
+      }
+
+      button:active {
+        transform: scale(0.985);
+      }
+
+      button.primary {
+        background: var(--green);
+        border-color: var(--green);
+        color: #ffffff;
+      }
+
+      button.primary:hover {
+        background: var(--green-deep);
+        border-color: var(--green-deep);
+      }
+
+      .foot {
+        font-size: 11.5px;
+        color: #87948d;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="drag-bar" id="dragBar"></div>
+    <main class="shell">
+      <section class="card" aria-live="polite">
+        <div class="emblem" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="3 1 59 61">
+            <path
+              fill="#125548"
+              d="M7.5 17.9C9.4 11.1 21.4 11.6 30 10.6C41 9.4 50.6 7.7 57.7 4.8L50.3 21.4C48.6 25.2 46.8 26.7 40 27.2C31.9 27.8 22 28.1 17 30.4V35.7C19.6 32.2 22.9 32 28.1 31.9C34.2 31.8 40 32.3 44.9 31.2L41.2 38.1C39.5 41 38.4 41.7 35.8 41.9C30.1 42.2 25.5 42.9 22.4 43.9V58.6H12C9.6 58.6 7.5 57.2 7.5 55.4Z"
+            />
+            <path
+              fill="#509576"
+              d="M17 30.4C23.5 23.2 47.2 22.6 54.8 11.3L50.3 21.4C48.6 25.2 46.8 26.7 40 27.2C31.9 27.8 22 28.1 17 30.4ZM17 46.6C17.4 42.6 20.4 40.8 25.1 41C28.1 41.1 32.2 41.3 35.8 41.9C28.1 42.4 21.9 43.2 17 46.6Z"
+            />
+          </svg>
+        </div>
+        <div class="title-wrap">
+          <h1>Folio</h1>
+          <p class="subtitle" id="detail">正在连接本机论文工作台…</p>
+        </div>
+        <div class="status-pill" id="pill">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="headline">正在检查本机服务</span>
+        </div>
+
+        <div class="panel" id="panel">
+          <div class="checks" id="checks"></div>
+          <div class="cmd-box" id="cmdBox" hidden></div>
+          <pre class="logs" id="logs"></pre>
+          <div class="actions">
+            <button class="primary" id="retryBtn">重新连接</button>
+            <button id="dataBtn">打开数据目录</button>
+            <button id="configBtn">编辑 reader.env</button>
+            <button id="copyBtn" hidden>复制安装命令</button>
+          </div>
+        </div>
+
+        <p class="foot">Folio Desktop · Native Shell</p>
+      </section>
+    </main>
+
+    <script>
+      function postNative(action, payload) {
+        const msg = { v: 1, action: action, payload: payload || {} };
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.folio) {
+          window.webkit.messageHandlers.folio.postMessage(msg);
+        } else if (window.chrome && window.chrome.webview) {
+          window.chrome.webview.postMessage(msg);
+        }
+      }
+
+      const dragBar = document.getElementById("dragBar");
+      dragBar.addEventListener("mousedown", (e) => {
+        if (e.button === 0 && e.detail === 1) postNative("window.startDrag");
+      });
+      dragBar.addEventListener("dblclick", () => {
+        postNative("window.toggleZoom");
+      });
+
+      let currentSetupCommand = "";
+
+      document.getElementById("retryBtn").addEventListener("click", () => {
+        postNative("runtime.retry");
+      });
+      document.getElementById("dataBtn").addEventListener("click", () => {
+        postNative("shell.openDataDir");
+      });
+      document.getElementById("configBtn").addEventListener("click", () => {
+        postNative("shell.openConfig");
+      });
+      document.getElementById("copyBtn").addEventListener("click", () => {
+        if (!currentSetupCommand) return;
+        postNative("runtime.copyCommand", { text: currentSetupCommand });
+        const btn = document.getElementById("copyBtn");
+        btn.textContent = "已复制";
+        setTimeout(() => {
+          btn.textContent = "复制安装命令";
+        }, 1800);
+      });
+
+      window.__FOLIO_DESKTOP_RECEIVE__ = function (envelope) {
+        if (!envelope || envelope.event !== "runtime-status") return;
+        const p = envelope.payload || {};
+        const pill = document.getElementById("pill");
+        const headline = document.getElementById("headline");
+        const detail = document.getElementById("detail");
+        const panel = document.getElementById("panel");
+        const checks = document.getElementById("checks");
+        const cmdBox = document.getElementById("cmdBox");
+        const copyBtn = document.getElementById("copyBtn");
+        const logs = document.getElementById("logs");
+
+        headline.textContent = p.headline || "正在启动 Folio";
+        detail.textContent = p.detail || "";
+        pill.classList.toggle("error", p.state === "error");
+
+        const showPanel = p.state === "error" || (Array.isArray(p.checks) && p.checks.length > 0 && p.state !== "checking");
+        panel.classList.toggle("visible", p.state === "error");
+
+        if (showPanel && Array.isArray(p.checks)) {
+          checks.innerHTML = "";
+          for (const item of p.checks) {
+            const row = document.createElement("div");
+            row.className = "check-row";
+            const label = document.createElement("span");
+            label.className = "check-label";
+            label.textContent = item.label || "";
+            const val = document.createElement("span");
+            val.className = "check-val " + (item.ok ? "ok" : "bad");
+            val.textContent = item.value || "";
+            row.append(label, val);
+            checks.append(row);
+          }
+        }
+
+        currentSetupCommand = p.setupCommand || "";
+        cmdBox.hidden = !currentSetupCommand;
+        copyBtn.hidden = !currentSetupCommand;
+        if (currentSetupCommand) cmdBox.textContent = currentSetupCommand;
+
+        if (Array.isArray(p.logs) && p.logs.length > 0) {
+          logs.textContent = p.logs.slice(-30).join("\n");
+          logs.classList.add("visible");
+          logs.scrollTop = logs.scrollHeight;
+        } else {
+          logs.classList.remove("visible");
+        }
+      };
+    </script>
+  </body>
+</html>

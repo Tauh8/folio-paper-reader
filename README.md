@@ -46,4 +46,4 @@ python3.12 scripts/folio.py start
 
 ## 开发与许可
 
-代码结构、检查命令和浏览器回归入口见[贡献指南](CONTRIBUTING.md)。Folio 原创代码采用 [MIT](LICENSE)，允许商业使用、修改和再分发。依赖、模型、字体与示例论文遵循各自的[第三方许可](THIRD_PARTY_NOTICES.md)。
+代码结构、检查命令和浏览器回归入口见[贡献指南](CONTRIBUTING.md)。macOS 原生桌面打包与 Windows 预留架构见[桌面客户端指南](desktop/README.md)。Folio 原创代码采用 [MIT](LICENSE)，允许商业使用、修改和再分发。依赖、模型、字体与示例论文遵循各自的[第三方许可](THIRD_PARTY_NOTICES.md)。

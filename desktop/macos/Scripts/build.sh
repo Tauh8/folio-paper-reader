@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# Four-step zero-Xcode build pipeline for Folio.app (macOS Native Swift + WKWebView):
+#   1. Optional frontend verification/build (--build-web)
+#   2. CoreGraphics 10-size Retina AppIcon.icns synthesis (cached by mtime)
+#   3. Optimized native Mach-O compilation with Apple swiftc -O
+#   4. Standard macOS .app bundle assembly + ad-hoc codesign (+ optional --install / --dmg)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MACOS_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+DESKTOP_DIR="$(cd "${MACOS_DIR}/.." && pwd)"
+REPO_ROOT="$(cd "${DESKTOP_DIR}/.." && pwd)"
+
+BUILD_DIR="${DESKTOP_DIR}/build"
+APP_NAME="Folio"
+APP_BUNDLE="${BUILD_DIR}/${APP_NAME}.app"
+ICON_CACHE="${BUILD_DIR}/AppIcon.icns"
+DMG_PATH="${BUILD_DIR}/${APP_NAME}.dmg"
+
+BUILD_WEB=false
+INSTALL_APPS=false
+CREATE_DMG=false
+SIGN_IDENTITY="-"
+ARCH_FLAGS=()
+
+usage() {
+  cat <<'EOF'
+Usage: build.sh [options]
+
+Options:
+  --build-web          Run `npm run typecheck && npm run build` before packaging
+  --install            Sync built Folio.app into /Applications/Folio.app
+  --dmg                Create distributable Folio.dmg next to Folio.app
+  --universal          Build fat arm64 + x86_64 binary
+  --sign <identity>    codesign identity (default: "-" ad-hoc local signing)
+  -h, --help           Show this help message
+EOF
+}
+
+UNIVERSAL=false
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --build-web) BUILD_WEB=true; shift ;;
+    --install) INSTALL_APPS=true; shift ;;
+    --dmg) CREATE_DMG=true; shift ;;
+    --universal) UNIVERSAL=true; shift ;;
+    --sign) SIGN_IDENTITY="${2:?missing signing identity}"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
+  esac
+done
+
+START_TS="$(date +%s)"
+mkdir -p "${BUILD_DIR}"
+
+VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('${REPO_ROOT}/package.json','utf8')).version || '0.2.2')")"
+BUILD_NUMBER="$(git -C "${REPO_ROOT}" rev-list --count HEAD 2>/dev/null || echo 1)"
+
+echo "==> Building ${APP_NAME}.app v${VERSION} (build ${BUILD_NUMBER})"
+
+# Step 1: Optional web bundle build
+if [[ "${BUILD_WEB}" == "true" ]]; then
+  echo "[1/4] Building web workspace (npm run typecheck && npm run build)..."
+  (cd "${REPO_ROOT}" && npm run typecheck && npm run build)
+else
+  echo "[1/4] Skipping web build (pass --build-web to rebuild Next/Vinext dist/)"
+fi
+
+# Step 2: Synthesize AppIcon.icns via CoreGraphics + iconutil when make_icon.swift changes
+ICON_SCRIPT="${SCRIPT_DIR}/make_icon.swift"
+if [[ ! -f "${ICON_CACHE}" || "${ICON_SCRIPT}" -nt "${ICON_CACHE}" ]]; then
+  echo "[2/4] Synthesizing 10-size Retina AppIcon.icns via CoreGraphics..."
+  swift "${ICON_SCRIPT}" "${ICON_CACHE}"
+else
+  echo "[2/4] Reusing cached AppIcon.icns (up to date)"
+fi
+
+# Step 3: Compile Swift native shell directly with swiftc -O (no Xcode project needed)
+echo "[3/4] Compiling Swift native shell (swiftc -O)..."
+SOURCES=("${MACOS_DIR}"/Sources/*.swift)
+BINARY_OUT="${BUILD_DIR}/${APP_NAME}"
+SDK_PATH="$(xcrun --show-sdk-path)"
+MIN_MACOS="13.0"
+
+compile_arch() {
+  local arch="$1"
+  local out="$2"
+  swiftc -O \
+    -target "${arch}-apple-macos${MIN_MACOS}" \
+    -sdk "${SDK_PATH}" \
+    -framework Cocoa \
+    -framework WebKit \
+    -framework UniformTypeIdentifiers \
+    "${SOURCES[@]}" \
+    -o "${out}"
+}
+
+if [[ "${UNIVERSAL}" == "true" ]]; then
+  compile_arch "arm64" "${BUILD_DIR}/${APP_NAME}-arm64"
+  compile_arch "x86_64" "${BUILD_DIR}/${APP_NAME}-x86_64"
+  lipo -create -output "${BINARY_OUT}" "${BUILD_DIR}/${APP_NAME}-arm64" "${BUILD_DIR}/${APP_NAME}-x86_64"
+  rm -f "${BUILD_DIR}/${APP_NAME}-arm64" "${BUILD_DIR}/${APP_NAME}-x86_64"
+else
+  HOST_ARCH="$(uname -m)"
+  compile_arch "${HOST_ARCH}" "${BINARY_OUT}"
+fi
+
+# Step 4: Assemble standard macOS .app bundle + codesign
+echo "[4/4] Assembling ${APP_NAME}.app bundle and signing..."
+rm -rf "${APP_BUNDLE}"
+mkdir -p \
+  "${APP_BUNDLE}/Contents/MacOS" \
+  "${APP_BUNDLE}/Contents/Resources/web"
+
+cp "${BINARY_OUT}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
+chmod +x "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
+rm -f "${BINARY_OUT}"
+
+cp "${ICON_CACHE}" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
+cp -R "${DESKTOP_DIR}/shared/splash/." "${APP_BUNDLE}/Contents/Resources/web/"
+
+sed \
+  -e "s/__VERSION__/${VERSION}/g" \
+  -e "s/__BUILD_NUMBER__/${BUILD_NUMBER}/g" \
+  "${MACOS_DIR}/Resources/Info.plist" > "${APP_BUNDLE}/Contents/Info.plist"
+
+BUILT_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+cat > "${APP_BUNDLE}/Contents/Resources/RuntimeManifest.json" <<EOF
+{
+  "version": "${VERSION}",
+  "checkoutRoot": "${REPO_ROOT}",
+  "builtAt": "${BUILT_AT}"
+}
+EOF
+
+printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
+
+plutil -lint "${APP_BUNDLE}/Contents/Info.plist" >/dev/null
+codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+codesign --verify --deep --strict "${APP_BUNDLE}"
+
+if [[ "${INSTALL_APPS}" == "true" ]]; then
+  echo "==> Installing to /Applications/${APP_NAME}.app"
+  rm -rf "/Applications/${APP_NAME}.app"
+  cp -R "${APP_BUNDLE}" "/Applications/${APP_NAME}.app"
+fi
+
+if [[ "${CREATE_DMG}" == "true" ]]; then
+  echo "==> Creating distributable DMG at ${DMG_PATH}"
+  DMG_STAGE="${BUILD_DIR}/dmg-stage"
+  rm -rf "${DMG_STAGE}" "${DMG_PATH}"
+  mkdir -p "${DMG_STAGE}"
+  cp -R "${APP_BUNDLE}" "${DMG_STAGE}/"
+  ln -s /Applications "${DMG_STAGE}/Applications"
+  hdiutil create -volname "${APP_NAME}" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
+  rm -rf "${DMG_STAGE}"
+fi
+
+ELAPSED="$(( $(date +%s) - START_TS ))"
+TOTAL_SIZE="$(du -sh "${APP_BUNDLE}" | awk '{print $1}')"
+BIN_SIZE="$(du -sh "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" | awk '{print $1}')"
+ICON_SIZE="$(du -sh "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" | awk '{print $1}')"
+WEB_SIZE="$(du -sh "${APP_BUNDLE}/Contents/Resources/web" | awk '{print $1}')"
+
+echo ""
+echo "✓ Built ${APP_BUNDLE} in ${ELAPSED}s (total ${TOTAL_SIZE})"
+echo "  - Contents/MacOS/${APP_NAME}: ${BIN_SIZE}"
+echo "  - Contents/Resources/AppIcon.icns: ${ICON_SIZE}"
+echo "  - Contents/Resources/web: ${WEB_SIZE}"

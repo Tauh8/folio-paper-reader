@@ -54,3 +54,7 @@ yarn-error.log*
 /.folio/
 .ruff_cache/
 __pycache__/
+
+# Native desktop build outputs
+/desktop/build/
+/desktop/windows/Resources/Folio.ico

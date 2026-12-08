@@ -1,0 +1,170 @@
+import type { MouseEvent } from "react";
+
+export type DesktopPlatform = "macos" | "windows";
+
+export type DesktopCommandName =
+  | "open-settings"
+  | "open-import"
+  | "focus-search"
+  | "go-home"
+  | "reload"
+  | "toggle-sidebar";
+
+export type DesktopIncomingFile = {
+  name: string;
+  mimeType?: string;
+  base64: string;
+};
+
+export type DesktopEvent =
+  | {
+      v?: number;
+      event: "command";
+      payload?: { name?: DesktopCommandName };
+    }
+  | {
+      v?: number;
+      event: "import-files";
+      payload?: { files?: DesktopIncomingFile[]; openFirst?: boolean };
+    }
+  | {
+      v?: number;
+      event: "window-state";
+      payload?: {
+        platform?: DesktopPlatform;
+        fullscreen?: boolean;
+        focused?: boolean;
+        appVersion?: string;
+      };
+    };
+
+type WebKitBridge = {
+  messageHandlers?: {
+    folio?: {
+      postMessage: (message: unknown) => void;
+    };
+  };
+};
+
+type WebView2Bridge = {
+  webview?: {
+    postMessage: (message: unknown) => void;
+  };
+};
+
+declare global {
+  interface Window {
+    webkit?: WebKitBridge;
+    chrome?: WebView2Bridge;
+    __FOLIO_DESKTOP_META__?: {
+      platform?: DesktopPlatform;
+      version?: string;
+      protocolVersion?: number;
+    };
+    __FOLIO_BRIDGE_ACTIVE__?: boolean;
+    __FOLIO_DESKTOP_RECEIVE__?: (envelope: DesktopEvent) => void;
+  }
+}
+
+export function getDesktopPlatform(): DesktopPlatform | null {
+  if (typeof window === "undefined") return null;
+  if (window.webkit?.messageHandlers?.folio) return "macos";
+  if (window.chrome?.webview) return "windows";
+  const fromMeta = window.__FOLIO_DESKTOP_META__?.platform;
+  if (fromMeta === "macos" || fromMeta === "windows") return fromMeta;
+  const fromAttr = document.documentElement.dataset.desktopPlatform;
+  if (fromAttr === "macos" || fromAttr === "windows") return fromAttr;
+  return null;
+}
+
+export function isDesktopShell(): boolean {
+  return getDesktopPlatform() !== null;
+}
+
+export function postDesktopMessage(
+  action: string,
+  payload: Record<string, unknown> = {},
+): boolean {
+  if (typeof window === "undefined") return false;
+  const envelope = { v: 1, action, payload };
+  const macHandler = window.webkit?.messageHandlers?.folio;
+  if (macHandler) {
+    macHandler.postMessage(envelope);
+    return true;
+  }
+  const winHandler = window.chrome?.webview;
+  if (winHandler) {
+    winHandler.postMessage(envelope);
+    return true;
+  }
+  return false;
+}
+
+export function decodeIncomingFile(item: DesktopIncomingFile): File | null {
+  if (!item?.name || !item?.base64) return null;
+  try {
+    const binary = atob(item.base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new File([bytes], item.name, {
+      type: item.mimeType || "application/pdf",
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function handleTitlebarMouseDown(event: MouseEvent<HTMLElement>): void {
+  if (event.button !== 0 || event.detail !== 1 || !isDesktopShell()) return;
+  const target = event.target as Element | null;
+  if (target?.closest('button, a, input, select, textarea, [role="button"]')) {
+    return;
+  }
+  postDesktopMessage("window.startDrag");
+}
+
+export function handleTitlebarDoubleClick(
+  event: MouseEvent<HTMLElement>,
+): void {
+  if (!isDesktopShell()) return;
+  const target = event.target as Element | null;
+  if (target?.closest('button, a, input, select, textarea, [role="button"]')) {
+    return;
+  }
+  postDesktopMessage("window.toggleZoom");
+}
+
+export function subscribeDesktopEvents(
+  listener: (event: DesktopEvent) => void,
+): () => void {
+  if (typeof window === "undefined" || !isDesktopShell()) {
+    return () => {};
+  }
+  const previous = window.__FOLIO_DESKTOP_RECEIVE__;
+  window.__FOLIO_BRIDGE_ACTIVE__ = true;
+  window.__FOLIO_DESKTOP_RECEIVE__ = (envelope: DesktopEvent) => {
+    if (envelope?.event === "window-state" && envelope.payload) {
+      const root = document.documentElement;
+      if (envelope.payload.platform) {
+        root.dataset.desktopPlatform = envelope.payload.platform;
+      }
+      if (typeof envelope.payload.fullscreen === "boolean") {
+        root.dataset.desktopFullscreen = String(envelope.payload.fullscreen);
+      }
+      if (typeof envelope.payload.focused === "boolean") {
+        root.dataset.desktopFocused = String(envelope.payload.focused);
+      }
+    }
+    listener(envelope);
+  };
+  postDesktopMessage("app.ready", {
+    version: window.__FOLIO_DESKTOP_META__?.version ?? "",
+  });
+  return () => {
+    if (window.__FOLIO_DESKTOP_RECEIVE__) {
+      window.__FOLIO_DESKTOP_RECEIVE__ = previous;
+    }
+  };
+}

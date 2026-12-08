@@ -55,6 +55,12 @@ import FileActions from "./FileActions";
 import { libraryUrl } from "./marks";
 import { paperAbstract } from "./paperAbstract";
 import FolderTree from "./FolderTree";
+import {
+  decodeIncomingFile,
+  handleTitlebarDoubleClick,
+  handleTitlebarMouseDown,
+  subscribeDesktopEvents,
+} from "../../lib/desktop-bridge";
 type View = "all" | "recent" | "stars" | string;
 const coverNames: Record<string, string> = {
   attention: "Transformer",
@@ -358,7 +364,7 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
     setMenu("");
     setMobileNav(false);
   }
-  async function addFiles(files: File[], folder: string) {
+  async function addFiles(files: File[], folder: string, openFirst = false) {
     const items: Paper[] = [],
       failed: { file: File; reason: string }[] = [];
     for (const f of files) {
@@ -418,10 +424,84 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
       setQuery("");
       resetList();
       setView(folder ? "folder:" + folder : "all");
+      if (openFirst) open(items[0]);
       notify("已导入 " + items.length + " 篇文献");
     }
     return failed;
   }
+  const desktopHandlers = useRef({
+    openSettings: () => begin("source"),
+    openImport: () => begin("import"),
+    focusSearch: () => {
+      if (location.hash) setRoute("");
+      setTimeout(() => search.current?.focus(), 50);
+    },
+    goHome: () => library("all"),
+    toggleSidebar: () => setSideFold((v) => !v),
+    importIncoming: async (files: File[], openFirst: boolean) => {
+      const targetFolder = folderView ? view.slice(7) : "";
+      const failed = await addFiles(files, targetFolder, openFirst);
+      if (failed.length) {
+        notify(failed.map((f) => f.file.name + " · " + f.reason).join("；"));
+      }
+    },
+  });
+  useEffect(() => {
+    desktopHandlers.current = {
+      openSettings: () => begin("source"),
+      openImport: () => begin("import"),
+      focusSearch: () => {
+        if (location.hash) setRoute("");
+        setTimeout(() => search.current?.focus(), 50);
+      },
+      goHome: () => library("all"),
+      toggleSidebar: () => setSideFold((v) => !v),
+      importIncoming: async (files: File[], openFirst: boolean) => {
+        const targetFolder = folderView ? view.slice(7) : "";
+        const failed = await addFiles(files, targetFolder, openFirst);
+        if (failed.length) {
+          notify(failed.map((f) => f.file.name + " · " + f.reason).join("；"));
+        }
+      },
+    };
+  });
+  useEffect(() => {
+    if (!ready) return;
+    return subscribeDesktopEvents((envelope) => {
+      if (envelope.event === "command") {
+        switch (envelope.payload?.name) {
+          case "open-settings":
+            desktopHandlers.current.openSettings();
+            break;
+          case "open-import":
+            desktopHandlers.current.openImport();
+            break;
+          case "focus-search":
+            desktopHandlers.current.focusSearch();
+            break;
+          case "go-home":
+            desktopHandlers.current.goHome();
+            break;
+          case "toggle-sidebar":
+            desktopHandlers.current.toggleSidebar();
+            break;
+          case "reload":
+            window.location.reload();
+            break;
+        }
+      } else if (envelope.event === "import-files") {
+        const incoming = (envelope.payload?.files ?? [])
+          .map(decodeIncomingFile)
+          .filter((f): f is File => f !== null);
+        if (incoming.length) {
+          void desktopHandlers.current.importIncoming(
+            incoming,
+            envelope.payload?.openFirst !== false,
+          );
+        }
+      }
+    });
+  }, [ready]);
   function rowMenu(p: Paper) {
     return (
       <div className="menu-host row-menu">
@@ -556,7 +636,11 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
       data-ready={ready}
       className={"app-shell native " + (paper ? "reading" : "")}
     >
-      <header className="app-header">
+      <header
+        className="app-header"
+        onMouseDown={handleTitlebarMouseDown}
+        onDoubleClick={handleTitlebarDoubleClick}
+      >
         <button
           className="mobile-menu icon-btn"
           aria-label="打开导航"

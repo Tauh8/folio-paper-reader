@@ -35,6 +35,7 @@ import Markdown from "./Markdown";
 import PaperMarks, { type MarkApi } from "./PaperMarks";
 import { segments } from "./marks";
 import type { Excerpt } from "./selection";
+import { isDesktopShell, postDesktopMessage } from "../../lib/desktop-bridge";
 type Props = {
   paper: Paper;
   savedPage: number;
@@ -349,6 +350,10 @@ function PdfReader({
               aria-label="全屏阅读"
               title="全屏阅读"
               onClick={() => {
+                if (isDesktopShell()) {
+                  postDesktopMessage("window.toggleFullscreen");
+                  return;
+                }
                 if (document.fullscreenElement)
                   document.exitFullscreen().catch(() => notify("无法退出全屏"));
                 else

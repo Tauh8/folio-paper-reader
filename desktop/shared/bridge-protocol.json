@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-07/schema",
+  "title": "Folio Desktop Native Bridge Protocol",
+  "version": "1.0.0",
+  "description": "Platform-agnostic bidirectional JSON message contract shared by the macOS (Swift + WKWebView) and Windows (C++/Win32 + WebView2) native shells.",
+  "transports": {
+    "macos": {
+      "webToNative": "window.webkit.messageHandlers.folio.postMessage(envelope)",
+      "nativeToWeb": "window.__FOLIO_DESKTOP_RECEIVE__(envelope)"
+    },
+    "windows": {
+      "webToNative": "window.chrome.webview.postMessage(envelope)",
+      "nativeToWeb": "window.__FOLIO_DESKTOP_RECEIVE__(envelope)"
+    }
+  },
+  "htmlAttributes": {
+    "platform": "data-desktop-platform (macos | windows)",
+    "fullscreen": "data-desktop-fullscreen (true | false)",
+    "windowFocused": "data-desktop-focused (true | false)"
+  },
+  "webToNativeActions": {
+    "window.startDrag": {
+      "description": "Begin native window drag from custom titlebar region.",
+      "payload": {}
+    },
+    "window.toggleZoom": {
+      "description": "Double-click titlebar to zoom/maximize or restore window.",
+      "payload": {}
+    },
+    "window.toggleFullscreen": {
+      "description": "Toggle native OS fullscreen mode for the main window.",
+      "payload": {}
+    },
+    "shell.openExternal": {
+      "description": "Open an external http/https URL in the user's default system browser.",
+      "payload": {
+        "url": "string"
+      }
+    },
+    "shell.openDataDir": {
+      "description": "Open FOLIO_HOME directory in Finder / File Explorer.",
+      "payload": {}
+    },
+    "shell.openConfig": {
+      "description": "Open reader.env in the user's default text editor.",
+      "payload": {}
+    },
+    "shell.openLogs": {
+      "description": "Reveal runtime logs directory in Finder / File Explorer.",
+      "payload": {}
+    },
+    "app.pickPdfs": {
+      "description": "Open a native multi-select PDF file picker and forward chosen files back to the web app.",
+      "payload": {}
+    },
+    "runtime.retry": {
+      "description": "Retry starting or reconnecting to the local Folio runtime from the splash screen.",
+      "payload": {}
+    },
+    "runtime.copyCommand": {
+      "description": "Copy the suggested CLI setup command to the system clipboard.",
+      "payload": {
+        "text": "string"
+      }
+    },
+    "app.ready": {
+      "description": "Web workspace notifies native shell that it is hydrated and ready to receive queued commands/files.",
+      "payload": {
+        "version": "string"
+      }
+    }
+  },
+  "nativeToWebEvents": {
+    "command": {
+      "description": "Invoke a workspace command triggered by native menu bar or global shortcut.",
+      "payload": {
+        "name": "open-settings | open-import | focus-search | go-home | reload | toggle-sidebar"
+      }
+    },
+    "import-files": {
+      "description": "Deliver one or more local PDF files (from Finder Open With, Dock drop, or native File -> Open) to the web workspace.",
+      "payload": {
+        "files": [
+          {
+            "name": "string",
+            "mimeType": "application/pdf",
+            "base64": "string"
+          }
+        ],
+        "openFirst": "boolean"
+      }
+    },
+    "window-state": {
+      "description": "Notify web UI about native window fullscreen/focus/platform state changes.",
+      "payload": {
+        "platform": "macos | windows",
+        "fullscreen": "boolean",
+        "focused": "boolean",
+        "appVersion": "string"
+      }
+    },
+    "runtime-status": {
+      "description": "Update the native startup/diagnostics splash view with live supervisor status.",
+      "payload": {
+        "state": "checking | starting | ready | error",
+        "headline": "string",
+        "detail": "string",
+        "logs": "string[]",
+        "checks": [
+          {
+            "label": "string",
+            "value": "string",
+            "ok": "boolean"
+          }
+        ],
+        "setupCommand": "string"
+      }
+    }
+  }
+}
