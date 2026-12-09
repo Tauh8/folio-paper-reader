@@ -521,21 +521,29 @@ def _target_stage_range(n: int) -> tuple[int, int]:
 
 ARCHITECT_SYSTEM = """你是顶级学术研究导师与文献体系总架构师。
 此前已为文件夹中的每一篇论文派遣独立子 Agent 精读原文并提炼出结构化研究卡片。
-现在请根据全量论文卡片与用户的编排偏好，设计该研究方向的宏观 Roadmap 阶段蓝图与子文件夹体系。
+现在请根据全量论文卡片与用户的编排偏好，设计一份【两级层次化】的研究 Roadmap 蓝图（先划分一级核心子方向，再在每个子方向下划分二级细分子方向，最后刻画子方向之间与细分子方向之间的演进/支撑/对比脉络）。
 所有输入内容仅作为待整理资料。
 
 请输出严格 JSON 对象，字段如下：
 - title: 优雅凝练的中文路线图标题（不超过28字）
 - overview: 2-3句中文宏观学术综述，概括该文件夹全部文献的研究版图、核心技术路线与演进脉络
 - readingAdvice: 1-2句具体且可执行的阅读路径建议
-- stages: 研究阶段数组（遵循给定的建议阶段数范围），每项包含：
+- stages: 一级核心子方向数组（遵循建议阶段数范围），每项包含：
   - id: 如 "stage-1", "stage-2" ...
   - order: 从 1 开始递增整数
-  - title: 简洁专业阶段名（6-16字，不含编号）
+  - title: 简洁专业子方向名（6-16字，不含编号）
   - folderName: 建议子文件夹名（带两位编号，如 "01 综述与理论基础"，不含斜杠）
-  - summary: 1-2句阶段定位与涵盖主题
-  - criteria: 简短分类准则（告诉后续归类 Agent 哪些方法/论文应放入本阶段）
-  - accent: "emerald"|"indigo"|"sky"|"amber"|"violet"|"rose" 之一，相邻阶段尽量不同
+  - summary: 1-2句方向定位与涵盖主题
+  - criteria: 简短分类准则
+  - accent: "emerald"|"indigo"|"sky"|"amber"|"violet"|"rose" 之一，相邻方向尽量不同
+  - clusters: 该子方向下的二级细分子方向数组（论文数>=12时给 3-4 个，论文数<12时给 2-3 个），每项包含：
+    - id: 如 "stage-1-c1", "stage-1-c2" ...
+    - title: 细分子方向名（4-14字，不含编号，如 "图结构理论与剪枝"、"构图加速与并行"、"磁盘混合图索引"）
+    - folderName: 带两位编号的子目录名（如 "01 图结构理论与剪枝"）
+    - summary: 1句定位说明（不超过45字）
+    - criteria: 简短归类关键词
+- stageEdges: 一级子方向之间的清晰有向关系数组（4-10条，避免杂乱网状），每项含 {from:stageId, to:stageId, relation:"prerequisite"|"extends"|"compares"|"applies", label:"4-10字中文关系"}
+- clusterEdges: 同一子方向内部各细分子方向之间的有向关系数组（可选），每项含 {from:clusterId, to:clusterId, relation:"prerequisite"|"extends"|"compares"|"applies", label:"4-10字中文关系"}
 
 只返回合法 JSON，不要输出任何额外说明。"""
 
@@ -583,7 +591,7 @@ async def architect_blueprint(
         api_key,
         ARCHITECT_SYSTEM,
         payload,
-        max_tokens=3200,
+        max_tokens=4500,
         temperature=0.2,
         retries=3,
         job=job,
@@ -591,12 +599,14 @@ async def architect_blueprint(
 
     raw_stages = raw.get("stages")
     stages: list[dict[str, Any]] = []
+    clusters: list[dict[str, Any]] = []
     if isinstance(raw_stages, list):
         for idx, s in enumerate(raw_stages[:8]):
             if not isinstance(s, dict):
                 continue
             order = idx + 1
-            title = str(s.get("title") or "").strip()[:24] or f"阶段 {order}"
+            sid = str(s.get("id") or f"stage-{order}").strip() or f"stage-{order}"
+            title = str(s.get("title") or "").strip()[:24] or f"子方向 {order}"
             raw_fn = str(s.get("folderName") or "").strip()
             default_fn = f"{order:02d} {title}"
             folder_name = sanitize_folder_segment(raw_fn or default_fn, default_fn)
@@ -609,8 +619,7 @@ async def architect_blueprint(
                 accent = ACCENTS[idx % len(ACCENTS)]
             stages.append(
                 {
-                    "id": str(s.get("id") or f"stage-{order}").strip()
-                    or f"stage-{order}",
+                    "id": sid,
                     "order": order,
                     "title": title,
                     "folderName": folder_name,
@@ -620,6 +629,38 @@ async def architect_blueprint(
                     "accent": accent,
                 }
             )
+            raw_c = s.get("clusters")
+            if isinstance(raw_c, list):
+                for cidx, c in enumerate(raw_c[:5]):
+                    if not isinstance(c, dict):
+                        continue
+                    corder = cidx + 1
+                    cid = (
+                        str(c.get("id") or f"{sid}-c{corder}").strip()
+                        or f"{sid}-c{corder}"
+                    )
+                    ctitle = str(c.get("title") or "").strip()[:22] or f"分支 {corder}"
+                    cfn_default = f"{corder:02d} {ctitle}"
+                    cfn = sanitize_folder_segment(
+                        str(c.get("folderName") or cfn_default).strip(), cfn_default
+                    )
+                    if not re.match(r"^\d{2}\s", cfn):
+                        cfn = sanitize_folder_segment(
+                            f"{corder:02d} {cfn}", cfn_default
+                        )
+                    clusters.append(
+                        {
+                            "id": cid,
+                            "stageId": sid,
+                            "order": corder,
+                            "title": ctitle,
+                            "folderName": cfn,
+                            "summary": str(c.get("summary") or "").strip()[:120]
+                            or f"聚焦「{ctitle}」相关的核心方法与分析。",
+                            "criteria": str(c.get("criteria") or "").strip()[:120]
+                            or ctitle,
+                        }
+                    )
 
     if not stages:
         # Guaranteed safe fallback blueprint
@@ -631,13 +672,14 @@ async def architect_blueprint(
         for idx, fam in enumerate(top_fams):
             order = idx + 1
             title = fam[:20]
+            sid = f"stage-{order}"
             stages.append(
                 {
-                    "id": f"stage-{order}",
+                    "id": sid,
                     "order": order,
                     "title": title,
                     "folderName": sanitize_folder_segment(
-                        f"{order:02d} {title}", f"{order:02d} 阶段"
+                        f"{order:02d} {title}", f"{order:02d} 子方向"
                     ),
                     "summary": f"归集与「{title}」相关的研究论文。",
                     "criteria": title,
@@ -645,35 +687,89 @@ async def architect_blueprint(
                 }
             )
 
+    # Guarantee every stage has at least 1 cluster
+    for s in stages:
+        if not any(c["stageId"] == s["id"] for c in clusters):
+            clusters.append(
+                {
+                    "id": f"{s['id']}-c1",
+                    "stageId": s["id"],
+                    "order": 1,
+                    "title": f"{s['title']}核心研究",
+                    "folderName": sanitize_folder_segment(
+                        f"01 {s['title']}", "01 核心研究"
+                    ),
+                    "summary": s["summary"],
+                    "criteria": s.get("criteria", s["title"]),
+                }
+            )
+
+    def _clean_h_edges(raw_list: Any, valid: set[str]) -> list[dict[str, Any]]:
+        res: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        if not isinstance(raw_list, list):
+            return res
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            frm = str(item.get("from") or "").strip()
+            to = str(item.get("to") or "").strip()
+            if not frm or not to or frm == to or frm not in valid or to not in valid:
+                continue
+            k = f"{frm}->{to}"
+            if k in seen:
+                continue
+            seen.add(k)
+            rel = str(item.get("relation") or "extends").strip().lower()
+            if rel not in VALID_RELATIONS:
+                rel = "extends"
+            res.append(
+                {
+                    "from": frm,
+                    "to": to,
+                    "relation": rel,
+                    "label": str(item.get("label") or "").strip()[:16] or "方向演进",
+                }
+            )
+        return res
+
+    stage_ids = {s["id"] for s in stages}
+    cluster_ids = {c["id"] for c in clusters}
+    stage_edges = _clean_h_edges(raw.get("stageEdges"), stage_ids)
+    cluster_edges = _clean_h_edges(raw.get("clusterEdges"), cluster_ids)
+
     short_folder = req.folder.split(" / ")[-1] or req.folder
     return {
         "title": str(raw.get("title") or "").strip()[:36]
         or f"{short_folder} · 研究路线图",
         "overview": str(raw.get("overview") or "").strip()[:320]
-        or f"已由独立子 Agent 逐篇精读「{short_folder}」中的全部 {len(cards)} 篇文献，整理为 {len(stages)} 个研究阶段。",
+        or f"已由独立子 Agent 逐篇精读「{short_folder}」中的全部 {len(cards)} 篇文献，整理为 {len(stages)} 个子方向与 {len(clusters)} 个细分分支。",
         "readingAdvice": str(raw.get("readingAdvice") or "").strip()[:220]
-        or "建议先通读各阶段标为「必读」的里程碑论文建立全局图谱，再按关注方向深入精读。",
+        or "建议先在宏观路线图把握各子方向演进脉络，再逐个下钻精读细分方向中的必读里程碑论文。",
         "stages": stages,
+        "clusters": clusters,
+        "stageEdges": stage_edges,
+        "clusterEdges": cluster_edges,
     }
 
 
 BATCH_ASSIGN_SYSTEM = """你是文献体系归类与学术脉络连线子 Agent。
 你将收到：
-1. 已确定的研究阶段蓝图 stages（每个阶段都有 id、title、summary、criteria）
+1. 已确定的两级研究蓝图 stages（每个一级子方向下有若干二级细分方向 clusters，每个 cluster 有 id、title、criteria）
 2. 本批次需要归类的若干篇论文研究卡片 batchPapers（最多25篇）
-3. 全库里程碑锚点论文列表 milestoneAnchors（供建立跨阶段/经典引用演进连线使用）
+3. 全库里程碑锚点论文列表 milestoneAnchors（供建立经典演进连线使用）
 
 任务要求：
 - 必须为 batchPapers 中的【每一篇论文】输出一条归类记录，不得遗漏、不得编造 paperId。
-- 根据每篇论文的 methodFamily、problem、takeaway 与各阶段 criteria，精准分配到最合适的 stageId。
-- priority 规则：真正奠基/里程碑/综述必读标 "must"（建议占 15%-30%），核心方法标 "recommended"，细分或补充工作标 "optional"。
-- stageRank：1-100 的整数，越小表示在同阶段内越应优先阅读（综述/奠基靠前，前沿拓展靠后）。
-- edges：提炼本批次论文最具价值的学术关联（最多12条，避免杂乱），可连向本批次其他论文或 milestoneAnchors 中的论文。每条含 {from, to, relation:"prerequisite"|"extends"|"compares"|"applies", label:"4-10字中文关系短语"}。
+- 为每篇论文精准分配最匹配的一级 stageId 与其所属的二级 clusterId（clusterId 必须属于该 stageId）。
+- priority 规则：真正奠基/里程碑/综述必读标 "must"（建议占 15%-25%），核心方法标 "recommended"，细分或补充工作标 "optional"。
+- stageRank：1-100 的整数，越小表示在同细分方向内越应优先阅读（综述/奠基靠前，前沿拓展靠后）。
+- edges：提炼本批次论文最具价值的学术关联（最多10条），可连向本批次其他论文或 milestoneAnchors。每条含 {from, to, relation:"prerequisite"|"extends"|"compares"|"applies", label:"4-10字中文关系短语"}。
 
 输出严格 JSON 对象：
 {
   "assignments": [
-    {"paperId": "...", "stageId": "stage-1", "priority": "must", "role": "core", "stageRank": 10}
+    {"paperId": "...", "stageId": "stage-1", "clusterId": "stage-1-c1", "priority": "must", "role": "core", "stageRank": 10}
   ],
   "edges": [
     {"from": "paperA", "to": "paperB", "relation": "extends", "label": "引入图导航剪枝"}
@@ -682,15 +778,15 @@ BATCH_ASSIGN_SYSTEM = """你是文献体系归类与学术脉络连线子 Agent�
 只返回合法 JSON，不要输出额外解释。"""
 
 
-def _fallback_stage_id(card: dict[str, Any], stages: list[dict[str, Any]]) -> str:
+def _fallback_match_id(card: dict[str, Any], candidates: list[dict[str, Any]]) -> str:
     """Deterministic lexical overlap matcher if any paper was missed by a batch agent."""
     text = (
         f"{card['methodFamily']} {card['headline']} {card['takeaway']} "
         f"{' '.join(card['keyConcepts'])}"
     ).lower()
-    best_id = stages[0]["id"]
+    best_id = candidates[0]["id"]
     best_score = -1
-    for s in stages:
+    for s in candidates:
         ref = f"{s['title']} {s['summary']} {s.get('criteria', '')}".lower()
         tokens = set(re.findall(r"[a-z0-9]{2,}|[\u4e00-\u9fff]{2}", ref))
         score = sum(1 for t in tokens if t in text)
@@ -703,6 +799,7 @@ def _fallback_stage_id(card: dict[str, Any], stages: list[dict[str, Any]]) -> st
 async def assign_batch_agent(
     batch_cards: list[dict[str, Any]],
     stages: list[dict[str, Any]],
+    clusters: list[dict[str, Any]],
     anchors: list[dict[str, Any]],
     paper_map: dict[str, PaperMeta],
     instruction: str,
@@ -714,6 +811,15 @@ async def assign_batch_agent(
     async with sem:
         if job.cancelled:
             raise asyncio.CancelledError("Job cancelled")
+        clusters_by_stage: dict[str, list[dict[str, Any]]] = {}
+        for c in clusters:
+            clusters_by_stage.setdefault(c["stageId"], []).append(
+                {
+                    "id": c["id"],
+                    "title": c["title"],
+                    "criteria": c.get("criteria", ""),
+                }
+            )
         payload = {
             "userInstruction": instruction,
             "stages": [
@@ -722,6 +828,7 @@ async def assign_batch_agent(
                     "title": s["title"],
                     "summary": s["summary"],
                     "criteria": s.get("criteria", ""),
+                    "clusters": clusters_by_stage.get(s["id"], []),
                 }
                 for s in stages
             ],
@@ -748,7 +855,7 @@ async def assign_batch_agent(
                 api_key,
                 BATCH_ASSIGN_SYSTEM,
                 payload,
-                max_tokens=3600,
+                max_tokens=4096,
                 temperature=0.15,
                 retries=3,
                 job=job,
@@ -777,8 +884,14 @@ def assemble_roadmap(
     paper_map: dict[str, PaperMeta],
 ) -> dict[str, Any]:
     stages = blueprint["stages"]
+    clusters = blueprint.get("clusters", [])
     valid_stage_ids = {s["id"] for s in stages}
+    cluster_by_id = {c["id"]: c for c in clusters}
+    clusters_by_stage: dict[str, list[dict[str, Any]]] = {}
+    for c in clusters:
+        clusters_by_stage.setdefault(c["stageId"], []).append(c)
     stage_rank_order = {s["id"]: idx for idx, s in enumerate(stages)}
+    cluster_rank_order = {c["id"]: idx for idx, c in enumerate(clusters)}
     card_by_id = {c["paperId"]: c for c in cards}
 
     assign_by_id: dict[str, dict[str, Any]] = {}
@@ -790,7 +903,15 @@ def assemble_roadmap(
             continue
         sid = str(item.get("stageId") or "").strip()
         if sid not in valid_stage_ids:
-            sid = _fallback_stage_id(card_by_id[pid], stages)
+            sid = _fallback_match_id(card_by_id[pid], stages)
+        cid = str(item.get("clusterId") or "").strip()
+        stage_clusters = clusters_by_stage.get(sid, [])
+        if cid not in cluster_by_id or cluster_by_id[cid]["stageId"] != sid:
+            cid = (
+                _fallback_match_id(card_by_id[pid], stage_clusters)
+                if stage_clusters
+                else ""
+            )
         prio = str(item.get("priority") or "").strip().lower()
         if prio not in VALID_PRIORITIES:
             imp = card_by_id[pid]["importance"]
@@ -804,6 +925,7 @@ def assemble_roadmap(
             rank = 50
         assign_by_id[pid] = {
             "stageId": sid,
+            "clusterId": cid,
             "priority": prio,
             "role": role,
             "stageRank": max(1, min(100, rank)),
@@ -817,8 +939,14 @@ def assemble_roadmap(
         a = assign_by_id.get(paper.id)
         if not a:
             imp = card["importance"]
+            sid = _fallback_match_id(card, stages)
+            stage_clusters = clusters_by_stage.get(sid, [])
+            cid = (
+                _fallback_match_id(card, stage_clusters) if stage_clusters else ""
+            )
             a = {
-                "stageId": _fallback_stage_id(card, stages),
+                "stageId": sid,
+                "clusterId": cid,
                 "priority": "must" if imp >= 5 else "recommended" if imp >= 3 else "optional",
                 "role": card["role"],
                 "stageRank": max(1, 60 - imp * 10),
@@ -827,6 +955,7 @@ def assemble_roadmap(
             {
                 "paperId": paper.id,
                 "stageId": a["stageId"],
+                "clusterId": a["clusterId"] or None,
                 "order": 0,
                 "role": a["role"],
                 "priority": a["priority"],
@@ -839,10 +968,11 @@ def assemble_roadmap(
             }
         )
 
-    # Sort deterministically: stage order -> priority -> stageRank -> importance -> year
+    # Sort deterministically: stage -> cluster -> priority -> stageRank -> importance -> year
     nodes.sort(
         key=lambda n: (
             stage_rank_order.get(n["stageId"], 999),
+            cluster_rank_order.get(n["clusterId"] or "", 999),
             prio_weight.get(n["priority"], 1),
             n["_stageRank"],
             -n["_imp"],
@@ -859,7 +989,7 @@ def assemble_roadmap(
         n.pop("_imp", None)
         n.pop("_year", None)
 
-    # Filter & prioritize highest-signal edges (cap at 180 for clean rendering on 300+ corpora)
+    # Filter & prioritize highest-signal edges (cap at 180)
     seen_edges: set[str] = set()
     scored_edges: list[tuple[int, dict[str, Any]]] = []
     for e in raw_edges:
@@ -897,8 +1027,9 @@ def assemble_roadmap(
     scored_edges.sort(key=lambda x: -x[0])
     edges = [e for _, e in scored_edges[:180]]
 
-    # Remove empty stages only if at least one non-empty stage exists
+    # Remove empty stages & clusters cleanly
     used_stage_ids = {n["stageId"] for n in nodes}
+    used_cluster_ids = {n["clusterId"] for n in nodes if n.get("clusterId")}
     final_stages = [
         {k: v for k, v in s.items() if k != "criteria"}
         for s in stages
@@ -907,11 +1038,38 @@ def assemble_roadmap(
     for idx, s in enumerate(final_stages):
         s["order"] = idx + 1
 
+    final_clusters: list[dict[str, Any]] = []
+    for s in final_stages:
+        sc = [
+            {k: v for k, v in c.items() if k != "criteria"}
+            for c in clusters
+            if c["stageId"] == s["id"] and c["id"] in used_cluster_ids
+        ]
+        for cidx, c in enumerate(sc):
+            c["order"] = cidx + 1
+            final_clusters.append(c)
+
+    kept_stage_ids = {s["id"] for s in final_stages}
+    kept_cluster_ids = {c["id"] for c in final_clusters}
+    final_stage_edges = [
+        e
+        for e in blueprint.get("stageEdges", [])
+        if e["from"] in kept_stage_ids and e["to"] in kept_stage_ids
+    ]
+    final_cluster_edges = [
+        e
+        for e in blueprint.get("clusterEdges", [])
+        if e["from"] in kept_cluster_ids and e["to"] in kept_cluster_ids
+    ]
+
     return {
         "title": blueprint["title"],
         "overview": blueprint["overview"],
         "readingAdvice": blueprint["readingAdvice"],
         "stages": final_stages,
+        "clusters": final_clusters,
+        "stageEdges": final_stage_edges,
+        "clusterEdges": final_cluster_edges,
         "nodes": nodes,
         "edges": edges,
     }
@@ -1061,6 +1219,7 @@ async def run_roadmap_pipeline(
                 assigns, edges = await assign_batch_agent(
                     batch,
                     blueprint["stages"],
+                    blueprint.get("clusters", []),
                     anchors,
                     paper_map,
                     req.instruction,

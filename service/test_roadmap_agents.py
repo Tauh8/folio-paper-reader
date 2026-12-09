@@ -85,6 +85,22 @@ class RoadmapAgentsTest(unittest.TestCase):
                             "summary": "基于近邻图的检索方法",
                             "criteria": "图索引",
                             "accent": "emerald",
+                            "clusters": [
+                                {
+                                    "id": "stage-1-c1",
+                                    "title": "图结构理论",
+                                    "folderName": "01 图结构理论",
+                                    "summary": "图可导航性与剪枝",
+                                    "criteria": "图索引",
+                                },
+                                {
+                                    "id": "stage-1-c2",
+                                    "title": "构图并行加速",
+                                    "folderName": "02 构图并行加速",
+                                    "summary": "并行构建优化",
+                                    "criteria": "并行",
+                                },
+                            ],
                         },
                         {
                             "id": "stage-2",
@@ -162,6 +178,8 @@ class RoadmapAgentsTest(unittest.TestCase):
         self.assertEqual(len(rm["nodes"]), 75)
         self.assertEqual({n["paperId"] for n in rm["nodes"]}, {p.id for p in papers})
         self.assertEqual(len(rm["stages"]), 4)
+        self.assertGreaterEqual(len(rm["clusters"]), 4)
+        self.assertTrue(all(n.get("clusterId") for n in rm["nodes"]))
         self.assertGreaterEqual(len(rm["edges"]), 3)
         self.assertEqual(llm_calls["reader"], 75)
         self.assertEqual(llm_calls["architect"], 1)

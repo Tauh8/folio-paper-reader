@@ -428,14 +428,19 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
       if (rm.status !== "approved") continue;
       const ordered = orderedNodes(rm);
       const stageMap = new Map(rm.stages.map((s) => [s.id, s]));
+      const clusterMap = new Map((rm.clusters ?? []).map((c) => [c.id, c]));
       ordered.forEach((node, index) => {
         if (map.has(node.paperId)) return;
         const stage = stageMap.get(node.stageId) ?? rm.stages[0];
         if (!stage) return;
+        const cluster = node.clusterId
+          ? clusterMap.get(node.clusterId)
+          : undefined;
         map.set(node.paperId, {
           roadmap: rm,
           node,
           stage,
+          cluster,
           index,
           previous: index > 0 ? ordered[index - 1] : undefined,
           next: index < ordered.length - 1 ? ordered[index + 1] : undefined,
@@ -1294,13 +1299,20 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                   })()}
                 {effectiveViewMode === "roadmap" && activeRoadmap ? (
                   <RoadmapView
-                    key={activeRoadmap.id + ":" + activeRoadmap.status}
+                    key={
+                      activeRoadmap.id +
+                      ":" +
+                      activeRoadmap.status +
+                      ":" +
+                      focusPaperId
+                    }
                     roadmap={activeRoadmap}
                     papers={roadmapFolderPapers}
                     titles={titles}
                     visits={state.visits}
                     stars={state.stars}
                     focusPaperId={focusPaperId}
+                    initialFolderPath={activeFolderPath}
                     onClearFocus={() => setFocusPaperId("")}
                     onOpenPaper={(p) => open(p)}
                     onOpenFolder={(f) => {
@@ -1468,6 +1480,11 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                                         "0",
                                       )}{" "}
                                       · {rmInfo.stage.title}
+                                      {rmInfo.cluster &&
+                                      rmInfo.cluster.title !==
+                                        rmInfo.stage.title
+                                        ? ` › ${rmInfo.cluster.title}`
+                                        : ""}
                                     </span>
                                     <em>
                                       {ROLE_LABELS[rmInfo.node.role]} ·{" "}

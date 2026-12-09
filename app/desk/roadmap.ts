@@ -36,9 +36,26 @@ export type RoadmapStage = {
   accent: StageAccent;
 };
 
+export type RoadmapCluster = {
+  id: string;
+  stageId: string;
+  order: number;
+  title: string;
+  folderName: string;
+  summary: string;
+};
+
+export type HierarchyEdge = {
+  from: string;
+  to: string;
+  relation: RoadmapRelation;
+  label: string;
+};
+
 export type RoadmapNode = {
   paperId: string;
   stageId: string;
+  clusterId?: string;
   order: number;
   role: RoadmapRole;
   priority: RoadmapPriority;
@@ -67,10 +84,14 @@ export type FolderRoadmap = {
   readingAdvice: string;
   instruction?: string;
   stages: RoadmapStage[];
+  clusters?: RoadmapCluster[];
+  stageEdges?: HierarchyEdge[];
+  clusterEdges?: HierarchyEdge[];
   nodes: RoadmapNode[];
   edges: RoadmapEdge[];
   status: "draft" | "approved";
   applyFolders: boolean;
+  folderDepth?: 1 | 2;
   approvedAt?: number;
   updatedAt: number;
   reorganizationBackup?: ReorganizationBackup;
@@ -153,6 +174,28 @@ export function stageFolderPath(
   return rootFolder ? `${rootFolder} / ${seg}` : seg;
 }
 
+export function clusterFolderPath(
+  rootFolder: string,
+  stage: RoadmapStage,
+  cluster: RoadmapCluster,
+): string {
+  const base = stageFolderPath(rootFolder, stage);
+  const seg = sanitizeFolderSegment(
+    cluster.folderName || cluster.title,
+    `${String(cluster.order).padStart(2, "0")} ${cluster.title}`,
+  );
+  return `${base} / ${seg}`;
+}
+
+export function orderedClusters(
+  roadmap: FolderRoadmap,
+  stageId?: string,
+): RoadmapCluster[] {
+  const all = roadmap.clusters ?? [];
+  const filtered = stageId ? all.filter((c) => c.stageId === stageId) : all;
+  return [...filtered].sort((a, b) => a.order - b.order);
+}
+
 export function readRoadmaps(): RoadmapStore {
   try {
     const raw =
@@ -196,6 +239,7 @@ export function findRoadmapForPaper(
   roadmap: FolderRoadmap;
   node: RoadmapNode;
   stage: RoadmapStage;
+  cluster?: RoadmapCluster;
   index: number;
   previous?: RoadmapNode;
   next?: RoadmapNode;
@@ -209,10 +253,14 @@ export function findRoadmapForPaper(
     const stage =
       roadmap.stages.find((s) => s.id === node.stageId) ?? roadmap.stages[0];
     if (!stage) continue;
+    const cluster = node.clusterId
+      ? roadmap.clusters?.find((c) => c.id === node.clusterId)
+      : undefined;
     return {
       roadmap,
       node,
       stage,
+      cluster,
       index,
       previous: index > 0 ? ordered[index - 1] : undefined,
       next: index < ordered.length - 1 ? ordered[index + 1] : undefined,
@@ -236,6 +284,332 @@ export function orderedNodes(roadmap: FolderRoadmap): RoadmapNode[] {
   });
 }
 
+export function synthesizeClustersForStage(
+  stage: RoadmapStage,
+  stageNodes: RoadmapNode[],
+): { clusters: RoadmapCluster[]; assignments: Map<string, string> } {
+  const assignments = new Map<string, string>();
+  if (!stageNodes.length) {
+    const solo: RoadmapCluster = {
+      id: `${stage.id}-c1`,
+      stageId: stage.id,
+      order: 1,
+      title: stage.title,
+      folderName: `01 ${stage.title}`,
+      summary: stage.summary,
+    };
+    return { clusters: [solo], assignments };
+  }
+
+  // Small stage (<= 5 papers): keep a single crisp sub-topic unless distinct roles warrant split
+  if (stageNodes.length <= 5) {
+    const cid = `${stage.id}-c1`;
+    for (const n of stageNodes) assignments.set(n.paperId, cid);
+    return {
+      clusters: [
+        {
+          id: cid,
+          stageId: stage.id,
+          order: 1,
+          title: `${stage.title} · 核心论文`,
+          folderName: sanitizeFolderSegment(`01 ${stage.title}`, `01 核心论文`),
+          summary: stage.summary,
+        },
+      ],
+      assignments,
+    };
+  }
+
+  // Group larger stages into 2-4 coherent sub-topics by dominant concepts or academic role
+  const conceptCounts = new Map<string, number>();
+  for (const n of stageNodes) {
+    for (const c of n.keyConcepts) {
+      const key = c.trim();
+      if (key.length >= 2 && !/^\d{4}$/.test(key)) {
+        conceptCounts.set(key, (conceptCounts.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  const targetK = stageNodes.length >= 24 ? 4 : stageNodes.length >= 12 ? 3 : 2;
+  const topConcepts = [...conceptCounts.entries()]
+    .filter(([, cnt]) => cnt >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, targetK - 1)
+    .map(([k]) => k);
+
+  if (topConcepts.length >= 1) {
+    const buckets = new Map<string, RoadmapNode[]>();
+    for (const c of topConcepts) buckets.set(c, []);
+    const other: RoadmapNode[] = [];
+    for (const n of stageNodes) {
+      const hit = topConcepts.find((tc) =>
+        n.keyConcepts.some((k) => k.trim() === tc),
+      );
+      if (hit) buckets.get(hit)!.push(n);
+      else other.push(n);
+    }
+    const groups: { title: string; summary: string; items: RoadmapNode[] }[] =
+      [];
+    for (const [label, items] of buckets.entries()) {
+      if (items.length) {
+        groups.push({
+          title: `${label}专项研究`,
+          summary: `围绕「${label}」展开的核心算法、结构设计与实验分析。`,
+          items,
+        });
+      }
+    }
+    if (other.length) {
+      groups.push({
+        title: `${stage.title} · 综合与前沿拓展`,
+        summary: `该方向下其他关键方法、系统实践与交叉延伸研究。`,
+        items: other,
+      });
+    }
+    if (groups.length >= 2) {
+      const clusters: RoadmapCluster[] = [];
+      groups.forEach((g, idx) => {
+        const order = idx + 1;
+        const cid = `${stage.id}-c${order}`;
+        clusters.push({
+          id: cid,
+          stageId: stage.id,
+          order,
+          title: g.title.slice(0, 26),
+          folderName: sanitizeFolderSegment(
+            `${String(order).padStart(2, "0")} ${g.title}`,
+            `${String(order).padStart(2, "0")} 细分方向`,
+          ),
+          summary: g.summary,
+        });
+        for (const n of g.items) assignments.set(n.paperId, cid);
+      });
+      return { clusters, assignments };
+    }
+  }
+
+  // Role-based fallback grouping (Foundation/Core vs Method/System vs Benchmark/App)
+  const roleGroups: {
+    key: string;
+    title: string;
+    summary: string;
+    roles: Set<RoadmapRole>;
+    items: RoadmapNode[];
+  }[] = [
+    {
+      key: "found",
+      title: "奠基理论与核心范式",
+      summary: "该子方向中建立核心框架、综述与理论基础的代表性文献。",
+      roles: new Set<RoadmapRole>(["survey", "foundation", "core"]),
+      items: [],
+    },
+    {
+      key: "method",
+      title: "关键方法与算法优化",
+      summary: "聚焦具体算法改进、数据结构优化与性能权衡的核心工作。",
+      roles: new Set<RoadmapRole>(["method"]),
+      items: [],
+    },
+    {
+      key: "sys",
+      title: "系统实现、评测与前沿应用",
+      summary: "面向大规模工程落地、硬件加速、基准评测与实际场景扩展。",
+      roles: new Set<RoadmapRole>(["system", "benchmark", "application"]),
+      items: [],
+    },
+  ];
+  for (const n of stageNodes) {
+    const bucket = roleGroups.find((g) => g.roles.has(n.role)) ?? roleGroups[1];
+    bucket.items.push(n);
+  }
+  const nonEmpty = roleGroups.filter((g) => g.items.length > 0);
+  const clusters: RoadmapCluster[] = [];
+  nonEmpty.forEach((g, idx) => {
+    const order = idx + 1;
+    const cid = `${stage.id}-c${order}`;
+    clusters.push({
+      id: cid,
+      stageId: stage.id,
+      order,
+      title: g.title,
+      folderName: sanitizeFolderSegment(
+        `${String(order).padStart(2, "0")} ${g.title}`,
+        `${String(order).padStart(2, "0")} 细分方向`,
+      ),
+      summary: g.summary,
+    });
+    for (const n of g.items) assignments.set(n.paperId, cid);
+  });
+  return { clusters, assignments };
+}
+
+export function deriveStageEdges(
+  stages: RoadmapStage[],
+  nodes: RoadmapNode[],
+  paperEdges: RoadmapEdge[],
+  provided?: HierarchyEdge[],
+): HierarchyEdge[] {
+  const validIds = new Set(stages.map((s) => s.id));
+  const out: HierarchyEdge[] = [];
+  const seen = new Set<string>();
+
+  if (provided?.length) {
+    for (const e of provided) {
+      if (
+        !validIds.has(e.from) ||
+        !validIds.has(e.to) ||
+        e.from === e.to ||
+        seen.has(`${e.from}->${e.to}`)
+      )
+        continue;
+      seen.add(`${e.from}->${e.to}`);
+      out.push(e);
+    }
+    if (out.length) return out.slice(0, 12);
+  }
+
+  // Aggregate cross-stage paper edges into clean macro relationships
+  const nodeStage = new Map(nodes.map((n) => [n.paperId, n.stageId]));
+  const stageOrder = new Map(stages.map((s, i) => [s.id, i]));
+  const counts = new Map<
+    string,
+    { from: string; to: string; count: number; rel: RoadmapRelation }
+  >();
+  for (const e of paperEdges) {
+    const sf = nodeStage.get(e.from);
+    const st = nodeStage.get(e.to);
+    if (!sf || !st || sf === st) continue;
+    // Prefer forward progression to keep the macro graph acyclic and readable
+    const forward = (stageOrder.get(sf) ?? 0) < (stageOrder.get(st) ?? 0);
+    const from = forward ? sf : st;
+    const to = forward ? st : sf;
+    const key = `${from}->${to}`;
+    const cur = counts.get(key);
+    if (cur) cur.count += 1;
+    else counts.set(key, { from, to, count: 1, rel: e.relation });
+  }
+  const ranked = [...counts.values()]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, Math.max(stages.length, 8));
+  for (const r of ranked) {
+    seen.add(`${r.from}->${r.to}`);
+    out.push({
+      from: r.from,
+      to: r.to,
+      relation: r.rel,
+      label: `${r.count} 条论文关联`,
+    });
+  }
+
+  // Guarantee connected progression along ordered stages if sparse
+  for (let i = 0; i < stages.length - 1; i++) {
+    const key = `${stages[i].id}->${stages[i + 1].id}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push({
+        from: stages[i].id,
+        to: stages[i + 1].id,
+        relation: i === 0 ? "prerequisite" : "extends",
+        label: i === 0 ? "基础支撑" : "方向演进",
+      });
+    }
+  }
+  return out;
+}
+
+export function deriveClusterEdges(
+  clusters: RoadmapCluster[],
+  nodes: RoadmapNode[],
+  paperEdges: RoadmapEdge[],
+  provided?: HierarchyEdge[],
+): HierarchyEdge[] {
+  const byId = new Map(clusters.map((c) => [c.id, c]));
+  const out: HierarchyEdge[] = [];
+  const seen = new Set<string>();
+
+  if (provided?.length) {
+    for (const e of provided) {
+      const cf = byId.get(e.from);
+      const ct = byId.get(e.to);
+      if (
+        !cf ||
+        !ct ||
+        cf.id === ct.id ||
+        cf.stageId !== ct.stageId ||
+        seen.has(`${cf.id}->${ct.id}`)
+      )
+        continue;
+      seen.add(`${cf.id}->${ct.id}`);
+      out.push(e);
+    }
+  }
+
+  // Ensure each stage's sub-topics have clean progression links
+  const byStage = new Map<string, RoadmapCluster[]>();
+  for (const c of clusters) {
+    const arr = byStage.get(c.stageId) ?? [];
+    arr.push(c);
+    byStage.set(c.stageId, arr);
+  }
+  const nodeCluster = new Map(
+    nodes.filter((n) => n.clusterId).map((n) => [n.paperId, n.clusterId!]),
+  );
+  for (const [, list] of byStage.entries()) {
+    list.sort((a, b) => a.order - b.order);
+    const hasForStage = out.some(
+      (e) => byId.get(e.from)?.stageId === list[0]?.stageId,
+    );
+    if (hasForStage) continue;
+    const localCounts = new Map<
+      string,
+      { from: string; to: string; count: number; rel: RoadmapRelation }
+    >();
+    for (const e of paperEdges) {
+      const cf = nodeCluster.get(e.from);
+      const ct = nodeCluster.get(e.to);
+      if (!cf || !ct || cf === ct) continue;
+      if (
+        byId.get(cf)?.stageId !== list[0]?.stageId ||
+        byId.get(ct)?.stageId !== list[0]?.stageId
+      )
+        continue;
+      const forward = (byId.get(cf)?.order ?? 0) < (byId.get(ct)?.order ?? 0);
+      const from = forward ? cf : ct;
+      const to = forward ? ct : cf;
+      const key = `${from}->${to}`;
+      const cur = localCounts.get(key);
+      if (cur) cur.count += 1;
+      else localCounts.set(key, { from, to, count: 1, rel: e.relation });
+    }
+    for (const r of [...localCounts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6)) {
+      if (!seen.has(`${r.from}->${r.to}`)) {
+        seen.add(`${r.from}->${r.to}`);
+        out.push({
+          from: r.from,
+          to: r.to,
+          relation: r.rel,
+          label: `${r.count} 条关联`,
+        });
+      }
+    }
+    for (let i = 0; i < list.length - 1; i++) {
+      const key = `${list[i].id}->${list[i + 1].id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({
+          from: list[i].id,
+          to: list[i + 1].id,
+          relation: "extends",
+          label: "细分演进",
+        });
+      }
+    }
+  }
+  return out;
+}
+
 export function reindexRoadmap(roadmap: FolderRoadmap): FolderRoadmap {
   const stages = orderedStages(roadmap).map((s, idx) => ({
     ...s,
@@ -249,15 +623,78 @@ export function reindexRoadmap(roadmap: FolderRoadmap): FolderRoadmap {
   const fallbackStageId = stages[0]?.id ?? "stage-1";
   const stageRank = new Map(stages.map((s, idx) => [s.id, idx]));
 
-  const nodes = [...roadmap.nodes]
-    .map((n) => ({
-      ...n,
-      stageId: validStageIds.has(n.stageId) ? n.stageId : fallbackStageId,
-    }))
+  // Normalize clusters per stage (or synthesize automatically if missing)
+  const rawClusters = (roadmap.clusters ?? []).filter((c) =>
+    validStageIds.has(c.stageId),
+  );
+  const clusters: RoadmapCluster[] = [];
+  const validClusterById = new Map<string, RoadmapCluster>();
+
+  const stagedNodesTemp = roadmap.nodes.map((n) => ({
+    ...n,
+    stageId: validStageIds.has(n.stageId) ? n.stageId : fallbackStageId,
+  }));
+
+  const fallbackAssign = new Map<string, string>();
+  for (const stage of stages) {
+    const existing = rawClusters
+      .filter((c) => c.stageId === stage.id)
+      .sort((a, b) => a.order - b.order);
+    const sNodes = stagedNodesTemp.filter((n) => n.stageId === stage.id);
+    if (existing.length > 0) {
+      existing.forEach((c, idx) => {
+        const order = idx + 1;
+        const normalized: RoadmapCluster = {
+          ...c,
+          stageId: stage.id,
+          order,
+          folderName: sanitizeFolderSegment(
+            c.folderName || `${String(order).padStart(2, "0")} ${c.title}`,
+            `${String(order).padStart(2, "0")} 细分方向`,
+          ),
+        };
+        clusters.push(normalized);
+        validClusterById.set(normalized.id, normalized);
+      });
+    } else {
+      const synth = synthesizeClustersForStage(stage, sNodes);
+      for (const c of synth.clusters) {
+        clusters.push(c);
+        validClusterById.set(c.id, c);
+      }
+      for (const [pid, cid] of synth.assignments.entries()) {
+        fallbackAssign.set(pid, cid);
+      }
+    }
+  }
+
+  const firstClusterByStage = new Map<string, string>();
+  const clusterRank = new Map<string, number>();
+  for (const c of clusters) {
+    if (!firstClusterByStage.has(c.stageId)) {
+      firstClusterByStage.set(c.stageId, c.id);
+    }
+    clusterRank.set(c.id, c.order);
+  }
+
+  const nodes = stagedNodesTemp
+    .map((n) => {
+      const validCluster =
+        n.clusterId && validClusterById.get(n.clusterId)?.stageId === n.stageId
+          ? n.clusterId
+          : (fallbackAssign.get(n.paperId) ??
+            firstClusterByStage.get(n.stageId));
+      return {
+        ...n,
+        clusterId: validCluster,
+      };
+    })
     .sort((a, b) => {
       const sa = stageRank.get(a.stageId) ?? 0;
       const sb = stageRank.get(b.stageId) ?? 0;
-      return sa - sb || a.order - b.order;
+      const ca = a.clusterId ? (clusterRank.get(a.clusterId) ?? 0) : 0;
+      const cb = b.clusterId ? (clusterRank.get(b.clusterId) ?? 0) : 0;
+      return sa - sb || ca - cb || a.order - b.order;
     })
     .map((n, idx) => ({ ...n, order: idx + 1 }));
 
@@ -267,11 +704,23 @@ export function reindexRoadmap(roadmap: FolderRoadmap): FolderRoadmap {
       e.from !== e.to && validPaperIds.has(e.from) && validPaperIds.has(e.to),
   );
 
+  const stageEdges = deriveStageEdges(stages, nodes, edges, roadmap.stageEdges);
+  const clusterEdges = deriveClusterEdges(
+    clusters,
+    nodes,
+    edges,
+    roadmap.clusterEdges,
+  );
+
   return {
     ...roadmap,
     stages,
+    clusters,
+    stageEdges,
+    clusterEdges,
     nodes,
     edges,
+    folderDepth: roadmap.folderDepth ?? (nodes.length >= 30 ? 2 : 1),
     updatedAt: Date.now(),
   };
 }
@@ -337,6 +786,51 @@ export function normalizeRoadmap(
   }
 
   const stageIds = new Set(stages.map((s) => s.id));
+  const rawClusters = Array.isArray(data.clusters) ? data.clusters : [];
+  const clusters: RoadmapCluster[] = [];
+  const validClusterById = new Map<string, RoadmapCluster>();
+  const clusterCountByStage = new Map<string, number>();
+
+  for (const entry of rawClusters) {
+    const item = entry as Record<string, unknown>;
+    const stageId = String(item?.stageId || "").trim();
+    if (!stageIds.has(stageId)) continue;
+    const order = (clusterCountByStage.get(stageId) ?? 0) + 1;
+    if (order > 6) continue;
+    clusterCountByStage.set(stageId, order);
+    const prefix = String(order).padStart(2, "0");
+    const title =
+      String(item?.title || "")
+        .trim()
+        .slice(0, 48) || `细分方向 ${order}`;
+    let folderName = sanitizeFolderSegment(
+      String(item?.folderName || `${prefix} ${title}`),
+      `${prefix} ${title}`,
+    );
+    if (!/^\d{2}\s/.test(folderName)) {
+      folderName = sanitizeFolderSegment(
+        `${prefix} ${folderName}`,
+        `${prefix} 细分方向`,
+      );
+    }
+    const id =
+      String(item?.id || `${stageId}-c${order}`).trim() ||
+      `${stageId}-c${order}`;
+    const cluster: RoadmapCluster = {
+      id,
+      stageId,
+      order,
+      title,
+      folderName,
+      summary:
+        String(item?.summary || "")
+          .trim()
+          .slice(0, 160) || `围绕「${title}」方向的核心研究工作。`,
+    };
+    clusters.push(cluster);
+    validClusterById.set(id, cluster);
+  }
+
   const rawNodes = Array.isArray(data.nodes) ? data.nodes : [];
   const seenPapers = new Set<string>();
   const nodes: RoadmapNode[] = [];
@@ -350,6 +844,11 @@ export function normalizeRoadmap(
 
     const rawStageId = String(item?.stageId || "").trim();
     const stageId = stageIds.has(rawStageId) ? rawStageId : stages[0].id;
+    const rawClusterId = String(item?.clusterId || "").trim();
+    const clusterId =
+      rawClusterId && validClusterById.get(rawClusterId)?.stageId === stageId
+        ? rawClusterId
+        : undefined;
     const roleRaw = String(item?.role || "method") as RoadmapRole;
     const priorityRaw = String(
       item?.priority || "recommended",
@@ -368,6 +867,7 @@ export function normalizeRoadmap(
     nodes.push({
       paperId,
       stageId,
+      clusterId,
       order: Number(item?.order) || nodes.length + 1,
       role: VALID_ROLES.has(roleRaw) ? roleRaw : "method",
       priority: VALID_PRIORITIES.has(priorityRaw) ? priorityRaw : "recommended",
@@ -437,6 +937,31 @@ export function normalizeRoadmap(
     });
   }
 
+  const parseHierarchyEdges = (rawList: unknown): HierarchyEdge[] => {
+    if (!Array.isArray(rawList)) return [];
+    const list: HierarchyEdge[] = [];
+    for (const entry of rawList) {
+      const item = entry as Record<string, unknown>;
+      const from = String(item?.from || "").trim();
+      const to = String(item?.to || "").trim();
+      if (!from || !to || from === to) continue;
+      const relRaw = String(item?.relation || "extends") as RoadmapRelation;
+      const relation: RoadmapRelation = VALID_RELATIONS.has(relRaw)
+        ? relRaw
+        : "extends";
+      list.push({
+        from,
+        to,
+        relation,
+        label:
+          String(item?.label || "")
+            .trim()
+            .slice(0, 22) || RELATION_LABELS[relation],
+      });
+    }
+    return list;
+  };
+
   return reindexRoadmap({
     id: crypto.randomUUID(),
     folder,
@@ -456,10 +981,14 @@ export function normalizeRoadmap(
       "建议优先精读标注「必读」的奠基与核心节点，再沿连线深入方法改进与系统实践。",
     instruction: instruction?.trim() || undefined,
     stages,
+    clusters: clusters.length ? clusters : undefined,
+    stageEdges: parseHierarchyEdges(data.stageEdges),
+    clusterEdges: parseHierarchyEdges(data.clusterEdges),
     nodes,
     edges,
     status: "draft",
     applyFolders: true,
+    folderDepth: papers.length >= 30 ? 2 : 1,
     updatedAt: Date.now(),
   });
 }
@@ -628,17 +1157,38 @@ export function computeReorganizationPlan(
   papers: RoadmapPaperInput[],
 ): ReorganizationPlan {
   const stageById = new Map(roadmap.stages.map((s) => [s.id, s]));
+  const clusterById = new Map((roadmap.clusters ?? []).map((c) => [c.id, c]));
   const paperById = new Map(papers.map((p) => [p.id, p]));
-  const newFolders = orderedStages(roadmap).map((s) =>
-    stageFolderPath(roadmap.folder, s),
-  );
-  const moves: ReorganizationPlan["moves"] = [];
+  const useTwoLevels =
+    roadmap.folderDepth === 2 && (roadmap.clusters?.length ?? 0) > 0;
 
+  const folderSet = new Set<string>();
+  for (const s of orderedStages(roadmap)) {
+    folderSet.add(stageFolderPath(roadmap.folder, s));
+    if (useTwoLevels) {
+      const stageClusters = orderedClusters(roadmap, s.id);
+      if (stageClusters.length > 1) {
+        for (const c of stageClusters) {
+          folderSet.add(clusterFolderPath(roadmap.folder, s, c));
+        }
+      }
+    }
+  }
+
+  const moves: ReorganizationPlan["moves"] = [];
   for (const node of orderedNodes(roadmap)) {
     const paper = paperById.get(node.paperId);
     const stage = stageById.get(node.stageId);
     if (!paper || !stage) continue;
-    const to = stageFolderPath(roadmap.folder, stage);
+    const stageClusters = orderedClusters(roadmap, stage.id);
+    const cluster = node.clusterId
+      ? clusterById.get(node.clusterId)
+      : undefined;
+    const to =
+      useTwoLevels && cluster && stageClusters.length > 1
+        ? clusterFolderPath(roadmap.folder, stage, cluster)
+        : stageFolderPath(roadmap.folder, stage);
+    folderSet.add(to);
     moves.push({
       paperId: paper.id,
       title: paper.title,
@@ -649,7 +1199,7 @@ export function computeReorganizationPlan(
   }
 
   return {
-    newFolders,
+    newFolders: [...folderSet],
     moves,
     changedCount: moves.filter((m) => m.changed).length,
   };
