@@ -17,6 +17,7 @@ const python = process.env.FOLIO_PYTHON || "python3.12";
 const home = await mkdtemp(path.join(os.tmpdir(), "folio-browser-"));
 const env = { ...process.env, FOLIO_HOME: home };
 const received = [];
+const pageErrors = [];
 let runner,
   browser,
   proxy,
@@ -202,6 +203,8 @@ async function selectMeasuredLines(reverse = false, via = null) {
   const bands = page.locator(".selection-bands rect");
   await page.waitForFunction(
     () => document.querySelectorAll(".selection-bands rect").length === 3,
+    null,
+    { timeout: 12000 },
   );
   const rows = await bands.evaluateAll((els) =>
     els.map((el) => {
@@ -380,6 +383,7 @@ try {
     deviceScaleFactor: 1,
   });
   page.setDefaultTimeout(20000);
+  page.on("pageerror", (err) => pageErrors.push(String(err)));
   await page.goto("/");
   await page.route("https://api.crossref.org/works/**", (route) =>
     route.fulfill({
@@ -440,8 +444,66 @@ try {
   );
 } catch (error) {
   console.error(error);
-  if (page)
+  if (page) {
+    try {
+      const diag = await page.evaluate(() => {
+        const sel = window.getSelection();
+        const host = document.querySelector(".continuous");
+        const layer = document.querySelector(".paper-selection");
+        const note = document.querySelector(".pdf-margin-note");
+        const rects = [
+          ...document.querySelectorAll(".selection-bands rect"),
+        ].map((el) => {
+          const r = el.getBoundingClientRect();
+          return [
+            Math.round(r.x),
+            Math.round(r.y),
+            Math.round(r.right),
+            Math.round(r.bottom),
+          ];
+        });
+        return {
+          zoomVal: document.querySelector(".zoom-val")?.textContent?.trim(),
+          dataZoom: layer?.getAttribute("data-zoom"),
+          selectingText: host?.classList.contains("selecting-text"),
+          bandsCount: rects.length,
+          bands: rects,
+          sel: sel
+            ? {
+                rangeCount: sel.rangeCount,
+                isCollapsed: sel.isCollapsed,
+                text: sel.toString().slice(0, 120),
+              }
+            : null,
+          scroll: host
+            ? {
+                top: Math.round(host.scrollTop),
+                left: Math.round(host.scrollLeft),
+                cw: host.clientWidth,
+                ch: host.clientHeight,
+                sw: host.scrollWidth,
+                sh: host.scrollHeight,
+              }
+            : null,
+          note: note
+            ? {
+                pe: getComputedStyle(note).pointerEvents,
+                box: note.getBoundingClientRect().toJSON(),
+              }
+            : null,
+        };
+      });
+      console.error(
+        "DIAG:",
+        JSON.stringify({
+          pageErrors,
+          receivedCount: received.length,
+          diag,
+        }),
+      );
+    } catch {}
     console.error((await page.locator("body").innerText()).slice(-1800));
+  }
   throw error;
 } finally {
   await browser?.close();
