@@ -100,15 +100,24 @@ final class RuntimeSupervisor {
             return
         }
 
+        let bundledPython = runtime.rootURL.appendingPathComponent("python/bin/python3").path
         let venvPython = runtime.rootURL.appendingPathComponent(".venv-reader/bin/python").path
         let pythonPath: String?
-        if FileManager.default.isExecutableFile(atPath: venvPython) {
+        if FileManager.default.isExecutableFile(atPath: bundledPython) {
+            pythonPath = bundledPython
+        } else if FileManager.default.isExecutableFile(atPath: venvPython) {
             pythonPath = venvPython
         } else {
             pythonPath = config.findExecutable(named: ["python3.12", "python3"], runtimeRoot: runtime.rootURL)
         }
 
-        let nodePath = config.findExecutable(named: ["node"], runtimeRoot: runtime.rootURL)
+        let bundledNode = runtime.rootURL.appendingPathComponent("bin/node").path
+        let nodePath: String?
+        if FileManager.default.isExecutableFile(atPath: bundledNode) {
+            nodePath = bundledNode
+        } else {
+            nodePath = config.findExecutable(named: ["node"], runtimeRoot: runtime.rootURL)
+        }
 
         guard let python = pythonPath, nodePath != nil else {
             let checks = buildDiagnosticChecks(runtime: runtime, envConfig: envConfig)

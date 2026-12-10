@@ -167,9 +167,10 @@ final class AppConfig {
 
     private func isBuiltRuntime(at dir: URL) -> Bool {
         let fm = FileManager.default
+        let serverIndex = dir.appendingPathComponent("dist/server/index.js").path
         let wrangler = dir.appendingPathComponent("dist/server/wrangler.json").path
         let launcher = dir.appendingPathComponent("scripts/folio.py").path
-        return fm.fileExists(atPath: wrangler) && fm.fileExists(atPath: launcher)
+        return (fm.fileExists(atPath: serverIndex) || fm.fileExists(atPath: wrangler)) && fm.fileExists(atPath: launcher)
     }
 
     func augmentedEnvironment(runtimeRoot: URL? = nil) -> [String: String] {
@@ -178,6 +179,16 @@ final class AppConfig {
         var extraPaths: [String] = []
 
         if let root = runtimeRoot {
+            let bundledBin = root.appendingPathComponent("bin").path
+            if FileManager.default.fileExists(atPath: bundledBin) {
+                extraPaths.append(bundledBin)
+            }
+            let bundledPyBin = root.appendingPathComponent("python/bin").path
+            if FileManager.default.fileExists(atPath: bundledPyBin) {
+                extraPaths.append(bundledPyBin)
+                env["PYTHONDONTWRITEBYTECODE"] = "1"
+                env["PYTHONNOUSERSITE"] = "1"
+            }
             let venvBin = root.appendingPathComponent(".venv-reader/bin").path
             if FileManager.default.fileExists(atPath: venvBin) {
                 extraPaths.append(venvBin)

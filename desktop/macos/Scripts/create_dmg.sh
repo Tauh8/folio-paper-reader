@@ -65,7 +65,7 @@ fi
 
 # Estimate stage size in MB + generous headroom for HFS+ metadata, .DS_Store, and Retina TIFF
 STAGE_KB="$(du -sk "${STAGE_DIR}" | awk '{print $1}')"
-DMG_SIZE_MB="$(( (STAGE_KB / 1024) + 48 ))"
+DMG_SIZE_MB="$(( (STAGE_KB / 1024) + 96 ))"
 
 echo "==> Creating temporary read-write disk image (${DMG_SIZE_MB} MB)..."
 hdiutil create \
@@ -128,11 +128,10 @@ fi
 ATTACHED_DEV=""
 MOUNT_DIR=""
 
-echo "==> Compressing final distributable DMG (UDZO zlib-level=9)..."
+echo "==> Compressing final distributable DMG (ULMO LZMA, macOS 10.15+)..."
 rm -f "${DMG_PATH}"
 hdiutil convert "${RW_DMG}" \
-  -format UDZO \
-  -imagekey zlib-level=9 \
+  -format ULMO \
   -o "${DMG_PATH}" >/dev/null
 
 # Verify the resulting disk image integrity

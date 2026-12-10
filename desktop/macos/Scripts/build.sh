@@ -22,6 +22,9 @@ BUILD_WEB=false
 INSTALL_APPS=false
 CREATE_DMG=false
 RELEASE_MODE=false
+BUNDLE_RUNTIME=false
+TARGET_ARCH=""
+DIST_DIR=""
 SIGN_IDENTITY="-"
 CUSTOM_DMG_PATH=""
 ARCH_FLAGS=()
@@ -35,8 +38,11 @@ Options:
   --install            Sync built Folio.app into /Applications/Folio.app
   --dmg                Create styled distributable Folio.dmg next to Folio.app
   --dmg-out <path>     Custom output path for the generated .dmg (implies --dmg)
+  --bundle-runtime     Bundle portable Python 3.12, Node.js 22, dist/, and service/ inside Folio.app (zero-script standalone app)
+  --dist-dir <path>    Path to pre-built dist/ directory when using --bundle-runtime
+  --arch <arch>        Target architecture (arm64 or x86_64; defaults to host arch)
   --release            Omit local checkoutRoot from RuntimeManifest.json (for public releases)
-  --universal          Build fat arm64 + x86_64 binary
+  --universal          Build fat arm64 + x86_64 Swift binary (shell-only mode)
   --sign <identity>    codesign identity (default: "-" ad-hoc local signing)
   -h, --help           Show this help message
 EOF
@@ -49,6 +55,9 @@ while [[ $# -gt 0 ]]; do
     --install) INSTALL_APPS=true; shift ;;
     --dmg) CREATE_DMG=true; shift ;;
     --dmg-out) CREATE_DMG=true; CUSTOM_DMG_PATH="${2:?missing dmg output path}"; shift 2 ;;
+    --bundle-runtime) BUNDLE_RUNTIME=true; shift ;;
+    --dist-dir) DIST_DIR="${2:?missing dist dir}"; shift 2 ;;
+    --arch) TARGET_ARCH="${2:?missing architecture}"; shift 2 ;;
     --release) RELEASE_MODE=true; shift ;;
     --universal) UNIVERSAL=true; shift ;;
     --sign) SIGN_IDENTITY="${2:?missing signing identity}"; shift 2 ;;
@@ -56,6 +65,10 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
   esac
 done
+
+if [[ -z "${TARGET_ARCH}" ]]; then
+  TARGET_ARCH="$(uname -m)"
+fi
 
 if [[ -n "${CUSTOM_DMG_PATH}" ]]; then
   DMG_PATH="${CUSTOM_DMG_PATH}"
@@ -106,14 +119,13 @@ compile_arch() {
     -o "${out}"
 }
 
-if [[ "${UNIVERSAL}" == "true" ]]; then
+if [[ "${UNIVERSAL}" == "true" && "${BUNDLE_RUNTIME}" != "true" ]]; then
   compile_arch "arm64" "${BUILD_DIR}/${APP_NAME}-arm64"
   compile_arch "x86_64" "${BUILD_DIR}/${APP_NAME}-x86_64"
   lipo -create -output "${BINARY_OUT}" "${BUILD_DIR}/${APP_NAME}-arm64" "${BUILD_DIR}/${APP_NAME}-x86_64"
   rm -f "${BUILD_DIR}/${APP_NAME}-arm64" "${BUILD_DIR}/${APP_NAME}-x86_64"
 else
-  HOST_ARCH="$(uname -m)"
-  compile_arch "${HOST_ARCH}" "${BINARY_OUT}"
+  compile_arch "${TARGET_ARCH}" "${BINARY_OUT}"
 fi
 
 # Step 4: Assemble standard macOS .app bundle + codesign
@@ -151,7 +163,21 @@ EOF
 
 printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
 
+if [[ "${BUNDLE_RUNTIME}" == "true" ]]; then
+  RESOLVED_DIST="${DIST_DIR:-${REPO_ROOT}/dist}"
+  bash "${SCRIPT_DIR}/bundle_runtime.sh" "${APP_BUNDLE}/Contents/Resources/runtime" "${TARGET_ARCH}" "${RESOLVED_DIST}"
+fi
+
 plutil -lint "${APP_BUNDLE}/Contents/Info.plist" >/dev/null
+if [[ "${BUNDLE_RUNTIME}" == "true" ]]; then
+  # Sign nested Mach-O binaries inside Contents/Resources/runtime before signing the outer .app bundle
+  echo "==> Signing nested runtime binaries and app bundle..."
+  find "${APP_BUNDLE}/Contents/Resources/runtime" -type f \( -name "*.dylib" -o -name "*.so" -o -perm -111 \) -print0 | while IFS= read -r -d '' bin; do
+    if file -b "${bin}" | grep -q "Mach-O"; then
+      codesign --force --sign "${SIGN_IDENTITY}" "${bin}" 2>/dev/null || true
+    fi
+  done
+fi
 codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
 codesign --verify --deep --strict "${APP_BUNDLE}"
 

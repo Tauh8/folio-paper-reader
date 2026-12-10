@@ -24,8 +24,9 @@ desktop/
 │       ├── make_icon.swift         # CoreGraphics 实时渲染 10 档 Retina PNG -> AppIcon.icns
 │       ├── make_dmg_background.swift # CoreGraphics 渲染 1x+2x Retina DMG 安装页背景图 (.tiff)
 │       ├── write_dmg_dsstore.py    # 零依赖生成规范 .DS_Store（窗口尺寸、背景图与图标坐标）
-│       ├── create_dmg.sh           # 组装自定义卷标图标 + 拖拽安装布局的压缩 UDZO DMG
-│       └── build.sh                # 零 Xcode 工程一键四步构建脚本
+│       ├── bundle_runtime.sh       # 打包精简便携 Python 3.12 + Node 22 + dist/ 独立运行时
+│       ├── create_dmg.sh           # 组装自定义卷标图标 + 拖拽安装布局的 ULMO (LZMA) DMG
+│       └── build.sh                # 零 Xcode 工程一键构建脚本（支持轻量壳与自包含独立包）
 └── windows/                        # Windows 预留原生架构 (Win32 C++20 + Edge WebView2)
     ├── CMakeLists.txt
     ├── Resources/ (app.manifest, Folio.rc)
@@ -57,9 +58,11 @@ npm run desktop:macos
 # 2. 同时重新构建前端并安装到 /Applications/Folio.app
 bash desktop/macos/Scripts/build.sh --build-web --install
 
-# 3. 构建公开分发的通用二进制 (arm64 + x86_64) 与自定义安装页 Folio.dmg
-bash desktop/macos/Scripts/build.sh --universal --release --dmg
+# 3. 构建完全自包含、开箱即用（零脚本）且 ULMO 高压缩率的独立安装包 Folio.dmg
+bash desktop/macos/Scripts/build.sh --build-web --release --bundle-runtime --dmg
 ```
+
+> **体积优化说明**：独立包采用纯 Node.js 启动器（`scripts/standalone-server.mjs`）直接运行 `dist/server/index.js`，移除了约 152 MB 的 `wrangler`/`miniflare`/`workerd` 依赖；同时裁剪了便携 Python 3.12 的开发头文件、Tcl/Tk、pip 与字节码缓存，并采用 macOS 原生 `ULMO`（LZMA）DMG 压缩，将 ~410 MB 完整运行时压缩至约 **140 MB**。
 
 ## 未签名 DMG 安装提示（macOS Gatekeeper）
 

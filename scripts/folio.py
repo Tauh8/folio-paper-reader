@@ -201,9 +201,21 @@ def start(home, checkout=False):
     sha = state(home).get("current")
     root = home / "releases" / sha if sha and not checkout else ROOT
     config = settings(home / "reader.env")
-    if not (root / "dist/server/wrangler.json").is_file():
+    has_server_bundle = (root / "dist/server/index.js").is_file() or (
+        root / "dist/server/wrangler.json"
+    ).is_file()
+    if not has_server_bundle:
         raise SystemExit("请先安装版本，或在开发目录执行 npm run build")
-    python = root / ".venv-reader/bin/python"
+    bundled_python = root / "python/bin/python3"
+    venv_python = root / ".venv-reader/bin/python"
+    if bundled_python.exists():
+        python = bundled_python
+    elif venv_python.exists():
+        python = venv_python
+    else:
+        python = Path(sys.executable)
+    bundled_node = root / "bin/node"
+    node_bin = str(bundled_node) if bundled_node.exists() else "node"
     env = {
         **os.environ,
         **config,
@@ -212,6 +224,51 @@ def start(home, checkout=False):
         "READER_PORT": str(urlsplit(config["READER_SERVICE_URL"]).port),
         "READER_INTERNAL_URL": config["READER_SERVICE_URL"],
     }
+    if bundled_python.exists():
+        env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+        env.setdefault("PYTHONNOUSERSITE", "1")
+    wrangler_bin = root / "node_modules/wrangler/bin/wrangler.js"
+    standalone_server = root / "scripts/standalone-server.mjs"
+    if (
+        wrangler_bin.is_file()
+        and (root / "dist/server/wrangler.json").is_file()
+        and os.getenv("FOLIO_STANDALONE_SERVER") != "1"
+    ):
+        web_cmd = [
+            node_bin,
+            "--import",
+            "./scripts/sites-env.mjs",
+            "node_modules/wrangler/bin/wrangler.js",
+            "dev",
+            "--config",
+            "dist/server/wrangler.json",
+            "--local",
+            "--persist-to",
+            str(home / "worker-state"),
+            "--ip",
+            "127.0.0.1",
+            "--inspector-port",
+            "0",
+            "--port",
+            config["FOLIO_PORT"],
+            "--env-file",
+            str(home / "reader.env"),
+        ]
+    elif standalone_server.is_file():
+        web_cmd = [
+            node_bin,
+            "scripts/standalone-server.mjs",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(config["FOLIO_PORT"]),
+            "--env-file",
+            str(home / "reader.env"),
+            "--dist",
+            str(root / "dist"),
+        ]
+    else:
+        raise SystemExit("缺少前端运行入口（wrangler 或 scripts/standalone-server.mjs）")
     children = []
 
     def stop(_sig, _frame):
@@ -221,36 +278,14 @@ def start(home, checkout=False):
     try:
         children.append(
             subprocess.Popen(
-                [
-                    str(python) if python.exists() else sys.executable,
-                    "service/serve.py",
-                ],
+                [str(python), "service/serve.py"],
                 cwd=root,
                 env=env,
             )
         )
         children.append(
             subprocess.Popen(
-                [
-                    "node",
-                    "--import",
-                    "./scripts/sites-env.mjs",
-                    "node_modules/wrangler/bin/wrangler.js",
-                    "dev",
-                    "--config",
-                    "dist/server/wrangler.json",
-                    "--local",
-                    "--persist-to",
-                    str(home / "worker-state"),
-                    "--ip",
-                    "127.0.0.1",
-                    "--inspector-port",
-                    "0",
-                    "--port",
-                    config["FOLIO_PORT"],
-                    "--env-file",
-                    str(home / "reader.env"),
-                ],
+                web_cmd,
                 cwd=root,
                 env=env,
                 start_new_session=True,
