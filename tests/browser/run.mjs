@@ -242,8 +242,10 @@ async function marginalNotes() {
   await note.waitFor();
   assert.equal((await note.textContent()).replaceAll("\n", ""), sample);
   await page.getByRole("button", { name: "放大", exact: true }).click();
-  await page.waitForFunction(() =>
-    document.querySelector(".zoom-val")?.textContent.includes("115"),
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".zoom-val")?.textContent.includes("115") &&
+      !!document.querySelector('.paper-selection[data-zoom="115"] [data-line]'),
   );
   await page
     .locator(".paper-selection [data-line]")

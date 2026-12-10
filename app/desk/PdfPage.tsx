@@ -240,6 +240,7 @@ export default function PdfPage(props: Props) {
               String(scales[i]),
             );
         });
+        el.dataset.zoom = String(Math.round(factor * 100));
         summary.set(n, [layout.columns, !!order.length]);
         if (v.currentPageNumber === n)
           latest.current.onLayout(layout.columns, !!order.length);
