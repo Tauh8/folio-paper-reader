@@ -15,7 +15,7 @@ import {
   Plus,
   Languages,
   MessagesSquare,
-  Settings2,
+  Settings,
   ChevronRight,
   ChevronLeft,
   Search,
@@ -25,7 +25,6 @@ import {
   ArrowUpDown,
   X,
   SlidersHorizontal,
-  CircleUserRound,
   Check,
   FolderInput,
   Trash2,
@@ -50,7 +49,8 @@ import {
   loadOutline,
   streamAI,
 } from "./data";
-import { Modal, SourceDialog, ImportDialog } from "./Dialogs";
+import { Modal, ImportDialog } from "./Dialogs";
+import SettingsModal, { type SettingsTab } from "./SettingsModal";
 import Image from "next/image";
 import Reader from "./Reader";
 import FileActions from "./FileActions";
@@ -61,7 +61,6 @@ import RoadmapView, { RoadmapGeneratorDialog } from "./RoadmapView";
 import {
   PRIORITY_LABELS,
   ROLE_LABELS,
-  computeReorganizationPlan,
   findRoadmapForFolder,
   findRoadmapForPaper,
   orderedNodes,
@@ -105,7 +104,13 @@ function readRoute() {
     return "";
   }
 }
-export default function Desk({ catalog }: { catalog?: Catalog }) {
+export default function Desk({
+  catalog,
+  onRefreshCatalog,
+}: {
+  catalog?: Catalog;
+  onRefreshCatalog?: () => Promise<void>;
+}) {
   const ready = useSyncExternalStore(
     noopSubscribe,
     () => true,
@@ -115,11 +120,20 @@ export default function Desk({ catalog }: { catalog?: Catalog }) {
     <Workspace
       key={ready ? "client" : "preview"}
       catalog={catalog}
+      onRefreshCatalog={onRefreshCatalog}
       ready={ready}
     />
   );
 }
-function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
+function Workspace({
+  catalog,
+  onRefreshCatalog,
+  ready,
+}: {
+  catalog?: Catalog;
+  onRefreshCatalog?: () => Promise<void>;
+  ready: boolean;
+}) {
   const defaultState = useMemo(
     () => (catalog ? { ...blank, folders: catalog.folders } : blank),
     [catalog],
@@ -142,6 +156,7 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
     [focusPaperId, setFocusPaperId] = useState(""),
     [menu, setMenu] = useState(""),
     [dialog, setDialog] = useState(""),
+    [settingsTab, setSettingsTab] = useState<SettingsTab>("model"),
     [field, setField] = useState(""),
     [target, setTarget] = useState<Paper | null>(null),
     [source, setSource] = useState<Source>(defaultSource),
@@ -247,6 +262,11 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
         e.preventDefault();
         if (location.hash) setRoute("");
         setTimeout(() => search.current?.focus(), 50);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        setSettingsTab("model");
+        setDialog("settings");
       }
       if (e.key === "Escape") {
         setMenu("");
@@ -450,39 +470,7 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
     return map;
   }, [roadmaps]);
   function approveRoadmap(next: FolderRoadmap) {
-    const rootPapers = papers.filter(
-      (p) =>
-        p.folder === next.folder || p.folder.startsWith(next.folder + " / "),
-    );
-    const plan = computeReorganizationPlan(next, rootPapers);
-    let backup = next.reorganizationBackup;
-    if (
-      next.applyFolders &&
-      (plan.moves.length > 0 || plan.newFolders.length > 0)
-    ) {
-      const movedBackup: Record<string, string | null> = {
-        ...(backup?.moved ?? {}),
-      };
-      for (const m of plan.moves) {
-        if (!(m.paperId in movedBackup)) {
-          movedBackup[m.paperId] =
-            m.paperId in state.moved ? state.moved[m.paperId] : null;
-        }
-      }
-      const addedFolders = Array.from(
-        new Set([...(backup?.addedFolders ?? []), ...plan.newFolders]),
-      );
-      backup = { moved: movedBackup, addedFolders };
-      setState((s) => {
-        const moved = { ...s.moved };
-        for (const m of plan.moves) moved[m.paperId] = m.to;
-        return {
-          ...s,
-          folders: Array.from(new Set([...s.folders, ...plan.newFolders])),
-          moved,
-        };
-      });
-    }
+    // Non-destructive binding: NEVER mutate existing user folders or paper locations
     persistRoadmaps((old) => {
       const now = Date.now();
       return {
@@ -490,20 +478,18 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
         [next.folder]: {
           ...next,
           status: "approved",
+          applyFolders: false,
           approvedAt: now,
           updatedAt: now,
-          reorganizationBackup: backup,
+          reorganizationBackup:
+            next.reorganizationBackup ?? old[next.folder]?.reorganizationBackup,
         },
       };
     });
     setDraftRoadmap(null);
     setView("folder:" + next.folder);
     setViewMode("roadmap");
-    notify(
-      next.applyFolders && plan.moves.length > 0
-        ? `已认可路线图，并按 ${next.stages.length} 个阶段编排了 ${plan.moves.length} 篇文献`
-        : "研究路线图已认可并绑定至该文件夹",
-    );
+    notify("研究路线图已认可并绑定（保留原有文件夹结构不变）");
   }
   function restoreRoadmapFolders(rm: FolderRoadmap) {
     const backup = rm.reorganizationBackup;
@@ -892,15 +878,18 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
           />
         </button>
         <div className="head-right">
-          <button onClick={() => begin("source")}>
-            <Settings2 />
-            翻译源设置
+          <button
+            type="button"
+            className="head-settings-btn"
+            aria-label="系统设置"
+            title="系统设置 (⌘,)"
+            onClick={() => {
+              setSettingsTab("model");
+              setDialog("settings");
+            }}
+          >
+            <Settings size={17} />
           </button>
-          <span className="head-divider" />
-          <span className="local-account">
-            <CircleUserRound />
-            个人工作空间
-          </span>
         </div>
       </header>
       <nav className="document-tabs" aria-label="已打开的文献">
@@ -1001,6 +990,19 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                   </button>
                 </div>
               </div>
+              <div className="side-settings-foot">
+                <button
+                  type="button"
+                  className="nav-item"
+                  onClick={() => {
+                    setSettingsTab("model");
+                    setDialog("settings");
+                  }}
+                >
+                  <Settings />
+                  系统设置
+                </button>
+              </div>
             </aside>
           </>
         )}
@@ -1015,7 +1017,10 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
               savedPage={state.visits[paper.id]?.page || 1}
               initialTab={initialTab}
               source={source}
-              settings={() => begin("source")}
+              settings={() => {
+                setSettingsTab("model");
+                setDialog("settings");
+              }}
               starred={state.stars.includes(paper.id)}
               toggleStar={() => star(paper)}
               savePage={(n) =>
@@ -1604,14 +1609,22 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
           }}
         />
       )}
-      {dialog === "source" && (
-        <SourceDialog
+      {(dialog === "settings" || dialog === "source") && (
+        <SettingsModal
+          initialTab={settingsTab}
           source={source}
-          close={() => setDialog("")}
-          onSave={(s) => {
-            setSource(s);
-            notify("翻译源已更新");
+          paperCount={papers.length}
+          folderCount={folders.length}
+          roadmaps={Object.values(roadmaps).filter(
+            (r) => r.status === "approved",
+          )}
+          onSaveSource={(s) => setSource(s)}
+          onRestoreRoadmapFolders={restoreRoadmapFolders}
+          onRefreshCatalog={async () => {
+            if (onRefreshCatalog) await onRefreshCatalog();
           }}
+          notify={notify}
+          onClose={() => setDialog("")}
         />
       )}
       {dialog === "import" && (

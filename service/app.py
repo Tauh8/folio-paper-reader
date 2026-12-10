@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from assistant import router
 from roadmap_agents import router as roadmap_router
+from skill_api import router as skill_router
 from library import (
     LIB,
     STATE,
@@ -173,3 +174,4 @@ def desktop(pid: str, action: str):
 
 app.include_router(router)
 app.include_router(roadmap_router)
+app.include_router(skill_router)

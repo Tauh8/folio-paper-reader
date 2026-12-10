@@ -987,7 +987,7 @@ export function normalizeRoadmap(
     nodes,
     edges,
     status: "draft",
-    applyFolders: true,
+    applyFolders: false,
     folderDepth: papers.length >= 30 ? 2 : 1,
     updatedAt: Date.now(),
   });
@@ -1135,7 +1135,7 @@ export function buildFallbackRoadmap(
     nodes,
     edges,
     status: "draft",
-    applyFolders: true,
+    applyFolders: false,
     updatedAt: Date.now(),
   });
 }

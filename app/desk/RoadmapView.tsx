@@ -13,7 +13,6 @@ import {
   Copy,
   Edit3,
   Folder,
-  FolderSync,
   FolderTree as FolderTreeIcon,
   Info,
   LoaderCircle,
@@ -35,7 +34,6 @@ import {
   ROLE_LABELS,
   buildFallbackRoadmap,
   clusterFolderPath,
-  computeReorganizationPlan,
   normalizeRoadmap,
   orderedClusters,
   orderedNodes,
@@ -703,8 +701,6 @@ export default function RoadmapView({
   const [rmQuery, setRmQuery] = useState("");
   const [editing, setEditing] = useState(false);
   const [editingPaperId, setEditingPaperId] = useState("");
-  const [showDiff, setShowDiff] = useState(false);
-  const [showAllDiff, setShowAllDiff] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [collapsedTree, setCollapsedTree] = useState<Record<string, boolean>>(
@@ -790,11 +786,6 @@ export default function RoadmapView({
     }
     return map;
   }, [stages, allClusters]);
-
-  const plan = useMemo(
-    () => computeReorganizationPlan(roadmap, papers),
-    [roadmap, papers],
-  );
 
   // Global search results across all papers
   const searchMatches = useMemo(() => {
@@ -1602,6 +1593,17 @@ export default function RoadmapView({
         </div>
 
         <div className="rm-studio-right">
+          {roadmap.reorganizationBackup && !isDraft && (
+            <button
+              type="button"
+              className="rm-studio-btn rm-studio-restore-btn"
+              onClick={onRestoreFolders}
+              title="还原此前路线图改动前的原始文件夹结构"
+            >
+              <RotateCcw size={13} />
+              还原原有文件夹
+            </button>
+          )}
           <button
             type="button"
             className={"rm-studio-btn " + (editing ? "active" : "")}
@@ -1704,65 +1706,18 @@ export default function RoadmapView({
         </div>
       </header>
 
-      {/* Ultra-Slim Single-Line Draft / Edit Approval Ribbon (Only visible when unapproved or editing) */}
+      {/* Ultra-Slim Single-Line Draft / Edit Ribbon (Non-destructive: never mutates original folders) */}
       {(isDraft || editing) && (
         <div className="rm-draft-ribbon">
           <div className="rm-draft-ribbon-row">
             <span className="roadmap-draft-badge">
               {isDraft ? "待认可草稿" : "编辑模式"}
             </span>
-
-            <label className="rm-draft-check">
-              <input
-                type="checkbox"
-                checked={roadmap.applyFolders}
-                onChange={(e) =>
-                  onChangeDraft({ ...roadmap, applyFolders: e.target.checked })
-                }
-              />
-              <span>
-                重排子文件夹 ({plan.newFolders.length} 目录 ·{" "}
-                {plan.changedCount} 篇)
-              </span>
-            </label>
-
-            {roadmap.applyFolders && allClusters.length > stages.length && (
-              <div
-                className="rm-depth-toggle"
-                role="group"
-                aria-label="子文件夹编排层级"
-              >
-                <button
-                  type="button"
-                  className={roadmap.folderDepth !== 2 ? "active" : ""}
-                  onClick={() => onChangeDraft({ ...roadmap, folderDepth: 1 })}
-                >
-                  一级 ({stages.length})
-                </button>
-                <button
-                  type="button"
-                  className={roadmap.folderDepth === 2 ? "active" : ""}
-                  onClick={() => onChangeDraft({ ...roadmap, folderDepth: 2 })}
-                >
-                  二级 ({allClusters.length})
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              className="rm-draft-preview-btn"
-              onClick={() => setShowDiff((v) => !v)}
-            >
-              <FolderSync size={13} />
-              {showDiff ? "收起预览" : "预览目录"}
-              <ChevronDown
-                size={12}
-                style={{
-                  transform: showDiff ? "rotate(180deg)" : undefined,
-                }}
-              />
-            </button>
+            <span className="rm-draft-note">
+              {isDraft
+                ? "认可后仅保存路线图映射，不改动原有文件夹结构"
+                : "可直接点击画布卡片或右侧论文微调分组与要点"}
+            </span>
 
             <div className="rm-draft-actions">
               {isDraft ? (
@@ -1789,55 +1744,16 @@ export default function RoadmapView({
                 type="button"
                 className="rm-draft-approve"
                 onClick={() => {
-                  onApprove(roadmap);
+                  onApprove({ ...roadmap, applyFolders: false });
                   setEditing(false);
                   setEditingPaperId("");
                 }}
               >
                 <Check size={13} />
-                {isDraft ? "认可并应用路线图" : "保存并应用"}
+                {isDraft ? "认可并绑定路线图" : "保存变更"}
               </button>
             </div>
           </div>
-
-          {showDiff && (
-            <div className="roadmap-diff-panel">
-              <div className="roadmap-diff-folders">
-                <span>目标目录结构（{plan.newFolders.length}）：</span>
-                {plan.newFolders.slice(0, 24).map((f) => (
-                  <code key={f}>{f.replace(roadmap.folder + " / ", "")}</code>
-                ))}
-                {plan.newFolders.length > 24 && (
-                  <em>等共 {plan.newFolders.length} 个目录</em>
-                )}
-              </div>
-              <ul className="roadmap-diff-list">
-                {(showAllDiff ? plan.moves : plan.moves.slice(0, 40)).map(
-                  (m) => (
-                    <li key={m.paperId} className={m.changed ? "changed" : ""}>
-                      <span className="diff-title">{m.title}</span>
-                      <span className="diff-arrow">
-                        <small>{m.from.split(" / ").pop()}</small>
-                        <ArrowRight size={12} />
-                        <b>{m.to.replace(roadmap.folder + " / ", "")}</b>
-                      </span>
-                    </li>
-                  ),
-                )}
-              </ul>
-              {plan.moves.length > 40 && (
-                <button
-                  type="button"
-                  className="roadmap-diff-more"
-                  onClick={() => setShowAllDiff((v) => !v)}
-                >
-                  {showAllDiff
-                    ? "收起迁移列表"
-                    : `展开全部 ${plan.moves.length} 条目录迁移记录`}
-                </button>
-              )}
-            </div>
-          )}
         </div>
       )}
 
@@ -1930,19 +1846,11 @@ export default function RoadmapView({
               const unreadCount = rawDrawerNodes.filter(
                 (n) => !visits[n.paperId],
               ).length;
-              const targetFolder =
-                activeCluster &&
-                roadmap.folderDepth === 2 &&
-                stageClusters.length > 1
-                  ? clusterFolderPath(
-                      roadmap.folder,
-                      activeStage,
-                      activeCluster,
-                    )
-                  : stageFolderPath(roadmap.folder, activeStage);
-              const folderExists = existingFolders.includes(targetFolder);
-              const targetFolderLeaf =
-                targetFolder.split(" / ").pop() || targetFolder;
+              const openableFolder = existingFolders.includes(roadmap.folder)
+                ? roadmap.folder
+                : "";
+              const openableFolderLeaf =
+                roadmap.folder.split(" / ").pop() || roadmap.folder;
 
               return (
                 <aside
@@ -2026,31 +1934,17 @@ export default function RoadmapView({
                           </button>
                         ))}
                       </div>
-                      {folderExists ? (
+                      {openableFolder && (
                         <button
                           type="button"
                           className="nlm-drawer-folder-btn"
-                          onClick={() => onOpenFolder(targetFolder)}
-                          title={`打开子文件夹：${targetFolder}`}
+                          onClick={() => onOpenFolder(openableFolder)}
+                          title={`打开原文件夹：${openableFolder}`}
                         >
                           <Folder size={12} />
-                          <span>{targetFolderLeaf}</span>
+                          <span>{openableFolderLeaf}</span>
                         </button>
-                      ) : roadmap.applyFolders ? (
-                        <button
-                          type="button"
-                          className="nlm-drawer-folder-btn pending"
-                          onClick={() =>
-                            notify(
-                              `认可并应用路线图后，将自动创建「${targetFolderLeaf}」并归入当前 ${rawDrawerNodes.length} 篇论文`,
-                            )
-                          }
-                          title={`待应用目录：${targetFolder}（点击认可并应用路线图后自动创建）`}
-                        >
-                          <Folder size={12} />
-                          <span>拟建 · {targetFolderLeaf}</span>
-                        </button>
-                      ) : null}
+                      )}
                     </div>
                   </header>
 

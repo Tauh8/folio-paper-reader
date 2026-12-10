@@ -22,9 +22,18 @@ const worker = {
       const roadmapRoute =
         request.method === "POST" &&
         /^\/roadmap(?:\/[\w-]+\/stop)?$/.test(path);
+      const skillRoute =
+        (request.method === "GET" &&
+          /^\/skill\/(?:info|package|folders|papers)$/.test(path)) ||
+        (request.method === "POST" &&
+          /^\/skill\/(?:install|folders|papers\/(?:import-url|import-local|batch-organize))$/.test(
+            path,
+          )) ||
+        (request.method === "PATCH" && /^\/skill\/papers\/[\w-]+$/.test(path));
       if (
         !readCatalog &&
         !roadmapRoute &&
+        !skillRoute &&
         !/^\/papers\/[\w-]+\/(?:file|import|chat(?:\/[\w-]+(?:\/stop)?)?|marks(?:\/[\w-]+)?|desktop\/(?:open|source|reveal))$/.test(
           path,
         )
