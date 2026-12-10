@@ -23,6 +23,7 @@
     "desktop:macos": "bash desktop/macos/Scripts/build.sh",
     "desktop:macos:install": "bash desktop/macos/Scripts/build.sh --install",
     "desktop:macos:dmg": "bash desktop/macos/Scripts/build.sh --dmg",
+    "desktop:macos:release": "bash desktop/macos/Scripts/build.sh --universal --release --dmg",
     "desktop:windows": "pwsh -File desktop/windows/scripts/build.ps1"
   },
   "dependencies": {

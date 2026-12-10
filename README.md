@@ -41,10 +41,34 @@
 ## 快速开始
 
 ### 环境要求
-- macOS 或 Linux（Windows 桌面端打包骨架见 `desktop/windows`）
+- macOS（13.0+，同时支持 Apple Silicon 与 Intel）或 Linux（Windows 桌面端打包骨架见 `desktop/windows`）
 - Git、Python 3.12、Node.js `>= 22.13` 及 npm
 
-### 本地自托管运行
+### 方式一：下载 macOS 安装包（`.dmg`，推荐）
+
+1. 前往 [GitHub Releases](https://github.com/Tauh8/folio-paper-reader/releases) 下载最新版本的通用安装包 `Folio-v*-macos-universal.dmg`。
+2. 双击打开 `.dmg` 镜像，在安装页面中将 **Folio.app** 拖入右侧 **Applications（应用程序）** 文件夹。
+3. **未签名应用首次打开说明（必读）**：
+   由于开源分发版本未使用 Apple Developer ID 签名与公证，首次打开时 macOS 可能会提示「**“Folio”已损坏，无法打开**」或「**无法验证开发者**」。请在**终端（Terminal）**中运行以下命令移除系统隔离属性后再打开：
+
+   ```sh
+   xattr -cr /Applications/Folio.app
+   ```
+
+   > 若提示权限不足，请改用 `sudo xattr -cr /Applications/Folio.app` 并输入开机密码执行。
+
+4. **首次使用请先初始化本机文献服务**（`Folio.app` 为约 2 MB 的轻量原生桌面壳，自动托管并连接本机自托管服务）：
+
+   ```sh
+   git clone https://github.com/Tauh8/folio-paper-reader.git
+   cd folio-paper-reader
+   python3.12 scripts/folio.py init
+   python3.12 scripts/folio.py install v0.3.0
+   ```
+
+   初始化完成后，直接从「应用程序」或聚焦搜索启动 **Folio** 即可。
+
+### 方式二：本地自托管（浏览器访问）
 
 ```sh
 python3.12 scripts/folio.py init
@@ -54,16 +78,14 @@ python3.12 scripts/folio.py start
 
 打开 [http://127.0.0.1:17321](http://127.0.0.1:17321) 即可使用。阅读与批注完全可离线运行；按 `⌘,`（或点击右上角设置图标）可在**系统设置 → 模型与翻译**中配置 DeepSeek 官方或任意 OpenAI 兼容接口（OpenAI / Kimi / 通义千问等）。
 
-### 构建并安装 macOS 原生应用（`Folio.app`）
+### 从源码自行构建 macOS 原生应用与 DMG
 
 ```sh
+# 构建并直接安装到 /Applications/Folio.app
 npm run desktop:macos:install
-```
 
-如需构建分发镜像：
-
-```sh
-npm run desktop:macos:dmg
+# 构建通用架构（arm64 + x86_64）且带自定义安装页面的分发镜像 Folio.dmg
+npm run desktop:macos:release
 ```
 
 ---

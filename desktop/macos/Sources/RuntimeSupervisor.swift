@@ -378,7 +378,9 @@ final class RuntimeSupervisor {
     }
 
     private func defaultSetupCommand() -> String {
-        let repo = config.manifest?.checkoutRoot ?? "<folio-repo>"
-        return "cd \"\(repo)\" && python3.12 scripts/folio.py init && python3.12 scripts/folio.py install v\(AppConfig.appVersion)"
+        if let repo = config.manifest?.checkoutRoot, !repo.isEmpty {
+            return "cd \"\(repo)\" && python3.12 scripts/folio.py init && python3.12 scripts/folio.py install v\(AppConfig.appVersion)"
+        }
+        return "git clone https://github.com/Tauh8/folio-paper-reader.git && cd folio-paper-reader && python3.12 scripts/folio.py init && python3.12 scripts/folio.py install v\(AppConfig.appVersion)"
     }
 }

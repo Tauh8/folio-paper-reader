@@ -21,7 +21,9 @@ DMG_PATH="${BUILD_DIR}/${APP_NAME}.dmg"
 BUILD_WEB=false
 INSTALL_APPS=false
 CREATE_DMG=false
+RELEASE_MODE=false
 SIGN_IDENTITY="-"
+CUSTOM_DMG_PATH=""
 ARCH_FLAGS=()
 
 usage() {
@@ -31,7 +33,9 @@ Usage: build.sh [options]
 Options:
   --build-web          Run `npm run typecheck && npm run build` before packaging
   --install            Sync built Folio.app into /Applications/Folio.app
-  --dmg                Create distributable Folio.dmg next to Folio.app
+  --dmg                Create styled distributable Folio.dmg next to Folio.app
+  --dmg-out <path>     Custom output path for the generated .dmg (implies --dmg)
+  --release            Omit local checkoutRoot from RuntimeManifest.json (for public releases)
   --universal          Build fat arm64 + x86_64 binary
   --sign <identity>    codesign identity (default: "-" ad-hoc local signing)
   -h, --help           Show this help message
@@ -44,12 +48,18 @@ while [[ $# -gt 0 ]]; do
     --build-web) BUILD_WEB=true; shift ;;
     --install) INSTALL_APPS=true; shift ;;
     --dmg) CREATE_DMG=true; shift ;;
+    --dmg-out) CREATE_DMG=true; CUSTOM_DMG_PATH="${2:?missing dmg output path}"; shift 2 ;;
+    --release) RELEASE_MODE=true; shift ;;
     --universal) UNIVERSAL=true; shift ;;
     --sign) SIGN_IDENTITY="${2:?missing signing identity}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
   esac
 done
+
+if [[ -n "${CUSTOM_DMG_PATH}" ]]; then
+  DMG_PATH="${CUSTOM_DMG_PATH}"
+fi
 
 START_TS="$(date +%s)"
 mkdir -p "${BUILD_DIR}"
@@ -126,10 +136,15 @@ sed \
   "${MACOS_DIR}/Resources/Info.plist" > "${APP_BUNDLE}/Contents/Info.plist"
 
 BUILT_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+if [[ "${RELEASE_MODE}" == "true" ]]; then
+  CHECKOUT_JSON="null"
+else
+  CHECKOUT_JSON="\"${REPO_ROOT}\""
+fi
 cat > "${APP_BUNDLE}/Contents/Resources/RuntimeManifest.json" <<EOF
 {
   "version": "${VERSION}",
-  "checkoutRoot": "${REPO_ROOT}",
+  "checkoutRoot": ${CHECKOUT_JSON},
   "builtAt": "${BUILT_AT}"
 }
 EOF
@@ -147,14 +162,8 @@ if [[ "${INSTALL_APPS}" == "true" ]]; then
 fi
 
 if [[ "${CREATE_DMG}" == "true" ]]; then
-  echo "==> Creating distributable DMG at ${DMG_PATH}"
-  DMG_STAGE="${BUILD_DIR}/dmg-stage"
-  rm -rf "${DMG_STAGE}" "${DMG_PATH}"
-  mkdir -p "${DMG_STAGE}"
-  cp -R "${APP_BUNDLE}" "${DMG_STAGE}/"
-  ln -s /Applications "${DMG_STAGE}/Applications"
-  hdiutil create -volname "${APP_NAME}" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
-  rm -rf "${DMG_STAGE}"
+  echo "==> Creating styled distributable DMG at ${DMG_PATH}"
+  bash "${SCRIPT_DIR}/create_dmg.sh" "${APP_BUNDLE}" "${DMG_PATH}" "${VERSION}"
 fi
 
 ELAPSED="$(( $(date +%s) - START_TS ))"

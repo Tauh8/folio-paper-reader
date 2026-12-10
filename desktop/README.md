@@ -22,6 +22,9 @@ desktop/
 │   ├── Resources/Info.plist        # Bundle 元数据、com.adobe.pdf 打开方式、ATS 本地白名单
 │   └── Scripts/
 │       ├── make_icon.swift         # CoreGraphics 实时渲染 10 档 Retina PNG -> AppIcon.icns
+│       ├── make_dmg_background.swift # CoreGraphics 渲染 1x+2x Retina DMG 安装页背景图 (.tiff)
+│       ├── write_dmg_dsstore.py    # 零依赖生成规范 .DS_Store（窗口尺寸、背景图与图标坐标）
+│       ├── create_dmg.sh           # 组装自定义卷标图标 + 拖拽安装布局的压缩 UDZO DMG
 │       └── build.sh                # 零 Xcode 工程一键四步构建脚本
 └── windows/                        # Windows 预留原生架构 (Win32 C++20 + Edge WebView2)
     ├── CMakeLists.txt
@@ -54,9 +57,19 @@ npm run desktop:macos
 # 2. 同时重新构建前端并安装到 /Applications/Folio.app
 bash desktop/macos/Scripts/build.sh --build-web --install
 
-# 3. 构建通用二进制 (arm64 + x86_64) 并生成安装包 Folio.dmg
-bash desktop/macos/Scripts/build.sh --universal --dmg
+# 3. 构建公开分发的通用二进制 (arm64 + x86_64) 与自定义安装页 Folio.dmg
+bash desktop/macos/Scripts/build.sh --universal --release --dmg
 ```
+
+## 未签名 DMG 安装提示（macOS Gatekeeper）
+
+默认打包采用本地 ad-hoc 签名（`codesign --sign "-"`），未经过 Apple Developer ID 签名与公证。用户从 GitHub Releases 下载 `.dmg` 并拖入 `/Applications` 后，首次打开若遇到 macOS 提示「已损坏，无法打开」或「无法验证开发者」，只需在终端运行以下命令解除隔离属性即可正常打开：
+
+```sh
+xattr -cr /Applications/Folio.app
+```
+
+> 如提示权限不足，可改用 `sudo xattr -cr /Applications/Folio.app`。
 
 ## Windows 打包入口
 
