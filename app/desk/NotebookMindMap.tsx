@@ -192,7 +192,7 @@ export default function NotebookMindMap({
     editing,
   ]);
 
-  // Gently scroll the newly selected stage/cluster card into view inside the canvas viewport
+  // Gently center the newly selected stage/cluster card strictly inside the canvas viewport (never jerking page scroll)
   useLayoutEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
@@ -204,10 +204,20 @@ export default function NotebookMindMap({
     if (!selector) return;
     const target = vp.querySelector<HTMLElement>(selector);
     if (!target) return;
-    target.scrollIntoView({
+    const vpRect = vp.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    const targetLeft =
+      vp.scrollLeft +
+      (tRect.left - vpRect.left) -
+      (vpRect.width - tRect.width) / 2;
+    const targetTop =
+      vp.scrollTop +
+      (tRect.top - vpRect.top) -
+      (vpRect.height - tRect.height) / 2;
+    vp.scrollTo({
+      left: Math.max(0, targetLeft),
+      top: Math.max(0, targetTop),
       behavior: "smooth",
-      block: "nearest",
-      inline: "center",
     });
   }, [selectedStageId, selectedClusterId]);
 
