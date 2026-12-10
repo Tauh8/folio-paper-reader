@@ -44,7 +44,9 @@ class SkillApiTests(unittest.TestCase):
         writer = PdfWriter()
         writer.add_blank_page(width=612, height=792)
         writer.add_blank_page(width=612, height=792)
-        writer.add_metadata({"/Title": "Test Vector Search Paper", "/Author": "Ada Lovelace"})
+        writer.add_metadata(
+            {"/Title": "Test Vector Search Paper", "/Author": "Ada Lovelace"}
+        )
         with self.sample_pdf.open("wb") as f:
             writer.write(f)
 
@@ -116,7 +118,9 @@ class SkillApiTests(unittest.TestCase):
             )
         )
         self.assertEqual(org["updatedCount"], 1)
-        listed = self.skill.list_papers(folder="01-AI / 1.2-Quantization", q="向量", limit=10)
+        listed = self.skill.list_papers(
+            folder="01-AI / 1.2-Quantization", q="向量", limit=10
+        )
         self.assertEqual(listed["total"], 1)
         self.assertEqual(listed["papers"][0]["venue"], "VLDB")
 

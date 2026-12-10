@@ -1,0 +1,24 @@
+name: Feature Request
+description: 提出新功能建议、体验优化或生态集成想法
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 希望解决什么研究阅读或文献管理问题？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 你理想中的交互或架构设计是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 参考案例或补充说明
+      description: 可附上设计参考截图、相关论文或开源项目链接。

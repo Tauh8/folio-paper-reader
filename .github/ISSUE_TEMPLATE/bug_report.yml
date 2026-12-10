@@ -1,0 +1,44 @@
+name: Bug Report
+description: 反馈 Folio 的功能异常、排版问题或桌面端故障
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰简洁地描述发生了什么问题。
+      placeholder: 例如：在双栏 PDF 划词跨栏时漏选了某一行…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 Folio…
+        2. 点击…
+        3. 观察到…
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行环境
+      options:
+        - macOS 原生应用 (Folio.app)
+        - macOS Web (localhost:17321)
+        - Linux Web
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Folio 版本 / Commit
+      placeholder: 例如 v0.3.0
+  - type: textarea
+    id: logs
+    attributes:
+      label: 截图或日志
+      description: 如方便请粘贴截图或相关报错日志（注意隐去个人 API Key）。

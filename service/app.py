@@ -16,8 +16,6 @@ from pypdf.errors import PdfReadError
 from starlette.concurrency import run_in_threadpool
 
 from assistant import router
-from roadmap_agents import router as roadmap_router
-from skill_api import router as skill_router
 from library import (
     LIB,
     STATE,
@@ -27,6 +25,8 @@ from library import (
     paper_path,
     write_mark,
 )
+from roadmap_agents import router as roadmap_router
+from skill_api import router as skill_router
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 TOKEN = os.environ["READER_SERVICE_TOKEN"].strip()

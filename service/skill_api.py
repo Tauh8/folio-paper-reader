@@ -96,10 +96,7 @@ Include header `X-Reader-Action: 1` on all `POST` / `PATCH` requests.
 
 def _read_skill_markdown() -> str:
     candidates = [
-        Path(__file__).resolve().parent.parent
-        / "skills"
-        / SKILL_NAME
-        / "SKILL.md",
+        Path(__file__).resolve().parent.parent / "skills" / SKILL_NAME / "SKILL.md",
         Path(__file__).resolve().parent / "skills" / SKILL_NAME / "SKILL.md",
     ]
     for path in candidates:
@@ -182,9 +179,7 @@ def _fetch_arxiv_metadata(arxiv_id: str) -> dict[str, Any]:
     api_url = f"https://export.arxiv.org/api/query?id_list={arxiv_id}"
     try:
         with httpx.Client(timeout=15.0, follow_redirects=True) as client:
-            resp = client.get(
-                api_url, headers={"User-Agent": "FolioPaperReader/0.2"}
-            )
+            resp = client.get(api_url, headers={"User-Agent": "FolioPaperReader/0.2"})
             resp.raise_for_status()
         root = ET.fromstring(resp.text)
         ns = {
@@ -206,7 +201,9 @@ def _fetch_arxiv_metadata(arxiv_id: str) -> dict[str, Any]:
             if (a.findtext("atom:name", "", ns) or "").strip()
         )
         published = (entry.findtext("atom:published", "", ns) or "").strip()
-        year = int(published[:4]) if len(published) >= 4 and published[:4].isdigit() else 0
+        year = (
+            int(published[:4]) if len(published) >= 4 and published[:4].isdigit() else 0
+        )
         doi = (entry.findtext("arxiv:doi", "", ns) or "").strip()
         return {
             "title": title,
@@ -453,11 +450,7 @@ def list_folders():
     items = []
     for f in catalog["folders"]:
         direct = counts.get(f, 0)
-        total = sum(
-            c
-            for k, c in counts.items()
-            if k == f or k.startswith(f + " / ")
-        )
+        total = sum(c for k, c in counts.items() if k == f or k.startswith(f + " / "))
         items.append({"folder": f, "directCount": direct, "totalCount": total})
     return {"ok": True, "folders": items}
 
@@ -493,12 +486,22 @@ def list_papers(
         if not isinstance(p, dict):
             continue
         pf = str(p.get("folder") or "")
-        if norm_folder and not (pf == norm_folder or pf.startswith(norm_folder + " / ")):
+        if norm_folder and not (
+            pf == norm_folder or pf.startswith(norm_folder + " / ")
+        ):
             continue
         if needle:
             hay = " ".join(
                 str(p.get(k) or "")
-                for k in ("title", "translatedTitle", "authors", "venue", "year", "folder", "abstract")
+                for k in (
+                    "title",
+                    "translatedTitle",
+                    "authors",
+                    "venue",
+                    "year",
+                    "folder",
+                    "abstract",
+                )
             ).lower()
             if needle not in hay:
                 continue
@@ -542,9 +545,7 @@ async def import_paper_from_url(body: ImportUrlBody):
                 headers={"User-Agent": "FolioPaperReader/0.2"},
             ) as resp:
                 if resp.status_code >= 400:
-                    raise Problem(
-                        422, f"下载 PDF 失败（HTTP {resp.status_code}）"
-                    )
+                    raise Problem(422, f"下载 PDF 失败（HTTP {resp.status_code}）")
                 size = 0
                 with temp_path.open("wb") as out:
                     async for chunk in resp.aiter_bytes():
@@ -631,7 +632,11 @@ def update_paper(pid: str, body: UpdatePaperBody):
     with FileLock(str(CATALOG_LOCK), timeout=30):
         catalog = _load_catalog_unlocked()
         target = next(
-            (p for p in catalog["papers"] if isinstance(p, dict) and p.get("id") == pid),
+            (
+                p
+                for p in catalog["papers"]
+                if isinstance(p, dict) and p.get("id") == pid
+            ),
             None,
         )
         if target is None:

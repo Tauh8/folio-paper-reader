@@ -193,7 +193,9 @@ def _load_cached_card(pid: str, mtime_ns: int, title: str) -> dict[str, Any] | N
     return None
 
 
-def _save_cached_card(pid: str, mtime_ns: int, title: str, card: dict[str, Any]) -> None:
+def _save_cached_card(
+    pid: str, mtime_ns: int, title: str, card: dict[str, Any]
+) -> None:
     path = _card_cache_path(pid)
     payload = json.dumps(
         {
@@ -324,9 +326,7 @@ async def call_llm_json(
                 await asyncio.sleep(min(8.0, (1.2 * (2**attempt)) + (attempt * 0.3)))
                 continue
             if not res.is_success:
-                raise Problem(
-                    res.status_code, f"模型服务返回异常 ({res.status_code})"
-                )
+                raise Problem(res.status_code, f"模型服务返回异常 ({res.status_code})")
             data = res.json()
             content = (
                 data.get("choices", [{}])[0].get("message", {}).get("content") or ""
@@ -358,9 +358,10 @@ def _heuristic_card(paper: PaperMeta, read_pdf: bool = False) -> dict[str, Any]:
 
     headline = (paper.translatedTitle or paper.title).strip()[:30]
     meta = " · ".join(x for x in (paper.venue, str(paper.year or "")) if x)
-    takeaway = (
-        paper.abstract.strip()[:90]
-        or (f"发表于 {meta}，聚焦 {headline} 方向的研究。" if meta else f"聚焦 {headline} 的研究工作。")
+    takeaway = paper.abstract.strip()[:90] or (
+        f"发表于 {meta}，聚焦 {headline} 方向的研究。"
+        if meta
+        else f"聚焦 {headline} 的研究工作。"
     )
     concepts = [x for x in (paper.venue, str(paper.year or "")) if x][:2]
     return {
@@ -871,7 +872,9 @@ async def assign_batch_agent(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning("Batch assign agent fallback (%d papers): %s", len(batch_cards), exc)
+            logger.warning(
+                "Batch assign agent fallback (%d papers): %s", len(batch_cards), exc
+            )
             return [], []
 
 
@@ -941,13 +944,15 @@ def assemble_roadmap(
             imp = card["importance"]
             sid = _fallback_match_id(card, stages)
             stage_clusters = clusters_by_stage.get(sid, [])
-            cid = (
-                _fallback_match_id(card, stage_clusters) if stage_clusters else ""
-            )
+            cid = _fallback_match_id(card, stage_clusters) if stage_clusters else ""
             a = {
                 "stageId": sid,
                 "clusterId": cid,
-                "priority": "must" if imp >= 5 else "recommended" if imp >= 3 else "optional",
+                "priority": "must"
+                if imp >= 5
+                else "recommended"
+                if imp >= 3
+                else "optional",
                 "role": card["role"],
                 "stageRank": max(1, 60 - imp * 10),
             }
@@ -1165,7 +1170,11 @@ async def run_roadmap_pipeline(
                     "type": "blueprint",
                     "title": blueprint["title"],
                     "stages": [
-                        {"id": s["id"], "title": s["title"], "folderName": s["folderName"]}
+                        {
+                            "id": s["id"],
+                            "title": s["title"],
+                            "folderName": s["folderName"],
+                        }
                         for s in blueprint["stages"]
                     ],
                 }
@@ -1283,7 +1292,9 @@ async def run_roadmap_pipeline(
         job.emit({"type": "error", "error": exc.message})
     except Exception as exc:
         logger.exception("Roadmap multi-agent pipeline failed")
-        job.emit({"type": "error", "error": f"多 Agent 路线图规划失败：{str(exc)[:180]}"})
+        job.emit(
+            {"type": "error", "error": f"多 Agent 路线图规划失败：{str(exc)[:180]}"}
+        )
     finally:
         job.close()
         _prune_jobs()
@@ -1293,7 +1304,9 @@ async def run_roadmap_pipeline(
 async def start_roadmap(req: RoadmapRequest):
     api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     if not api_key:
-        raise Problem(503, "请先在服务端配置 DeepSeek API Key 后使用多 Agent 路线图规划")
+        raise Problem(
+            503, "请先在服务端配置 DeepSeek API Key 后使用多 Agent 路线图规划"
+        )
 
     _prune_jobs()
     running = sum(1 for j in active_jobs.values() if not j.finished_at)

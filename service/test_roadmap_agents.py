@@ -53,7 +53,15 @@ class RoadmapAgentsTest(unittest.TestCase):
         llm_calls = {"reader": 0, "architect": 0, "batch": 0}
 
         async def fake_llm_json(
-            client, api_key, system, user_payload, *, max_tokens=2048, temperature=0.15, retries=3, job=None
+            client,
+            api_key,
+            system,
+            user_payload,
+            *,
+            max_tokens=2048,
+            temperature=0.15,
+            retries=3,
+            job=None,
         ):
             if system == ra.PAPER_READER_SYSTEM:
                 llm_calls["reader"] += 1
@@ -143,7 +151,9 @@ class RoadmapAgentsTest(unittest.TestCase):
                     {
                         "paperId": item["paperId"],
                         "stageId": f"stage-{stage_idx}",
-                        "priority": "must" if item["importance"] >= 5 else "recommended",
+                        "priority": "must"
+                        if item["importance"] >= 5
+                        else "recommended",
                         "role": item["role"],
                         "stageRank": idx + 1,
                     }

@@ -1,4 +1,26 @@
-# 更新记录
+# 更新记录 (Changelog)
+
+## 0.3.0
+
+### 新增功能
+- **macOS 原生桌面应用与 Windows 打包架构**：基于 Swift + AppKit + WKWebView 实现轻量化原生 macOS 桌面应用（`Folio.app`），支持一键 `.app` / `.dmg` 构建与后台服务托管，并预留 Windows WebView2 原生外壳工程骨架。
+- **多 Agent 研究路线图（Research Roadmap）**：
+  - 后端多 Agent 管线（`service/roadmap_agents.py`）：为文件夹内每篇论文派遣独立子 Agent 实读 PDF 并持久化精读卡片缓存，随后规划两级层级结构并分批归类连线，覆盖全量数百篇论文。
+  - 前端 **Google NotebookLM 水平贝塞尔扇出曲线 × Apple Developer Pathways 极简阶梯卡片**画布（`app/desk/NotebookMindMap.tsx`），以画布为主体撑满首屏视口，支持渐进式展开二级专题、画布拖拽平移与悬浮毛玻璃缩放。
+  - 右侧高密度扁平论文抽屉（保留分支主题色顶部渐变，无粗左边框与嵌套卡片框），支持筛选、关联论文跳转与一键打开阅读。
+  - 严格无损绑定：认可路线图仅建立映射，绝不改动原有文件夹结构；同时保留历史目录备份一键还原入口。
+- **外部 AI Agent Skill（`folio-paper-manager`）与本地文献 API**：
+  - 新增标准 `skills/folio-paper-manager/SKILL.md` 及后端 `/api/library/skill/*` 接口（支持 arXiv/URL 自动下载与元数据解析、本地 PDF 导入、SHA-256 去重、目录创建与批量整理）。
+  - 窗口切回自动同步最新 `catalog.json`。
+- **ChatGPT / Gemini 风格系统设置页**：
+  - 精简右上角顶栏（移除「翻译源设置」「个人工作空间」，统一收口至系统设置图标与 `⌘,` 快捷键）。
+  - 双栏毛玻璃系统设置弹窗，集成「模型与翻译」「外部 AI Skill（含一键安装/复制/下载）」「文献库与路线图」「通用」四大模块。
+
+### 优化与修复
+- 全面升级 Apple × Gemini 设计语言与视觉层次。
+- 修复双栏 PDF 划词偶发跨行略过的问题。
+- 统一修复全站圆形与图标按钮在 WKWebView 下的光学居中对齐。
+- 修复未认可草稿态点击子文件夹跳入空白目录的问题。
 
 ## 0.2.2
 

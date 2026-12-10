@@ -608,7 +608,7 @@ export default function SettingsModal({
                     <strong>应用版本</strong>
                     <small>Folio Paper Reader · macOS 原生桌面工作台</small>
                   </div>
-                  <span className="settings-mono">v0.2.2</span>
+                  <span className="settings-mono">v0.3.0</span>
                 </div>
                 <div className="settings-row">
                   <div>

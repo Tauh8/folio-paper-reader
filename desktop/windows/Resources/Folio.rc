@@ -18,12 +18,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Folio Contributors"
             VALUE "FileDescription", "Folio Paper Reader"
-            VALUE "FileVersion", "0.2.2"
+            VALUE "FileVersion", "0.3.0"
             VALUE "InternalName", "Folio"
             VALUE "LegalCopyright", "MIT License"
             VALUE "OriginalFilename", "Folio.exe"
             VALUE "ProductName", "Folio"
-            VALUE "ProductVersion", "0.2.2"
+            VALUE "ProductVersion", "0.3.0"
         END
     END
     BLOCK "VarFileInfo"
