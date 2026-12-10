@@ -8,7 +8,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   Compass,
   Copy,
   Edit3,
@@ -1212,6 +1211,218 @@ export default function RoadmapView({
     );
   }
 
+  function renderDrawerPaperRow(
+    node: RoadmapNode,
+    idxInList: number,
+    listLen: number,
+    showClusterLabel = false,
+  ) {
+    const paper = paperMap.get(node.paperId);
+    if (!paper) return null;
+    const visit = visits[paper.id];
+    const isStarred = stars.includes(paper.id);
+    const cl = node.clusterId ? clusterById.get(node.clusterId) : undefined;
+    const isHighlighted = highlightPaperId === paper.id;
+    const isRowEditing = editing && editingPaperId === paper.id;
+    const primaryRel = roadmap.edges.find(
+      (e) => e.from === paper.id || e.to === paper.id,
+    );
+    const relPeer = primaryRel
+      ? nodeByPaperId.get(
+          primaryRel.from === paper.id ? primaryRel.to : primaryRel.from,
+        )
+      : undefined;
+    const relOut = primaryRel ? primaryRel.from === paper.id : true;
+
+    const metaParts: string[] = [];
+    if (paper.venue || paper.year) {
+      metaParts.push(
+        paper.venue && paper.year
+          ? `${paper.venue} ${paper.year}`
+          : String(paper.venue || paper.year),
+      );
+    }
+    metaParts.push(ROLE_LABELS[node.role]);
+    if (showClusterLabel && cl) metaParts.push(cl.title);
+
+    return (
+      <article
+        key={paper.id}
+        ref={(el) => {
+          if (el) paperRowRefs.current.set(paper.id, el);
+          else paperRowRefs.current.delete(paper.id);
+        }}
+        className={
+          "nlm-paper-row " +
+          (visit ? "is-read " : "") +
+          (isHighlighted ? "highlighted " : "")
+        }
+      >
+        <div className="nlm-row-top">
+          <button
+            type="button"
+            className="nlm-row-title"
+            title={paper.title !== node.headline ? paper.title : undefined}
+            onClick={() => onOpenPaper(paper)}
+          >
+            <span className="nlm-row-idx">
+              #{String(node.order).padStart(2, "0")}
+            </span>
+            <strong>{node.headline}</strong>
+          </button>
+
+          <div className="nlm-row-actions">
+            <button
+              type="button"
+              className="nlm-row-read-btn"
+              onClick={() => onOpenPaper(paper)}
+            >
+              阅读
+            </button>
+            {editing && (
+              <button
+                type="button"
+                className={"tiny-btn " + (isRowEditing ? "active" : "")}
+                title="调整该论文归属或要点"
+                onClick={() => setEditingPaperId(isRowEditing ? "" : paper.id)}
+              >
+                <Edit3 size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="nlm-row-meta">
+          {node.priority === "must" && (
+            <button
+              type="button"
+              className="nlm-row-must"
+              title={editing ? "点击切换优先级" : "必读论文"}
+              onClick={() => {
+                if (!editing) return;
+                updateNode(paper.id, {
+                  priority: cyclePriority(node.priority),
+                });
+              }}
+            >
+              必读
+            </button>
+          )}
+          {node.priority !== "must" && editing && (
+            <button
+              type="button"
+              className="nlm-row-prio-edit"
+              title="点击切换优先级"
+              onClick={() =>
+                updateNode(paper.id, {
+                  priority: cyclePriority(node.priority),
+                })
+              }
+            >
+              {PRIORITY_LABELS[node.priority]}
+            </button>
+          )}
+          {metaParts.map((part, i) => (
+            <span key={`${part}-${i}`} className="nlm-row-meta-item">
+              {(i > 0 || node.priority === "must" || editing) && (
+                <i aria-hidden="true">·</i>
+              )}
+              {part}
+            </span>
+          ))}
+          {visit && (
+            <span
+              className="nlm-row-read-mark"
+              title={`已读至第 ${visit.page} 页`}
+            >
+              <i aria-hidden="true">·</i>
+              已读 P.{visit.page}
+            </span>
+          )}
+          {isStarred && <Star size={11} className="rm-star" />}
+          {primaryRel && relPeer && (
+            <button
+              type="button"
+              className="nlm-row-rel-link"
+              onClick={() => jumpToPaper(relPeer.paperId)}
+              title={`定位到关联论文：${relPeer.headline}`}
+            >
+              <i aria-hidden="true">·</i>
+              {relOut ? "→" : "←"} #{String(relPeer.order).padStart(2, "0")}{" "}
+              {relPeer.headline.slice(0, 12)}
+            </button>
+          )}
+        </div>
+
+        <p className="nlm-row-summary">{node.takeaway}</p>
+
+        {isRowEditing && (
+          <div className="rm-paper-inline-edit">
+            <textarea
+              rows={2}
+              value={node.takeaway}
+              aria-label="编辑核心要点"
+              onChange={(e) =>
+                updateNode(paper.id, { takeaway: e.target.value })
+              }
+            />
+            <div className="rm-paper-edit-bar">
+              <select
+                aria-label="移动到一级子方向"
+                value={node.stageId}
+                onChange={(e) => {
+                  const nextStage = e.target.value;
+                  const firstC = (clustersByStage.get(nextStage) ?? [])[0];
+                  updateNode(paper.id, {
+                    stageId: nextStage,
+                    clusterId: firstC?.id,
+                  });
+                }}
+              >
+                {stages.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {String(s.order).padStart(2, "0")} {s.title}
+                  </option>
+                ))}
+              </select>
+              {(clustersByStage.get(node.stageId) ?? []).length > 1 && (
+                <select
+                  aria-label="移动到细分子方向"
+                  value={node.clusterId || ""}
+                  onChange={(e) =>
+                    updateNode(paper.id, { clusterId: e.target.value })
+                  }
+                >
+                  {(clustersByStage.get(node.stageId) ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {String(c.order).padStart(2, "0")} {c.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                disabled={idxInList === 0}
+                onClick={() => shiftNodeInCluster(paper.id, -1)}
+                aria-label="上移"
+              >
+                <ArrowUp size={13} />
+              </button>
+              <button
+                type="button"
+                disabled={idxInList >= listLen - 1}
+                onClick={() => shiftNodeInCluster(paper.id, 1)}
+                aria-label="下移"
+              >
+                <ArrowDown size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+      </article>
+    );
+  }
+
   return (
     <div className="roadmap-workspace">
       {/* Draft / Edit Approval Gate */}
@@ -1656,28 +1867,31 @@ export default function RoadmapView({
                 >
                   <header className="nlm-drawer-head">
                     <div className="nlm-drawer-top">
-                      <div className="nlm-drawer-crumb">
+                      <div className="nlm-drawer-title-group">
                         <span className="nlm-num-pill">
                           {activeCluster
                             ? `${activeStage.order}.${activeCluster.order}`
                             : String(activeStage.order).padStart(2, "0")}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedClusterId("")}
-                        >
-                          {activeStage.title}
-                        </button>
+                        <h3>
+                          {activeCluster
+                            ? activeCluster.title
+                            : activeStage.title}
+                        </h3>
                         {activeCluster && (
-                          <>
-                            <ChevronRight size={12} />
-                            <b>{activeCluster.title}</b>
-                          </>
+                          <button
+                            type="button"
+                            className="nlm-drawer-parent-link"
+                            title={`查看「${activeStage.title}」全部论文`}
+                            onClick={() => setSelectedClusterId("")}
+                          >
+                            {activeStage.title}
+                          </button>
                         )}
                       </div>
                       <button
                         type="button"
-                        className="tiny-btn"
+                        className="tiny-btn nlm-drawer-close"
                         aria-label="关闭论文抽屉"
                         onClick={() => {
                           setSelectedStageId("");
@@ -1688,48 +1902,34 @@ export default function RoadmapView({
                       </button>
                     </div>
 
-                    <h3>
-                      {activeCluster ? activeCluster.title : activeStage.title}
-                    </h3>
-                    <p>
-                      {activeCluster
-                        ? activeCluster.summary
-                        : activeStage.summary}
-                    </p>
-
-                    {stageClusters.length > 1 && (
+                    {!activeCluster && stageClusters.length > 1 && (
                       <div className="nlm-drawer-subtabs">
                         <button
                           type="button"
-                          className={!activeCluster ? "active" : ""}
+                          className="active"
                           onClick={() => setSelectedClusterId("")}
                         >
-                          全部 (
-                          {(nodesByStage.get(activeStage.id) ?? []).length})
+                          全部 ({rawDrawerNodes.length})
                         </button>
                         {stageClusters.map((c) => (
                           <button
                             key={c.id}
                             type="button"
-                            className={
-                              activeCluster?.id === c.id ? "active" : ""
-                            }
                             onClick={() => openCluster(activeStage.id, c.id)}
                           >
-                            {activeStage.order}.{c.order} {c.title} (
-                            {(nodesByCluster.get(c.id) ?? []).length})
+                            {activeStage.order}.{c.order} {c.title}
                           </button>
                         ))}
                       </div>
                     )}
 
                     <div className="nlm-drawer-bar">
-                      <div className="roadmap-filter-pills">
+                      <div className="nlm-drawer-filters">
                         {(
                           [
-                            ["all", `全部 (${rawDrawerNodes.length})`],
-                            ["must", `必读 (${mustCount})`],
-                            ["unread", `未读 (${unreadCount})`],
+                            ["all", `全部 ${rawDrawerNodes.length}`],
+                            ["must", `必读 ${mustCount}`],
+                            ["unread", `未读 ${unreadCount}`],
                           ] as const
                         ).map(([id, label]) => (
                           <button
@@ -1744,7 +1944,7 @@ export default function RoadmapView({
                       </div>
                       <button
                         type="button"
-                        className="roadmap-stage-folder"
+                        className="nlm-drawer-folder-btn"
                         onClick={() => onOpenFolder(targetFolder)}
                         title={`查看文件夹：${targetFolder}`}
                       >
@@ -1757,7 +1957,7 @@ export default function RoadmapView({
                   <div className="nlm-drawer-list">
                     {filteredDrawerNodes.length ? (
                       filteredDrawerNodes.map((n, i) =>
-                        renderPaperRow(
+                        renderDrawerPaperRow(
                           n,
                           i,
                           filteredDrawerNodes.length,

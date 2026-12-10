@@ -334,9 +334,9 @@ export default function NotebookMindMap({
                   onClick={() => setRootCollapsed((v) => !v)}
                 >
                   {rootCollapsed ? (
-                    <ChevronRight size={13} />
+                    <ChevronRight size={14} className="nlm-chev-right" />
                   ) : (
-                    <ChevronLeft size={13} />
+                    <ChevronLeft size={14} className="nlm-chev-left" />
                   )}
                 </button>
               </div>
@@ -466,9 +466,15 @@ export default function NotebookMindMap({
                             }}
                           >
                             {isExpanded ? (
-                              <ChevronLeft size={13} />
+                              <ChevronLeft
+                                size={14}
+                                className="nlm-chev-left"
+                              />
                             ) : (
-                              <ChevronRight size={13} />
+                              <ChevronRight
+                                size={14}
+                                className="nlm-chev-right"
+                              />
                             )}
                           </button>
                         )}
@@ -588,6 +594,7 @@ export default function NotebookMindMap({
       <div className="nlm-floating-bar" aria-label="画布缩放与展开控制">
         <button
           type="button"
+          className="nlm-zoom-btn"
           aria-label="缩小画布"
           disabled={zoom <= 0.65}
           onClick={() =>
@@ -599,6 +606,7 @@ export default function NotebookMindMap({
         <span className="nlm-zoom-val">{Math.round(zoom * 100)}%</span>
         <button
           type="button"
+          className="nlm-zoom-btn"
           aria-label="放大画布"
           disabled={zoom >= 1.35}
           onClick={() =>
