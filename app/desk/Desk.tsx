@@ -1036,167 +1036,189 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
               }}
             />
           ) : (
-            <div className="library-scroll">
-              <div className="library-content">
-                <div className="library-tools">
-                  <div className="library-buttons">
-                    <button
-                      className="primary import"
-                      onClick={() => begin("import")}
-                    >
-                      <Plus />
-                      导入
-                    </button>
-                    <button
-                      className="desk-control"
-                      onClick={() => begin("folder")}
-                    >
-                      <Folder />
-                      新建
-                    </button>
-                    <button
-                      className="desk-control ai-shortcut"
-                      onClick={() => openTool("ask")}
-                    >
-                      <MessagesSquare />
-                      智能问答
-                    </button>
-                    {folderView && (
-                      <button
-                        className={
-                          "desk-control roadmap-shortcut " +
-                          (effectiveViewMode === "roadmap" ? "active" : "")
-                        }
-                        onClick={() => {
-                          if (activeRoadmap) {
-                            setViewMode(
-                              effectiveViewMode === "roadmap"
-                                ? "table"
-                                : "roadmap",
-                            );
-                          } else if (roadmapFolderPapers.length === 0) {
-                            notify("当前文件夹还没有文献，请先导入论文");
-                          } else {
-                            begin("roadmap-gen");
-                          }
-                        }}
-                      >
-                        <Compass />
-                        {activeRoadmap
-                          ? effectiveViewMode === "roadmap"
-                            ? "返回列表"
-                            : "研究路线图"
-                          : "整理路线图"}
-                      </button>
-                    )}
-                  </div>
-                  <div className="library-filters">
-                    <label className="search">
-                      <Search />
-                      <input
-                        ref={search}
-                        value={query}
-                        onChange={(e) => {
-                          resetList();
-                          setQuery(e.target.value);
-                        }}
-                        placeholder="搜索"
-                        aria-label="搜索文献"
-                      />
-                      {query && (
+            <div
+              className={
+                "library-scroll " +
+                (effectiveViewMode === "roadmap" && activeRoadmap
+                  ? "roadmap-mode"
+                  : "")
+              }
+            >
+              <div
+                className={
+                  "library-content " +
+                  (effectiveViewMode === "roadmap" && activeRoadmap
+                    ? "roadmap-mode"
+                    : "")
+                }
+              >
+                {!(effectiveViewMode === "roadmap" && activeRoadmap) && (
+                  <>
+                    <div className="library-tools">
+                      <div className="library-buttons">
                         <button
-                          className="tiny-btn"
-                          aria-label="清除搜索"
-                          onClick={() => {
-                            resetList();
-                            setQuery("");
-                          }}
+                          className="primary import"
+                          onClick={() => begin("import")}
                         >
-                          <X />
+                          <Plus />
+                          导入
                         </button>
-                      )}
-                    </label>
-                    <select
-                      aria-label="按文件夹筛选"
-                      className="desk-control folder-filter"
-                      value={folderView ? view : ""}
-                      onChange={(e) => library(e.target.value || "all")}
-                    >
-                      <option value="">文件夹</option>
-                      {folders.map((f) => (
-                        <option key={f} value={"folder:" + f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="menu-host">
-                      <button
-                        className="desk-control"
-                        onClick={() => setMenu(menu === "sort" ? "" : "sort")}
-                      >
-                        <SlidersHorizontal />
-                        筛选排序
-                      </button>
-                      {menu === "sort" && (
-                        <div className="popup">
-                          {Object.entries({
-                            default: "默认排序",
-                            year: "发表年份",
-                            title: "文献标题",
-                            recent: "最近阅读",
-                          }).map(([v, t]) => (
+                        <button
+                          className="desk-control"
+                          onClick={() => begin("folder")}
+                        >
+                          <Folder />
+                          新建
+                        </button>
+                        <button
+                          className="desk-control ai-shortcut"
+                          onClick={() => openTool("ask")}
+                        >
+                          <MessagesSquare />
+                          智能问答
+                        </button>
+                        {folderView && (
+                          <button
+                            className={
+                              "desk-control roadmap-shortcut " +
+                              (effectiveViewMode === "roadmap" ? "active" : "")
+                            }
+                            onClick={() => {
+                              if (activeRoadmap) {
+                                setViewMode(
+                                  effectiveViewMode === "roadmap"
+                                    ? "table"
+                                    : "roadmap",
+                                );
+                              } else if (roadmapFolderPapers.length === 0) {
+                                notify("当前文件夹还没有文献，请先导入论文");
+                              } else {
+                                begin("roadmap-gen");
+                              }
+                            }}
+                          >
+                            <Compass />
+                            {activeRoadmap
+                              ? effectiveViewMode === "roadmap"
+                                ? "返回列表"
+                                : "研究路线图"
+                              : "整理路线图"}
+                          </button>
+                        )}
+                      </div>
+                      <div className="library-filters">
+                        <label className="search">
+                          <Search />
+                          <input
+                            ref={search}
+                            value={query}
+                            onChange={(e) => {
+                              resetList();
+                              setQuery(e.target.value);
+                            }}
+                            placeholder="搜索"
+                            aria-label="搜索文献"
+                          />
+                          {query && (
                             <button
-                              key={v}
+                              className="tiny-btn"
+                              aria-label="清除搜索"
                               onClick={() => {
                                 resetList();
-                                setSort(v);
-                                setMenu("");
+                                setQuery("");
                               }}
                             >
-                              {t}
-                              {sort === v && <Check />}
+                              <X />
                             </button>
+                          )}
+                        </label>
+                        <select
+                          aria-label="按文件夹筛选"
+                          className="desk-control folder-filter"
+                          value={folderView ? view : ""}
+                          onChange={(e) => library(e.target.value || "all")}
+                        >
+                          <option value="">文件夹</option>
+                          {folders.map((f) => (
+                            <option key={f} value={"folder:" + f}>
+                              {f}
+                            </option>
                           ))}
-                          <button onClick={() => library("stars")}>
-                            <Star />
-                            仅星标文献
+                        </select>
+                        <div className="menu-host">
+                          <button
+                            className="desk-control"
+                            onClick={() =>
+                              setMenu(menu === "sort" ? "" : "sort")
+                            }
+                          >
+                            <SlidersHorizontal />
+                            筛选排序
                           </button>
+                          {menu === "sort" && (
+                            <div className="popup">
+                              {Object.entries({
+                                default: "默认排序",
+                                year: "发表年份",
+                                title: "文献标题",
+                                recent: "最近阅读",
+                              }).map(([v, t]) => (
+                                <button
+                                  key={v}
+                                  onClick={() => {
+                                    resetList();
+                                    setSort(v);
+                                    setMenu("");
+                                  }}
+                                >
+                                  {t}
+                                  {sort === v && <Check />}
+                                </button>
+                              ))}
+                              <button onClick={() => library("stars")}>
+                                <Star />
+                                仅星标文献
+                              </button>
+                            </div>
+                          )}
                         </div>
+                        <select
+                          className="desk-control"
+                          aria-label="文献视图"
+                          value={effectiveViewMode}
+                          onChange={(e) =>
+                            setViewMode(
+                              e.target.value as "table" | "grid" | "roadmap",
+                            )
+                          }
+                        >
+                          <option value="table">表格视图</option>
+                          <option value="grid">书架视图</option>
+                          {activeRoadmap && (
+                            <option value="roadmap">路线图</option>
+                          )}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="library-path">
+                      <span>我的文献</span>
+                      {(view !== "all" || query) && (
+                        <>
+                          <span>/</span>
+                          <b>{query ? "搜索结果" : viewName}</b>
+                        </>
+                      )}
+                      {selected.length > 0 && (
+                        <button
+                          className="select-action"
+                          onClick={() => begin("move")}
+                        >
+                          移动选中 {selected.length} 篇
+                        </button>
                       )}
                     </div>
-                    <select
-                      className="desk-control"
-                      aria-label="文献视图"
-                      value={effectiveViewMode}
-                      onChange={(e) =>
-                        setViewMode(
-                          e.target.value as "table" | "grid" | "roadmap",
-                        )
-                      }
-                    >
-                      <option value="table">表格视图</option>
-                      <option value="grid">书架视图</option>
-                      {activeRoadmap && <option value="roadmap">路线图</option>}
-                    </select>
-                  </div>
-                </div>
-                <div className="library-path">
-                  <span>我的文献</span>
-                  {(view !== "all" || query) && (
-                    <>
-                      <span>/</span>
-                      <b>{query ? "搜索结果" : viewName}</b>
-                    </>
-                  )}
-                  {selected.length > 0 && (
-                    <button
-                      className="select-action"
-                      onClick={() => begin("move")}
-                    >
-                      移动选中 {selected.length} 篇
-                    </button>
-                  )}
-                </div>
+                  </>
+                )}
                 {folderView &&
                   activeRoadmap &&
                   effectiveViewMode !== "roadmap" &&

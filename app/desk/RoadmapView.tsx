@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowRight,
   ArrowUp,
   BookOpen,
@@ -14,9 +15,10 @@ import {
   Folder,
   FolderSync,
   FolderTree as FolderTreeIcon,
-  Layers,
+  Info,
   LoaderCircle,
   Map as MapIcon,
+  MoreHorizontal,
   Plus,
   RotateCcw,
   Search,
@@ -701,6 +703,8 @@ export default function RoadmapView({
   const [editingPaperId, setEditingPaperId] = useState("");
   const [showDiff, setShowDiff] = useState(false);
   const [showAllDiff, setShowAllDiff] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [collapsedTree, setCollapsedTree] = useState<Record<string, boolean>>(
     {},
   );
@@ -1425,27 +1429,288 @@ export default function RoadmapView({
 
   return (
     <div className="roadmap-workspace">
-      {/* Draft / Edit Approval Gate */}
+      {/* Single-Row Studio Header Bar — Canvas Takes ~90% of Viewport */}
+      <header className="rm-studio-bar">
+        <div className="rm-studio-left">
+          <button
+            type="button"
+            className="rm-studio-back"
+            title="返回文献列表"
+            aria-label="返回文献列表"
+            onClick={onBackToTable}
+          >
+            <ArrowLeft size={15} />
+          </button>
+
+          <h1 className="rm-studio-title" title={roadmap.title}>
+            {roadmap.title}
+          </h1>
+
+          <div className="rm-studio-popover-host">
+            <button
+              type="button"
+              className={"rm-studio-meta-btn " + (showInfo ? "active" : "")}
+              title="查看路线图综述与阅读建议"
+              onClick={() => {
+                setShowInfo((v) => !v);
+                setShowMoreMenu(false);
+              }}
+            >
+              <Info size={13} />
+              <span>
+                {stats.total} 篇 · {stats.pct}%
+              </span>
+            </button>
+
+            {showInfo && (
+              <div
+                className="rm-studio-info-popover"
+                role="dialog"
+                aria-label="路线图综述与精读进度"
+              >
+                <div className="rm-info-pop-head">
+                  <div className="rm-info-pop-badges">
+                    <span className="roadmap-bound-pill">
+                      <Compass size={12} />
+                      {roadmap.status === "approved" ? "已绑定" : "草稿"}
+                    </span>
+                    <button
+                      type="button"
+                      className="roadmap-folder-chip"
+                      onClick={() => {
+                        setShowInfo(false);
+                        onOpenFolder(roadmap.folder);
+                      }}
+                    >
+                      <Folder size={12} />
+                      {roadmap.folder}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="tiny-btn"
+                    aria-label="关闭综述弹窗"
+                    onClick={() => setShowInfo(false)}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                {editing ? (
+                  <div className="roadmap-hero-edit">
+                    <input
+                      className="roadmap-title-input"
+                      aria-label="路线图标题"
+                      value={roadmap.title}
+                      onChange={(e) =>
+                        onChangeDraft({ ...roadmap, title: e.target.value })
+                      }
+                    />
+                    <textarea
+                      className="roadmap-overview-input"
+                      aria-label="路线图综述"
+                      rows={3}
+                      value={roadmap.overview}
+                      onChange={(e) =>
+                        onChangeDraft({ ...roadmap, overview: e.target.value })
+                      }
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <h2>{roadmap.title}</h2>
+                    <p className="rm-info-pop-overview">{roadmap.overview}</p>
+                  </>
+                )}
+
+                {roadmap.readingAdvice && (
+                  <p className="rm-info-pop-advice">
+                    <Sparkles size={13} />
+                    <span>{roadmap.readingAdvice}</span>
+                  </p>
+                )}
+
+                <div className="rm-info-pop-progress">
+                  <div className="roadmap-progress-head">
+                    <span>
+                      精读进度 · 已读 {stats.read}/{stats.total} · 必读{" "}
+                      {stats.mustRead}/{stats.mustTotal}
+                    </span>
+                    <strong>{stats.pct}%</strong>
+                  </div>
+                  <div className="roadmap-progress-track">
+                    <div
+                      className="roadmap-progress-fill"
+                      style={{ width: `${stats.pct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="rm-studio-center">
+          <div
+            className="roadmap-segmented rm-compact-seg"
+            role="tablist"
+            aria-label="路线图浏览模式"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "map"}
+              className={viewMode === "map" ? "active" : ""}
+              onClick={() => setViewMode("map")}
+            >
+              <MapIcon size={13} />
+              层级导图
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "outline"}
+              className={viewMode === "outline" ? "active" : ""}
+              onClick={() => setViewMode("outline")}
+            >
+              <FolderTreeIcon size={13} />
+              目录树
+            </button>
+          </div>
+
+          <label className="rm-studio-search">
+            <Search size={13} />
+            <input
+              value={rmQuery}
+              onChange={(e) => setRmQuery(e.target.value)}
+              placeholder={`搜索 ${stats.total} 篇论文…`}
+              aria-label="在路线图中搜索论文"
+            />
+            {rmQuery && (
+              <button
+                type="button"
+                className="tiny-btn"
+                aria-label="清空路线图搜索"
+                onClick={() => setRmQuery("")}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </label>
+        </div>
+
+        <div className="rm-studio-right">
+          <button
+            type="button"
+            className={"rm-studio-btn " + (editing ? "active" : "")}
+            onClick={() => {
+              setEditing((v) => !v);
+              setEditingPaperId("");
+            }}
+          >
+            <Edit3 size={13} />
+            {editing ? "完成" : "微调"}
+          </button>
+          <button
+            type="button"
+            className="rm-studio-btn"
+            onClick={onOpenGenerator}
+          >
+            <Sparkles size={13} />
+            重新规划
+          </button>
+
+          <div className="rm-studio-popover-host">
+            <button
+              type="button"
+              className={"rm-studio-icon-btn " + (showMoreMenu ? "active" : "")}
+              aria-label="更多操作"
+              title="更多操作"
+              onClick={() => {
+                setShowMoreMenu((v) => !v);
+                setShowInfo(false);
+              }}
+            >
+              <MoreHorizontal size={15} />
+            </button>
+
+            {showMoreMenu && (
+              <div className="rm-studio-more-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowInfo(true);
+                  }}
+                >
+                  <Info size={13} />
+                  查看综述与阅读建议
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    copyMarkdown();
+                  }}
+                >
+                  <Copy size={13} />
+                  导出 Markdown
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    onOpenFolder(roadmap.folder);
+                  }}
+                >
+                  <Folder size={13} />
+                  打开所在文件夹
+                </button>
+                {roadmap.reorganizationBackup && !isDraft && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      onRestoreFolders();
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    还原原始目录结构
+                  </button>
+                )}
+                {!isDraft && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="danger"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      onDeleteRoadmap();
+                    }}
+                  >
+                    <Trash2 size={13} />
+                    解除路线图绑定
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Ultra-Slim Single-Line Draft / Edit Approval Ribbon (Only visible when unapproved or editing) */}
       {(isDraft || editing) && (
-        <div className="roadmap-approval-bar">
-          <div className="roadmap-approval-info">
+        <div className="rm-draft-ribbon">
+          <div className="rm-draft-ribbon-row">
             <span className="roadmap-draft-badge">
               {isDraft ? "待认可草稿" : "编辑模式"}
             </span>
-            <div className="roadmap-approval-copy">
-              <strong>
-                {isDraft
-                  ? `审阅「${roadmap.folder}」的层次研究路线图（${stages.length} 个子方向 · ${allClusters.length} 个细分专题 · ${stats.total} 篇）`
-                  : `正在调整「${roadmap.folder}」的路线图与目录编排`}
-              </strong>
-              <p>
-                先在下方宏观大点图查看子方向划分，点击任意子方向可逐级下钻检查论文；确认无误后点击认可，即可自动重排文件夹并建立持久对应。
-              </p>
-            </div>
-          </div>
 
-          <div className="roadmap-approval-controls">
-            <label className="roadmap-reorg-toggle">
+            <label className="rm-draft-check">
               <input
                 type="checkbox"
                 checked={roadmap.applyFolders}
@@ -1454,8 +1719,8 @@ export default function RoadmapView({
                 }
               />
               <span>
-                同步重排子文件夹（{plan.newFolders.length} 个目录，移动{" "}
-                {plan.changedCount} 篇）
+                重排子文件夹 ({plan.newFolders.length} 目录 ·{" "}
+                {plan.changedCount} 篇)
               </span>
             </label>
 
@@ -1470,65 +1735,65 @@ export default function RoadmapView({
                   className={roadmap.folderDepth !== 2 ? "active" : ""}
                   onClick={() => onChangeDraft({ ...roadmap, folderDepth: 1 })}
                 >
-                  按一级子方向 ({stages.length})
+                  一级 ({stages.length})
                 </button>
                 <button
                   type="button"
                   className={roadmap.folderDepth === 2 ? "active" : ""}
                   onClick={() => onChangeDraft({ ...roadmap, folderDepth: 2 })}
                 >
-                  按二级细分 ({allClusters.length})
+                  二级 ({allClusters.length})
                 </button>
               </div>
             )}
 
             <button
               type="button"
-              className="roadmap-diff-btn"
+              className="rm-draft-preview-btn"
               onClick={() => setShowDiff((v) => !v)}
             >
-              <FolderSync size={14} />
-              {showDiff ? "收起目录预览" : "预览目录结构"}
+              <FolderSync size={13} />
+              {showDiff ? "收起预览" : "预览目录"}
               <ChevronDown
-                size={13}
+                size={12}
                 style={{
                   transform: showDiff ? "rotate(180deg)" : undefined,
                 }}
               />
             </button>
 
-            <div className="roadmap-approval-btns">
+            <div className="rm-draft-actions">
               {isDraft ? (
                 <button
                   type="button"
-                  className="quiet-btn"
+                  className="rm-draft-ghost"
                   onClick={onDiscardDraft}
                 >
-                  放弃草稿
+                  放弃
                 </button>
               ) : (
                 <button
                   type="button"
-                  className="quiet-btn"
+                  className="rm-draft-ghost"
                   onClick={() => {
                     setEditing(false);
                     setEditingPaperId("");
                   }}
                 >
-                  完成编辑
+                  取消
                 </button>
               )}
               <button
                 type="button"
-                className="primary"
+                className="rm-draft-approve"
                 onClick={() => {
                   onApprove(roadmap);
                   setEditing(false);
                   setEditingPaperId("");
                 }}
               >
-                <Check size={15} />
-                {isDraft ? "认可并应用路线图" : "保存并应用变更"}
+                <Check size={13} />
+                {isDraft ? "认可并应用路线图" : "保存并应用"}
               </button>
             </div>
           </div>
@@ -1574,211 +1839,25 @@ export default function RoadmapView({
         </div>
       )}
 
-      {/* Executive Overview Header */}
-      <section className="roadmap-hero">
-        <div className="roadmap-hero-main">
-          <div className="roadmap-hero-eyebrow">
-            <span className="roadmap-bound-pill">
-              <Compass size={13} />
-              {roadmap.status === "approved" ? "已绑定路线图" : "路线图草稿"}
-            </span>
-            <button
-              type="button"
-              className="roadmap-folder-chip"
-              onClick={() => onOpenFolder(roadmap.folder)}
-            >
-              <Folder size={13} />
-              {roadmap.folder}
-            </button>
-            <span className="roadmap-stat-pill">
-              {stages.length} 个子方向 · {allClusters.length} 个细分专题 ·{" "}
-              {stats.total} 篇论文
-            </span>
-          </div>
-
-          {editing ? (
-            <div className="roadmap-hero-edit">
-              <input
-                className="roadmap-title-input"
-                aria-label="路线图标题"
-                value={roadmap.title}
-                onChange={(e) =>
-                  onChangeDraft({ ...roadmap, title: e.target.value })
-                }
-              />
-              <textarea
-                className="roadmap-overview-input"
-                aria-label="路线图综述"
-                rows={2}
-                value={roadmap.overview}
-                onChange={(e) =>
-                  onChangeDraft({ ...roadmap, overview: e.target.value })
-                }
-              />
-            </div>
-          ) : (
-            <>
-              <h1>{roadmap.title}</h1>
-              <p className="roadmap-overview">{roadmap.overview}</p>
-            </>
-          )}
-
-          {roadmap.readingAdvice && (
-            <div className="roadmap-advice">
-              <Sparkles size={14} />
-              <span>{roadmap.readingAdvice}</span>
-            </div>
-          )}
-        </div>
-
-        <div className="roadmap-hero-side">
-          <div className="roadmap-progress-card">
-            <div className="roadmap-progress-head">
-              <span>精读进度</span>
-              <strong>{stats.pct}%</strong>
-            </div>
-            <div className="roadmap-progress-track">
-              <div
-                className="roadmap-progress-fill"
-                style={{ width: `${stats.pct}%` }}
-              />
-            </div>
-            <div className="roadmap-progress-meta">
-              <span>
-                已读 {stats.read} / {stats.total} 篇
-              </span>
-              <span>
-                必读 {stats.mustRead} / {stats.mustTotal} 篇
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Unmapped New Papers Alert */}
+      {/* Unmapped New Papers Alert (Slim single line) */}
       {unmappedPapers.length > 0 && (
         <div className="roadmap-unmapped-bar">
           <span>
-            <Sparkles size={15} />
-            检测到该文件夹新增了 <strong>{unmappedPapers.length}</strong>{" "}
-            篇尚未纳入路线图的文献
+            <Sparkles size={14} />
+            新增 <strong>{unmappedPapers.length}</strong> 篇未纳入路线图
           </span>
           <div className="roadmap-unmapped-actions">
             <button type="button" onClick={appendUnmappedPapers}>
-              <Plus size={14} />
-              一键追加到末尾方向
+              <Plus size={13} />
+              追加到末尾
             </button>
             <button type="button" onClick={onOpenGenerator}>
-              <Sparkles size={14} />多 Agent 重新规划
+              <Sparkles size={13} />
+              重新规划
             </button>
           </div>
         </div>
       )}
-
-      {/* Control Strip */}
-      <div className="roadmap-controls">
-        <div
-          className="roadmap-segmented"
-          role="tablist"
-          aria-label="路线图浏览模式"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "map"}
-            className={viewMode === "map" ? "active" : ""}
-            onClick={() => setViewMode("map")}
-          >
-            <MapIcon size={14} />
-            层级导图
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "outline"}
-            className={viewMode === "outline" ? "active" : ""}
-            onClick={() => setViewMode("outline")}
-          >
-            <FolderTreeIcon size={14} />
-            全量目录树
-          </button>
-        </div>
-
-        <label className="roadmap-search">
-          <Search size={13} />
-          <input
-            value={rmQuery}
-            onChange={(e) => setRmQuery(e.target.value)}
-            placeholder={`搜索全部 ${stats.total} 篇论文或专题…`}
-            aria-label="在路线图中搜索论文"
-          />
-          {rmQuery && (
-            <button
-              type="button"
-              className="tiny-btn"
-              aria-label="清空路线图搜索"
-              onClick={() => setRmQuery("")}
-            >
-              <X size={12} />
-            </button>
-          )}
-        </label>
-
-        <div className="roadmap-toolbar-actions">
-          <button
-            type="button"
-            className={"desk-control " + (editing ? "active" : "")}
-            onClick={() => {
-              setEditing((v) => !v);
-              setEditingPaperId("");
-            }}
-          >
-            <Edit3 size={14} />
-            {editing ? "退出编辑" : "微调编排"}
-          </button>
-          <button
-            type="button"
-            className="desk-control"
-            onClick={onOpenGenerator}
-          >
-            <Sparkles size={14} />
-            重新规划
-          </button>
-          <button type="button" className="desk-control" onClick={copyMarkdown}>
-            <Copy size={14} />
-            导出 Markdown
-          </button>
-          {roadmap.reorganizationBackup && !isDraft && (
-            <button
-              type="button"
-              className="desk-control"
-              onClick={onRestoreFolders}
-              title="还原认可前该文件夹的原始目录结构"
-            >
-              <RotateCcw size={14} />
-              还原目录
-            </button>
-          )}
-          {!isDraft && (
-            <button
-              type="button"
-              className="desk-control roadmap-danger-btn"
-              title="解除此文件夹的路线图绑定"
-              onClick={onDeleteRoadmap}
-            >
-              <Trash2 size={14} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="desk-control"
-            onClick={onBackToTable}
-          >
-            <Layers size={14} />
-            文献列表
-          </button>
-        </div>
-      </div>
 
       {/* Global Search Mode */}
       {searchMatches ? (
