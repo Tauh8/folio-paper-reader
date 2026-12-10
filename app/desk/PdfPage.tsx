@@ -117,10 +117,21 @@ export default function PdfPage(props: Props) {
             ".canvasWrapper canvas",
           ) as HTMLCanvasElement | null;
         if (!page || !canvas || !pv.div.isConnected) return;
+        const renderedScale = pv.scale;
+        const expectedScale = Math.round(fit * factor * 100) / 100;
+        const renderedZoom =
+          Math.abs(renderedScale - expectedScale) <= 0.02
+            ? Math.round(factor * 100)
+            : Math.round((renderedScale / fit) * 100);
         const slot = pv.div as HTMLDivElement;
         const smart = latest.current.smart;
         const old = slot.querySelector<HTMLElement>(".paper-selection");
-        if (old && old.dataset.smart === String(smart)) return;
+        if (
+          old &&
+          old.dataset.smart === String(smart) &&
+          old.dataset.zoom === String(renderedZoom)
+        )
+          return;
         const job = (jobs.get(slot) ?? 0) + 1;
         jobs.set(slot, job);
         let data = cache.get(n);
@@ -132,7 +143,12 @@ export default function PdfPage(props: Props) {
           cache.set(n, data);
         }
         const { layout, regions } = await data;
-        if (ac.signal.aborted || jobs.get(slot) !== job || !canvas.isConnected)
+        if (
+          ac.signal.aborted ||
+          jobs.get(slot) !== job ||
+          !canvas.isConnected ||
+          Math.abs(pv.scale - renderedScale) > 0.001
+        )
           return;
         const base = page.getViewport({ scale: 1 });
         const order = smart
@@ -158,7 +174,12 @@ export default function PdfPage(props: Props) {
           viewport: pv.viewport,
         });
         await tl.render();
-        if (ac.signal.aborted || jobs.get(slot) !== job || !canvas.isConnected)
+        if (
+          ac.signal.aborted ||
+          jobs.get(slot) !== job ||
+          !canvas.isConnected ||
+          Math.abs(pv.scale - renderedScale) > 0.001
+        )
           return;
         const frag = document.createDocumentFragment();
         const equations = regions.filter(
@@ -240,7 +261,7 @@ export default function PdfPage(props: Props) {
               String(scales[i]),
             );
         });
-        el.dataset.zoom = String(Math.round(factor * 100));
+        el.dataset.zoom = String(renderedZoom);
         summary.set(n, [layout.columns, !!order.length]);
         if (v.currentPageNumber === n)
           latest.current.onLayout(layout.columns, !!order.length);

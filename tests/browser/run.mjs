@@ -244,6 +244,7 @@ async function marginalNotes() {
   await page.reload();
   await note.waitFor();
   assert.equal((await note.textContent()).replaceAll("\n", ""), sample);
+  await page.locator(".paper-selection [data-line]").first().waitFor();
   await page.getByRole("button", { name: "放大", exact: true }).click();
   await page.waitForFunction(
     () =>
