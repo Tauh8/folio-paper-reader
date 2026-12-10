@@ -192,6 +192,25 @@ export default function NotebookMindMap({
     editing,
   ]);
 
+  // Gently scroll the newly selected stage/cluster card into view inside the canvas viewport
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const selector = selectedClusterId
+      ? `[data-nlm-cluster="${selectedClusterId}"]`
+      : selectedStageId
+        ? `[data-nlm-stage="${selectedStageId}"]`
+        : "";
+    if (!selector) return;
+    const target = vp.querySelector<HTMLElement>(selector);
+    if (!target) return;
+    target.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+      inline: "center",
+    });
+  }, [selectedStageId, selectedClusterId]);
+
   const activeHoverStage = hoveredStageId || selectedStageId;
   const activeHoverCluster = hoveredClusterId || selectedClusterId;
   const rootPct = totalPapers

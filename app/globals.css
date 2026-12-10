@@ -7536,8 +7536,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   border: 1px solid rgba(15, 23, 42, 0.08);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
   overflow: hidden;
-  min-height: 540px;
-  max-height: 76vh;
+  height: clamp(540px, 70vh, 720px);
   display: flex;
   flex-direction: column;
 }
@@ -7545,7 +7544,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   flex: 1;
   overflow: auto;
   cursor: grab;
-  padding: 36px 40px 76px;
+  padding: 24px 32px 68px;
 }
 .nlm-viewport:active {
   cursor: grabbing;
@@ -7605,17 +7604,17 @@ html[data-desktop-platform][data-desktop-focused="false"]
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 11px;
 }
 .nlm-branch-row {
   display: flex;
   align-items: center;
-  gap: 82px;
+  gap: 78px;
 }
 .nlm-children-col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 9px;
 }
 .nlm-node-anchor-wrap {
   display: flex;
@@ -7705,14 +7704,15 @@ html[data-desktop-platform][data-desktop-focused="false"]
 }
 
 .nlm-stage-card {
-  width: 274px;
-  padding: 14px 16px 13px;
+  width: 268px;
+  padding: 11px 15px 10px;
+  gap: 5px;
 }
 .nlm-cluster-card {
-  width: 252px;
-  padding: 12px 14px 11px;
+  width: 246px;
+  padding: 10px 13px 9px;
   border-radius: 14px;
-  gap: 5px;
+  gap: 4px;
 }
 
 .nlm-card-top {
@@ -7769,10 +7769,10 @@ html[data-desktop-platform][data-desktop-focused="false"]
 .nlm-card-desc {
   margin: 0;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
   color: #64748b;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -7915,7 +7915,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
     0 2px 8px rgba(15, 23, 42, 0.04),
     0 12px 30px rgba(15, 23, 42, 0.05);
   overflow: hidden;
-  max-height: 76vh;
+  height: clamp(540px, 70vh, 720px);
 }
 .nlm-drawer-head {
   flex: none;
