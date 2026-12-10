@@ -597,6 +597,7 @@ export function RoadmapGeneratorDialog({
 export default function RoadmapView({
   roadmap: rawRoadmap,
   papers,
+  existingFolders = [],
   titles,
   visits,
   stars,
@@ -616,6 +617,7 @@ export default function RoadmapView({
 }: {
   roadmap: FolderRoadmap;
   papers: Paper[];
+  existingFolders?: string[];
   titles: Record<string, string>;
   visits: Record<string, { page: number; time: number }>;
   stars: string[];
@@ -1938,6 +1940,9 @@ export default function RoadmapView({
                       activeCluster,
                     )
                   : stageFolderPath(roadmap.folder, activeStage);
+              const folderExists = existingFolders.includes(targetFolder);
+              const targetFolderLeaf =
+                targetFolder.split(" / ").pop() || targetFolder;
 
               return (
                 <aside
@@ -2021,15 +2026,31 @@ export default function RoadmapView({
                           </button>
                         ))}
                       </div>
-                      <button
-                        type="button"
-                        className="nlm-drawer-folder-btn"
-                        onClick={() => onOpenFolder(targetFolder)}
-                        title={`查看文件夹：${targetFolder}`}
-                      >
-                        <Folder size={12} />
-                        <span>{targetFolder.split(" / ").pop()}</span>
-                      </button>
+                      {folderExists ? (
+                        <button
+                          type="button"
+                          className="nlm-drawer-folder-btn"
+                          onClick={() => onOpenFolder(targetFolder)}
+                          title={`打开子文件夹：${targetFolder}`}
+                        >
+                          <Folder size={12} />
+                          <span>{targetFolderLeaf}</span>
+                        </button>
+                      ) : roadmap.applyFolders ? (
+                        <button
+                          type="button"
+                          className="nlm-drawer-folder-btn pending"
+                          onClick={() =>
+                            notify(
+                              `认可并应用路线图后，将自动创建「${targetFolderLeaf}」并归入当前 ${rawDrawerNodes.length} 篇论文`,
+                            )
+                          }
+                          title={`待应用目录：${targetFolder}（点击认可并应用路线图后自动创建）`}
+                        >
+                          <Folder size={12} />
+                          <span>拟建 · {targetFolderLeaf}</span>
+                        </button>
+                      ) : null}
                     </div>
                   </header>
 

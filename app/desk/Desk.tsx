@@ -1330,6 +1330,7 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                     }
                     roadmap={activeRoadmap}
                     papers={roadmapFolderPapers}
+                    existingFolders={folders}
                     titles={titles}
                     visits={state.visits}
                     stars={state.stars}
@@ -1338,6 +1339,12 @@ function Workspace({ catalog, ready }: { catalog?: Catalog; ready: boolean }) {
                     onClearFocus={() => setFocusPaperId("")}
                     onOpenPaper={(p) => open(p)}
                     onOpenFolder={(f) => {
+                      if (!folders.includes(f)) {
+                        notify(
+                          "该子文件夹尚未创建，请先点击「认可并应用路线图」完成目录重排",
+                        );
+                        return;
+                      }
                       setViewMode("table");
                       library("folder:" + f);
                     }}
