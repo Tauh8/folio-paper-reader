@@ -1,8 +1,7 @@
 "use client";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowRight,
   ArrowUp,
   BookOpen,
@@ -29,6 +28,7 @@ import {
 } from "lucide-react";
 import type { Paper, Source } from "./data";
 import { Modal } from "./Dialogs";
+import NotebookMindMap from "./NotebookMindMap";
 import {
   PRIORITY_LABELS,
   ROLE_LABELS,
@@ -43,7 +43,6 @@ import {
   roadmapToMarkdown,
   stageFolderPath,
   type FolderRoadmap,
-  type HierarchyEdge,
   type RoadmapCluster,
   type RoadmapNode,
   type RoadmapPriority,
@@ -594,230 +593,6 @@ export function RoadmapGeneratorDialog({
   );
 }
 
-type SvgEdgeGeom = {
-  key: string;
-  d: string;
-  mx: number;
-  my: number;
-  edge: HierarchyEdge;
-};
-
-/**
- * Clean, airy tiered node graph for Macro Sub-fields (Level 0) and Meso Sub-topics (Level 1).
- * SVG connectors are strictly drawn BEHIND the cards (z-index: 1 vs cards z-index: 2)
- * and routed cleanly between card borders across wide gutters — never slicing across card text.
- */
-function HierarchyNodeGraph({
-  edges,
-  hoveredId,
-  canvasKey,
-  nodeIds,
-  renderCard,
-}: {
-  edges: HierarchyEdge[];
-  hoveredId: string;
-  canvasKey: string;
-  nodeIds: string[];
-  renderCard: (
-    id: string,
-    dimmed: boolean,
-    connected: boolean,
-  ) => React.ReactNode;
-}) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  const [paths, setPaths] = useState<SvgEdgeGeom[]>([]);
-
-  const related = useMemo(() => {
-    if (!hoveredId) return null;
-    const set = new Set<string>([hoveredId]);
-    for (const e of edges) {
-      if (e.from === hoveredId) set.add(e.to);
-      if (e.to === hoveredId) set.add(e.from);
-    }
-    return set;
-  }, [hoveredId, edges]);
-
-  useLayoutEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-
-    function measure() {
-      const container = hostRef.current;
-      if (!container) return;
-      const box = container.getBoundingClientRect();
-      const w = container.scrollWidth;
-      const h = container.scrollHeight;
-      setSize({ w, h });
-
-      const elById = new Map<string, HTMLElement>();
-      container
-        .querySelectorAll<HTMLElement>("[data-rm-node-id]")
-        .forEach((el) => {
-          const nid = el.dataset.rmNodeId;
-          if (nid) elById.set(nid, el);
-        });
-
-      const next: SvgEdgeGeom[] = [];
-      for (const edge of edges) {
-        const aEl = elById.get(edge.from);
-        const bEl = elById.get(edge.to);
-        if (!aEl || !bEl) continue;
-        const a = aEl.getBoundingClientRect();
-        const b = bEl.getBoundingClientRect();
-
-        const ax0 = a.left - box.left;
-        const ax1 = a.right - box.left;
-        const axc = (ax0 + ax1) / 2;
-        const ay0 = a.top - box.top;
-        const ay1 = a.bottom - box.top;
-        const ayc = (ay0 + ay1) / 2;
-
-        const bx0 = b.left - box.left;
-        const bx1 = b.right - box.left;
-        const bxc = (bx0 + bx1) / 2;
-        const by0 = b.top - box.top;
-        const by1 = b.bottom - box.top;
-        const byc = (by0 + by1) / 2;
-
-        const sameRow =
-          Math.abs(ayc - byc) < Math.min(a.height, b.height) * 0.55;
-        let d: string;
-        let mx: number;
-        let my: number;
-
-        if (sameRow && bx0 >= ax1 - 4) {
-          // Left -> Right across clean horizontal gutter
-          const dx = Math.max(24, (bx0 - ax1) * 0.5);
-          d = `M ${ax1} ${ayc} C ${ax1 + dx} ${ayc}, ${bx0 - dx} ${byc}, ${bx0 - 5} ${byc}`;
-          mx = (ax1 + bx0) / 2;
-          my = (ayc + byc) / 2;
-        } else if (sameRow && ax0 >= bx1 - 4) {
-          // Right -> Left across clean horizontal gutter
-          const dx = Math.max(24, (ax0 - bx1) * 0.5);
-          d = `M ${ax0} ${ayc} C ${ax0 - dx} ${ayc}, ${bx1 + dx} ${byc}, ${bx1 + 5} ${byc}`;
-          mx = (ax0 + bx1) / 2;
-          my = (ayc + byc) / 2;
-        } else if (by0 >= ay1 - 4) {
-          // Top row -> Bottom row across clean vertical gutter
-          const dy = Math.max(26, (by0 - ay1) * 0.55);
-          d = `M ${axc} ${ay1} C ${axc} ${ay1 + dy}, ${bxc} ${by0 - dy}, ${bxc} ${by0 - 5}`;
-          mx = (axc + bxc) / 2;
-          my = (ay1 + by0) / 2;
-        } else {
-          // Bottom row -> Top row gentle return curve
-          const dy = Math.max(26, (ay0 - by1) * 0.55);
-          d = `M ${axc} ${ay0} C ${axc} ${ay0 - dy}, ${bxc} ${by1 + dy}, ${bxc} ${by1 + 5}`;
-          mx = (axc + bxc) / 2;
-          my = (ay0 + by1) / 2;
-        }
-        next.push({ key: `${edge.from}->${edge.to}`, d, mx, my, edge });
-      }
-      setPaths(next);
-    }
-
-    measure();
-    const frame = requestAnimationFrame(measure);
-    const ro = new ResizeObserver(() => measure());
-    ro.observe(host);
-    host
-      .querySelectorAll<HTMLElement>("[data-rm-node-id]")
-      .forEach((el) => ro.observe(el));
-    return () => {
-      cancelAnimationFrame(frame);
-      ro.disconnect();
-    };
-  }, [edges, canvasKey, nodeIds.length]);
-
-  const colCount =
-    nodeIds.length <= 2 ? nodeIds.length : nodeIds.length === 4 ? 2 : 3;
-
-  return (
-    <div className="rm-map-canvas" ref={hostRef}>
-      {size.w > 0 && paths.length > 0 && (
-        <svg
-          className="rm-map-svg"
-          width={size.w}
-          height={size.h}
-          aria-hidden="true"
-        >
-          <defs>
-            {(["prerequisite", "extends", "compares", "applies"] as const).map(
-              (rel) => (
-                <marker
-                  key={rel}
-                  id={`rm-harrow-${rel}`}
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path
-                    d="M 1 1.5 L 8.5 5 L 1 8.5 z"
-                    className={`rm-arrow-fill rel-${rel}`}
-                  />
-                </marker>
-              ),
-            )}
-          </defs>
-          {paths.map(({ key, d, mx, my, edge }) => {
-            const emphasized =
-              !!hoveredId && (edge.from === hoveredId || edge.to === hoveredId);
-            const dimmed = !!hoveredId && !emphasized;
-            return (
-              <g
-                key={key}
-                className={
-                  `rm-edge rel-${edge.relation} ` +
-                  (emphasized ? "emphasized" : dimmed ? "dimmed" : "")
-                }
-              >
-                <path d={d} markerEnd={`url(#rm-harrow-${edge.relation})`} />
-                {emphasized && edge.label && (
-                  <g transform={`translate(${mx}, ${my})`}>
-                    <rect
-                      x={-Math.max(36, edge.label.length * 6.5)}
-                      y={-11}
-                      width={Math.max(72, edge.label.length * 13)}
-                      height={22}
-                      rx={11}
-                      className="rm-edge-pill"
-                    />
-                    <text
-                      textAnchor="middle"
-                      dy="0.35em"
-                      className="rm-edge-text"
-                    >
-                      {edge.label}
-                    </text>
-                  </g>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-      )}
-
-      <div
-        className="rm-map-grid"
-        style={
-          {
-            "--map-cols": colCount,
-          } as React.CSSProperties
-        }
-      >
-        {nodeIds.map((id) => {
-          const dimmed = !!related && !related.has(id);
-          const connected = !!related && related.has(id) && hoveredId !== id;
-          return renderCard(id, dimmed, connected);
-        })}
-      </div>
-    </div>
-  );
-}
-
 export default function RoadmapView({
   roadmap: rawRoadmap,
   papers,
@@ -915,14 +690,18 @@ export default function RoadmapView({
   const [selectedClusterId, setSelectedClusterId] = useState(
     () => computeInitialFocus().clusterId,
   );
+  const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>(
+    () => {
+      const f = computeInitialFocus();
+      return f.stageId ? { [f.stageId]: true } : {};
+    },
+  );
   const [filter, setFilter] = useState<"all" | "must" | "unread">("all");
   const [rmQuery, setRmQuery] = useState("");
   const [editing, setEditing] = useState(false);
   const [editingPaperId, setEditingPaperId] = useState("");
   const [showDiff, setShowDiff] = useState(false);
   const [showAllDiff, setShowAllDiff] = useState(false);
-  const [hoveredMacroId, setHoveredMacroId] = useState("");
-  const [hoveredClusterId, setHoveredClusterId] = useState("");
   const [collapsedTree, setCollapsedTree] = useState<Record<string, boolean>>(
     {},
   );
@@ -1174,29 +953,34 @@ export default function RoadmapView({
     if (!target) return;
     setRmQuery("");
     setViewMode("map");
+    setExpandedStages((old) => ({ ...old, [target.stageId]: true }));
     setSelectedStageId(target.stageId);
     setSelectedClusterId(target.clusterId || "");
     setHighlightPaperId(paperId);
   }
 
   function openStage(stageId: string) {
-    const stClusters = clustersByStage.get(stageId) ?? [];
     setSelectedStageId(stageId);
-    // If a sub-field only has 1 cluster (e.g. small folder), jump straight to its paper reading path!
-    if (stClusters.length === 1) {
-      setSelectedClusterId(stClusters[0].id);
-    } else {
-      setSelectedClusterId("");
-    }
-    setHoveredMacroId("");
-    setHoveredClusterId("");
+    setSelectedClusterId("");
+    setExpandedStages((old) => ({ ...old, [stageId]: true }));
   }
 
   function openCluster(stageId: string, clusterId: string) {
     setSelectedStageId(stageId);
     setSelectedClusterId(clusterId);
-    setHoveredMacroId("");
-    setHoveredClusterId("");
+    setExpandedStages((old) => ({ ...old, [stageId]: true }));
+  }
+
+  function toggleStageBranch(stageId: string) {
+    setExpandedStages((old) => ({ ...old, [stageId]: !old[stageId] }));
+  }
+
+  function toggleAllBranches(expand: boolean) {
+    const next: Record<string, boolean> = {};
+    if (expand) {
+      for (const s of stages) next[s.id] = true;
+    }
+    setExpandedStages(next);
   }
 
   function filterNode(n: RoadmapNode): boolean {
@@ -1813,549 +1597,137 @@ export default function RoadmapView({
           )}
         </section>
       ) : viewMode === "map" ? (
-        /* ==============================================================
-           3-LEVEL SEMANTIC-ZOOM INTERACTIVE RESEARCH MAP
-           Level 0: Macro Sub-fields Big-Node Map
-           Level 1: Meso Sub-topics Big-Node Map inside a Sub-field
-           Level 2: Focused Paper Reading Path inside a Sub-topic
-           ============================================================== */
-        <div className="rm-zoom-container">
-          {/* Interactive Breadcrumb & Level Navigation */}
-          <nav className="rm-breadcrumb" aria-label="路线图层级导航">
-            <div className="rm-crumbs">
-              <button
-                type="button"
-                className={!activeStage ? "current" : ""}
-                onClick={() => {
-                  setSelectedStageId("");
-                  setSelectedClusterId("");
-                }}
-              >
-                <Compass size={13} />
-                全景子方向 ({stages.length})
-              </button>
-              {activeStage && (
-                <>
-                  <ChevronRight size={13} className="rm-crumb-sep" />
-                  <button
-                    type="button"
-                    className={!activeCluster ? "current" : ""}
-                    onClick={() => setSelectedClusterId("")}
-                  >
-                    {String(activeStage.order).padStart(2, "0")}{" "}
-                    {activeStage.title} (
-                    {(nodesByStage.get(activeStage.id) ?? []).length})
-                  </button>
-                </>
-              )}
-              {activeStage && activeCluster && (
-                <>
-                  <ChevronRight size={13} className="rm-crumb-sep" />
-                  <span className="rm-crumb-leaf">
-                    {activeStage.order}.{activeCluster.order}{" "}
-                    {activeCluster.title} (
-                    {(nodesByCluster.get(activeCluster.id) ?? []).length})
-                  </span>
-                </>
-              )}
-            </div>
+        <div
+          className={
+            "nlm-workspace-split " + (activeStage ? "with-drawer" : "")
+          }
+        >
+          <NotebookMindMap
+            roadmap={roadmap}
+            stages={stages}
+            clustersByStage={clustersByStage}
+            nodesByStage={nodesByStage}
+            nodesByCluster={nodesByCluster}
+            visits={visits}
+            totalPapers={stats.total}
+            readPapers={stats.read}
+            expandedStages={expandedStages}
+            selectedStageId={selectedStageId}
+            selectedClusterId={selectedClusterId}
+            editing={editing}
+            onToggleStage={toggleStageBranch}
+            onToggleAll={toggleAllBranches}
+            onSelectStage={openStage}
+            onSelectCluster={openCluster}
+            onAddStage={addStage}
+            onRemoveStage={removeStage}
+            onUpdateStage={updateStage}
+            onUpdateCluster={updateCluster}
+          />
 
-            {activeStage && !activeCluster && (
-              <div className="rm-sibling-pills">
-                {stages.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={
-                      `accent-${s.accent} ` +
-                      (s.id === activeStage.id ? "current" : "")
-                    }
-                    onClick={() => openStage(s.id)}
-                  >
-                    {String(s.order).padStart(2, "0")} {s.title}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {activeStage && activeCluster && (
-              <div className="rm-sibling-pills">
-                {(clustersByStage.get(activeStage.id) ?? []).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className={
-                      `accent-${activeStage.accent} ` +
-                      (c.id === activeCluster.id ? "current" : "")
-                    }
-                    onClick={() => openCluster(activeStage.id, c.id)}
-                  >
-                    {activeStage.order}.{c.order} {c.title}
-                  </button>
-                ))}
-              </div>
-            )}
-          </nav>
-
-          {/* LEVEL 0: MACRO SUB-FIELD BIG-NODE GRAPH */}
-          {!activeStage ? (
-            <div className="rm-level-macro">
-              <div className="rm-level-hint">
-                <span>
-                  点击任意<strong>子方向大节点</strong>
-                  展开其内部细分方向；悬停可查看子方向之间的演进与支撑脉络
-                </span>
-                {editing && stages.length < 8 && (
-                  <button
-                    type="button"
-                    className="desk-control"
-                    onClick={addStage}
-                  >
-                    <Plus size={13} />
-                    新增子方向
-                  </button>
-                )}
-              </div>
-
-              <HierarchyNodeGraph
-                edges={roadmap.stageEdges ?? []}
-                hoveredId={hoveredMacroId}
-                canvasKey={`macro:${stages.map((s) => s.id).join(",")}:${editing}`}
-                nodeIds={stages.map((s) => s.id)}
-                renderCard={(sid, dimmed, connected) => {
-                  const stage = stageById.get(sid);
-                  if (!stage) return null;
-                  const sNodes = nodesByStage.get(sid) ?? [];
-                  const sClusters = clustersByStage.get(sid) ?? [];
-                  const mustCount = sNodes.filter(
-                    (n) => n.priority === "must",
-                  ).length;
-                  const readCount = sNodes.filter(
-                    (n) => !!visits[n.paperId],
-                  ).length;
-                  const pct = sNodes.length
-                    ? Math.round((readCount / sNodes.length) * 100)
-                    : 0;
-                  const landmarks = sNodes
-                    .filter((n) => n.priority === "must")
-                    .slice(0, 2);
-                  const previewPapers = landmarks.length
-                    ? landmarks
-                    : sNodes.slice(0, 2);
-
-                  return (
-                    <article
-                      key={sid}
-                      data-rm-node-id={sid}
-                      className={
-                        `rm-macro-node accent-${stage.accent} ` +
-                        (dimmed ? "dimmed " : "") +
-                        (connected ? "connected " : "")
-                      }
-                      onMouseEnter={() => setHoveredMacroId(sid)}
-                      onMouseLeave={() =>
-                        setHoveredMacroId((cur) => (cur === sid ? "" : cur))
-                      }
-                    >
-                      <div className="rm-macro-top">
-                        <span className="roadmap-stage-num">
-                          {String(stage.order).padStart(2, "0")}
-                        </span>
-                        {editing ? (
-                          <input
-                            className="roadmap-stage-title-input"
-                            value={stage.title}
-                            aria-label="编辑子方向名称"
-                            onChange={(e) =>
-                              updateStage(sid, { title: e.target.value })
-                            }
-                          />
-                        ) : (
-                          <button
-                            type="button"
-                            className="rm-macro-title-btn"
-                            onClick={() => openStage(sid)}
-                          >
-                            <h2>{stage.title}</h2>
-                          </button>
-                        )}
-                        <span className="rm-count-pill">
-                          {sNodes.length} 篇
-                        </span>
-                        {editing && stages.length > 1 && (
-                          <button
-                            type="button"
-                            className="tiny-btn"
-                            aria-label="删除子方向"
-                            onClick={() => removeStage(sid)}
-                          >
-                            <X size={13} />
-                          </button>
-                        )}
-                      </div>
-
-                      {editing ? (
-                        <div className="rm-macro-edit-fields">
-                          <input
-                            className="roadmap-stage-summary-input"
-                            value={stage.folderName}
-                            aria-label="子文件夹名称"
-                            onChange={(e) =>
-                              updateStage(sid, { folderName: e.target.value })
-                            }
-                          />
-                          <input
-                            className="roadmap-stage-summary-input"
-                            value={stage.summary}
-                            aria-label="子方向简介"
-                            onChange={(e) =>
-                              updateStage(sid, { summary: e.target.value })
-                            }
-                          />
-                        </div>
-                      ) : (
-                        <p className="rm-macro-summary">{stage.summary}</p>
-                      )}
-
-                      {/* Interactive Sub-topic Chips Preview */}
-                      <div className="rm-macro-clusters">
-                        {sClusters.map((c) => {
-                          const cCount = (nodesByCluster.get(c.id) ?? [])
-                            .length;
-                          return (
-                            <button
-                              key={c.id}
-                              type="button"
-                              className="rm-subtopic-chip"
-                              onClick={() => openCluster(sid, c.id)}
-                              title={`直接进入细分专题：${c.title}`}
-                            >
-                              <span>
-                                {stage.order}.{c.order} {c.title}
-                              </span>
-                              <small>{cCount}</small>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* Landmark Paper Quick Access */}
-                      {previewPapers.length > 0 && (
-                        <div className="rm-macro-landmarks">
-                          <span className="rm-landmarks-label">代表必读</span>
-                          {previewPapers.map((n) => {
-                            const p = paperMap.get(n.paperId);
-                            if (!p) return null;
-                            return (
-                              <button
-                                key={p.id}
-                                type="button"
-                                className="rm-landmark-link"
-                                onClick={() => onOpenPaper(p)}
-                                title={`直接打开论文：${p.title}`}
-                              >
-                                <BookOpen size={11} />
-                                <span>{n.headline}</span>
-                                {p.year ? <small>{p.year}</small> : null}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      <div className="rm-macro-foot">
-                        <div className="rm-mini-progress">
-                          <div className="rm-mini-track">
-                            <div
-                              className="rm-mini-fill"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <span>
-                            已读 {readCount}/{sNodes.length}
-                            {mustCount ? ` · 必读 ${mustCount}` : ""}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="rm-drill-btn"
-                          onClick={() => openStage(sid)}
-                        >
-                          {sClusters.length > 1
-                            ? `展开 ${sClusters.length} 个细分方向`
-                            : "查看论文"}
-                          <ArrowRight size={13} />
-                        </button>
-                      </div>
-                    </article>
-                  );
-                }}
-              />
-            </div>
-          ) : !activeCluster ? (
-            /* LEVEL 1: MESO SUB-TOPICS BIG-NODE GRAPH INSIDE SELECTED SUB-FIELD */
+          {activeStage &&
             (() => {
               const stageClusters = clustersByStage.get(activeStage.id) ?? [];
-              const stageNodes = nodesByStage.get(activeStage.id) ?? [];
-              const stageMustNodes = stageNodes
-                .filter((n) => n.priority === "must")
-                .slice(0, 8);
-              const stageClusterEdges = (roadmap.clusterEdges ?? []).filter(
-                (e) =>
-                  clusterById.get(e.from)?.stageId === activeStage.id &&
-                  clusterById.get(e.to)?.stageId === activeStage.id,
-              );
-
-              return (
-                <div className="rm-level-meso">
-                  <header
-                    className={`rm-focus-header accent-${activeStage.accent}`}
-                  >
-                    <div className="rm-focus-left">
-                      <button
-                        type="button"
-                        className="rm-back-btn"
-                        onClick={() => setSelectedStageId("")}
-                      >
-                        <ArrowLeft size={14} />
-                        返回全景
-                      </button>
-                      <div>
-                        <div className="rm-focus-eyebrow">
-                          <span className="roadmap-stage-num">
-                            子方向 {String(activeStage.order).padStart(2, "0")}
-                          </span>
-                          <span className="rm-count-pill">
-                            {stageClusters.length} 个细分方向 ·{" "}
-                            {stageNodes.length} 篇论文
-                          </span>
-                        </div>
-                        <h2>{activeStage.title}</h2>
-                        <p>{activeStage.summary}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="roadmap-stage-folder"
-                      onClick={() =>
-                        onOpenFolder(
-                          stageFolderPath(roadmap.folder, activeStage),
-                        )
-                      }
-                    >
-                      <Folder size={13} />
-                      <span>{activeStage.folderName}</span>
-                      <ChevronRight size={12} />
-                    </button>
-                  </header>
-
-                  <div className="rm-level-hint">
-                    <span>
-                      点击任意<strong>细分子方向</strong>
-                      查看该专题下的全部论文精读脉络，或直接点击卡片内的代表论文开读
-                    </span>
-                  </div>
-
-                  <HierarchyNodeGraph
-                    edges={stageClusterEdges}
-                    hoveredId={hoveredClusterId}
-                    canvasKey={`meso:${activeStage.id}:${stageClusters.map((c) => c.id).join(",")}:${editing}`}
-                    nodeIds={stageClusters.map((c) => c.id)}
-                    renderCard={(cid, dimmed, connected) => {
-                      const cluster = clusterById.get(cid);
-                      if (!cluster) return null;
-                      const cNodes = nodesByCluster.get(cid) ?? [];
-                      const mustCount = cNodes.filter(
-                        (n) => n.priority === "must",
-                      ).length;
-                      const readCount = cNodes.filter(
-                        (n) => !!visits[n.paperId],
-                      ).length;
-                      const pct = cNodes.length
-                        ? Math.round((readCount / cNodes.length) * 100)
-                        : 0;
-                      const preview = cNodes.slice(0, 3);
-
-                      return (
-                        <article
-                          key={cid}
-                          data-rm-node-id={cid}
-                          className={
-                            `rm-meso-node accent-${activeStage.accent} ` +
-                            (dimmed ? "dimmed " : "") +
-                            (connected ? "connected " : "")
-                          }
-                          onMouseEnter={() => setHoveredClusterId(cid)}
-                          onMouseLeave={() =>
-                            setHoveredClusterId((cur) =>
-                              cur === cid ? "" : cur,
-                            )
-                          }
-                        >
-                          <div className="rm-macro-top">
-                            <span className="roadmap-stage-num">
-                              {activeStage.order}.{cluster.order}
-                            </span>
-                            {editing ? (
-                              <input
-                                className="roadmap-stage-title-input"
-                                value={cluster.title}
-                                aria-label="编辑细分子方向名称"
-                                onChange={(e) =>
-                                  updateCluster(cid, { title: e.target.value })
-                                }
-                              />
-                            ) : (
-                              <button
-                                type="button"
-                                className="rm-macro-title-btn"
-                                onClick={() => openCluster(activeStage.id, cid)}
-                              >
-                                <h3>{cluster.title}</h3>
-                              </button>
-                            )}
-                            <span className="rm-count-pill">
-                              {cNodes.length} 篇
-                            </span>
-                          </div>
-
-                          {editing ? (
-                            <input
-                              className="roadmap-stage-summary-input"
-                              value={cluster.summary}
-                              aria-label="编辑细分子方向简介"
-                              onChange={(e) =>
-                                updateCluster(cid, { summary: e.target.value })
-                              }
-                            />
-                          ) : (
-                            <p className="rm-macro-summary">
-                              {cluster.summary}
-                            </p>
-                          )}
-
-                          <div className="rm-meso-papers">
-                            {preview.map((n) => {
-                              const p = paperMap.get(n.paperId);
-                              if (!p) return null;
-                              return (
-                                <button
-                                  key={p.id}
-                                  type="button"
-                                  className="rm-landmark-link"
-                                  onClick={() => onOpenPaper(p)}
-                                >
-                                  <span className="rm-mini-ord">
-                                    #{String(n.order).padStart(2, "0")}
-                                  </span>
-                                  <span>{n.headline}</span>
-                                  {n.priority === "must" && <em>必读</em>}
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          <div className="rm-macro-foot">
-                            <div className="rm-mini-progress">
-                              <div className="rm-mini-track">
-                                <div
-                                  className="rm-mini-fill"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                              <span>
-                                已读 {readCount}/{cNodes.length}
-                                {mustCount ? ` · 必读 ${mustCount}` : ""}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              className="rm-drill-btn"
-                              onClick={() => openCluster(activeStage.id, cid)}
-                            >
-                              进入专题 ({cNodes.length})
-                              <ArrowRight size={13} />
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    }}
-                  />
-
-                  {/* Quick Must-Read Landmarks of this Sub-field */}
-                  {stageMustNodes.length > 0 && (
-                    <section className="rm-must-strip">
-                      <div className="rm-section-bar">
-                        <h3>
-                          <Sparkles size={14} />「{activeStage.title}
-                          」核心必读里程碑（
-                          {stageMustNodes.length} 篇）
-                        </h3>
-                      </div>
-                      <div className="rm-paper-list">
-                        {stageMustNodes.map((n, i) =>
-                          renderPaperRow(n, i, stageMustNodes.length, true),
-                        )}
-                      </div>
-                    </section>
-                  )}
-                </div>
-              );
-            })()
-          ) : (
-            /* LEVEL 2: FOCUSED PAPER READING PATH INSIDE SELECTED SUB-TOPIC */
-            (() => {
-              const rawClusterNodes =
-                nodesByCluster.get(activeCluster.id) ?? [];
-              const filteredNodes = rawClusterNodes.filter(filterNode);
-              const mustCount = rawClusterNodes.filter(
+              const rawDrawerNodes = activeCluster
+                ? (nodesByCluster.get(activeCluster.id) ?? [])
+                : (nodesByStage.get(activeStage.id) ?? []);
+              const filteredDrawerNodes = rawDrawerNodes.filter(filterNode);
+              const mustCount = rawDrawerNodes.filter(
                 (n) => n.priority === "must",
               ).length;
-              const unreadCount = rawClusterNodes.filter(
+              const unreadCount = rawDrawerNodes.filter(
                 (n) => !visits[n.paperId],
               ).length;
-              const stageClusters = clustersByStage.get(activeStage.id) ?? [];
+              const targetFolder =
+                activeCluster &&
+                roadmap.folderDepth === 2 &&
+                stageClusters.length > 1
+                  ? clusterFolderPath(
+                      roadmap.folder,
+                      activeStage,
+                      activeCluster,
+                    )
+                  : stageFolderPath(roadmap.folder, activeStage);
 
               return (
-                <div className="rm-level-micro">
-                  <header
-                    className={`rm-focus-header accent-${activeStage.accent}`}
-                  >
-                    <div className="rm-focus-left">
+                <aside
+                  className={`nlm-paper-drawer accent-${activeStage.accent}`}
+                  aria-label="专题论文精读列表"
+                >
+                  <header className="nlm-drawer-head">
+                    <div className="nlm-drawer-top">
+                      <div className="nlm-drawer-crumb">
+                        <span className="nlm-num-pill">
+                          {activeCluster
+                            ? `${activeStage.order}.${activeCluster.order}`
+                            : String(activeStage.order).padStart(2, "0")}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedClusterId("")}
+                        >
+                          {activeStage.title}
+                        </button>
+                        {activeCluster && (
+                          <>
+                            <ChevronRight size={12} />
+                            <b>{activeCluster.title}</b>
+                          </>
+                        )}
+                      </div>
                       <button
                         type="button"
-                        className="rm-back-btn"
-                        onClick={() =>
-                          stageClusters.length > 1
-                            ? setSelectedClusterId("")
-                            : setSelectedStageId("")
-                        }
+                        className="tiny-btn"
+                        aria-label="关闭论文抽屉"
+                        onClick={() => {
+                          setSelectedStageId("");
+                          setSelectedClusterId("");
+                        }}
                       >
-                        <ArrowLeft size={14} />
-                        {stageClusters.length > 1
-                          ? `返回「${activeStage.title}」`
-                          : "返回全景"}
+                        <X size={14} />
                       </button>
-                      <div>
-                        <div className="rm-focus-eyebrow">
-                          <span className="roadmap-stage-num">
-                            {activeStage.order}.{activeCluster.order}
-                          </span>
-                          <span className="rm-count-pill">
-                            {rawClusterNodes.length} 篇论文 · 必读 {mustCount}{" "}
-                            篇
-                          </span>
-                        </div>
-                        <h2>{activeCluster.title}</h2>
-                        <p>{activeCluster.summary}</p>
-                      </div>
                     </div>
 
-                    <div className="rm-micro-header-right">
+                    <h3>
+                      {activeCluster ? activeCluster.title : activeStage.title}
+                    </h3>
+                    <p>
+                      {activeCluster
+                        ? activeCluster.summary
+                        : activeStage.summary}
+                    </p>
+
+                    {stageClusters.length > 1 && (
+                      <div className="nlm-drawer-subtabs">
+                        <button
+                          type="button"
+                          className={!activeCluster ? "active" : ""}
+                          onClick={() => setSelectedClusterId("")}
+                        >
+                          全部 (
+                          {(nodesByStage.get(activeStage.id) ?? []).length})
+                        </button>
+                        {stageClusters.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={
+                              activeCluster?.id === c.id ? "active" : ""
+                            }
+                            onClick={() => openCluster(activeStage.id, c.id)}
+                          >
+                            {activeStage.order}.{c.order} {c.title} (
+                            {(nodesByCluster.get(c.id) ?? []).length})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="nlm-drawer-bar">
                       <div className="roadmap-filter-pills">
                         {(
                           [
-                            ["all", `全部 (${rawClusterNodes.length})`],
+                            ["all", `全部 (${rawDrawerNodes.length})`],
                             ["must", `必读 (${mustCount})`],
                             ["unread", `未读 (${unreadCount})`],
                           ] as const
@@ -2373,44 +1745,34 @@ export default function RoadmapView({
                       <button
                         type="button"
                         className="roadmap-stage-folder"
-                        onClick={() =>
-                          onOpenFolder(
-                            roadmap.folderDepth === 2 &&
-                              stageClusters.length > 1
-                              ? clusterFolderPath(
-                                  roadmap.folder,
-                                  activeStage,
-                                  activeCluster,
-                                )
-                              : stageFolderPath(roadmap.folder, activeStage),
-                          )
-                        }
+                        onClick={() => onOpenFolder(targetFolder)}
+                        title={`查看文件夹：${targetFolder}`}
                       >
-                        <Folder size={13} />
-                        <span>
-                          {roadmap.folderDepth === 2 && stageClusters.length > 1
-                            ? activeCluster.folderName
-                            : activeStage.folderName}
-                        </span>
+                        <Folder size={12} />
+                        <span>{targetFolder.split(" / ").pop()}</span>
                       </button>
                     </div>
                   </header>
 
-                  {filteredNodes.length ? (
-                    <div className="rm-paper-list">
-                      {filteredNodes.map((n, i) =>
-                        renderPaperRow(n, i, filteredNodes.length, false),
-                      )}
-                    </div>
-                  ) : (
-                    <div className="roadmap-lane-empty">
-                      当前筛选条件下该细分专题暂无论文。
-                    </div>
-                  )}
-                </div>
+                  <div className="nlm-drawer-list">
+                    {filteredDrawerNodes.length ? (
+                      filteredDrawerNodes.map((n, i) =>
+                        renderPaperRow(
+                          n,
+                          i,
+                          filteredDrawerNodes.length,
+                          !activeCluster && stageClusters.length > 1,
+                        ),
+                      )
+                    ) : (
+                      <div className="roadmap-lane-empty">
+                        当前筛选条件下暂无论文。
+                      </div>
+                    )}
+                  </div>
+                </aside>
               );
-            })()
-          )}
+            })()}
         </div>
       ) : (
         /* ==============================================================
