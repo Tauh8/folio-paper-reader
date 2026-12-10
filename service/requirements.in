@@ -1,4 +1,4 @@
-deepseek-harness-sdk==0.2.2rc2
+deepseek-harness-sdk==0.2.3a3
 pypdf>=7.2,<8
 pypdfium2>=5.15,<6
 reportlab>=5.1,<6
