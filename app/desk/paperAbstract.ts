@@ -1,3 +1,4 @@
+import { marginLineNumbers } from "./bodyLayout";
 import { fileGet, pageLayout, pdfLib, pdfOptions, type Paper } from "./data";
 import { libraryUrl } from "./marks";
 import { abstractSection } from "./pdfText";
@@ -7,8 +8,28 @@ async function firstAbstract(doc: PDFDocumentProxy) {
   let pages = "",
     contentOrder = "";
   for (let n = 1; n <= Math.min(2, doc.numPages); n++) {
-    const { order, content } = await pageLayout(await doc.getPage(n));
-    pages += "\n" + order.map((run) => run.prefix + run.item.str).join("");
+    const page = await doc.getPage(n);
+    const { order, content } = await pageLayout(page);
+    const lineNumbers = marginLineNumbers(
+      order,
+      page.getViewport({ scale: 1 }).width,
+    );
+    const cleanOrder = lineNumbers.size
+      ? order.filter((run) => !lineNumbers.has(run))
+      : order;
+    pages +=
+      "\n" +
+      cleanOrder
+        .map((run, i) => {
+          const prev = cleanOrder[i - 1];
+          const prefix = !prev
+            ? ""
+            : run.line !== prev.line || run.col !== prev.col
+              ? "\n"
+              : run.prefix;
+          return prefix + run.item.str;
+        })
+        .join("");
     contentOrder +=
       "\n" +
       content.items
