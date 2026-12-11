@@ -6,11 +6,11 @@
 ![Version](https://img.shields.io/badge/Version-0.3.0-111827.svg)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows%20(preview)-475569.svg)
 
-## 1 分钟快速了解 Folio
+## 快速了解 Folio
 
 > 聚焦相比 Zotero 等传统文献阅读器的四大差异化能力：**双栏 PDF 精准跨栏划词 & 学科翻译**、**多 Agent 无损研究路线图**、**Mermaid 流程图问答 & 原生 PDF 批注**、**外部 AI Agent Skill 自动理库**。
 
-https://github.com/user-attachments/assets/4499eaf8-ea86-41e2-85df-f41aca49101e
+![Folio 核心特色演示：双栏划词翻译、多 Agent 研究路线图、流程图与原生 PDF 批注、外部 AI Skill](docs/media/folio-demo.gif)
 
 ---
 
