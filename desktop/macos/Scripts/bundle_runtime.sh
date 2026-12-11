@@ -188,9 +188,74 @@ rm -rf \
   "${PY_SITE}"/reportlab/docs \
   "${PY_SITE}"/PIL/Tests
 
-# Strip __pycache__, bytecode, and type stubs (PYTHONDONTWRITEBYTECODE=1 at runtime)
+# Strip __pycache__, bytecode, and type stubs first
 find "${RUNTIME_DIR}" -type d -name "__pycache__" -prune -exec rm -rf {} +
 find "${RUNTIME_DIR}" -type f \( -name "*.pyc" -o -name "*.pyo" -o -name "*.pyi" \) -delete
+
+# Pack pure-Python stdlib into lib/python312.zip (compiled .pyc) to eliminate ~1,400 loose files.
+# This speeds up both Python startup and macOS CodeResources verification on first launch.
+echo "    Packing Python 3.12 stdlib into python312.zip and pre-compiling core bytecode..."
+PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "${BUNDLED_PY}" - "${PY_ROOT}" "${RUNTIME_DIR}" <<'PY'
+import compileall
+import os
+import py_compile
+import shutil
+import sys
+import zipfile
+from pathlib import Path
+
+py_root = Path(sys.argv[1])
+runtime_dir = Path(sys.argv[2])
+stdlib = py_root / "lib/python3.12"
+zip_path = py_root / "lib/python312.zip"
+
+keep_dirs = {"lib-dynload", "site-packages"}
+keep_files = {"os.py"}  # Keep os.py on disk so Python's site/prefix detection stays happy
+
+with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    for entry in sorted(stdlib.iterdir()):
+        if entry.name in keep_dirs or entry.name in keep_files:
+            continue
+        if entry.is_file() and entry.suffix == ".py":
+            pyc = entry.with_suffix(".pyc")
+            try:
+                py_compile.compile(str(entry), cfile=str(pyc), dfile=entry.name, optimize=0, doraise=True)
+                zf.write(pyc, arcname=entry.stem + ".pyc")
+                pyc.unlink(missing_ok=True)
+                entry.unlink()
+            except Exception:
+                pyc.unlink(missing_ok=True)
+        elif entry.is_dir():
+            packed_any = False
+            for py_file in sorted(entry.rglob("*.py")):
+                rel = py_file.relative_to(stdlib)
+                pyc = py_file.with_suffix(".pyc")
+                try:
+                    py_compile.compile(str(py_file), cfile=str(pyc), dfile=str(rel), optimize=0, doraise=True)
+                    zf.write(pyc, arcname=str(rel.with_suffix(".pyc")))
+                    pyc.unlink(missing_ok=True)
+                    packed_any = True
+                except Exception:
+                    pyc.unlink(missing_ok=True)
+            if packed_any:
+                shutil.rmtree(entry)
+
+# Pre-compile hot startup packages & service/*.py to .pyc so cold launch skips re-parsing
+hot_dirs = [
+    runtime_dir / "service",
+    stdlib / "site-packages/fastapi",
+    stdlib / "site-packages/starlette",
+    stdlib / "site-packages/uvicorn",
+    stdlib / "site-packages/pydantic",
+    stdlib / "site-packages/anyio",
+    stdlib / "site-packages/h11",
+    stdlib / "site-packages/click",
+    stdlib / "site-packages/filelock",
+]
+for d in hot_dirs:
+    if d.is_dir():
+        compileall.compile_dir(str(d), quiet=1, optimize=0)
+PY
 
 # Quick sanity check that bundled Python + Node execute cleanly with zero external deps
 SANITY_TMP="$(mktemp -d)"

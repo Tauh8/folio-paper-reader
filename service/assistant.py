@@ -10,10 +10,9 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import httpx
-from deepseek_harness import DeepSeekHarness
-from deepseek_harness.errors import HarnessError
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -58,7 +57,7 @@ class Run:
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     answer: Answer = field(default_factory=Answer)
     task: asyncio.Task | None = None
-    harness: DeepSeekHarness | None = None
+    harness: Any = None
     active: bool = True
     calls: int = 0
 
@@ -336,6 +335,8 @@ def execute(run):
                 ]
             )
         )
+        from deepseek_harness import DeepSeekHarness
+
         with DeepSeekHarness(
             profile="sdk-minimal",
             cwd=directory,
@@ -391,6 +392,8 @@ def prune():
 
 
 async def work(run):
+    from deepseek_harness.errors import HarnessError
+
     try:
         final = await asyncio.to_thread(execute, run)
         run.answer.finish("done", text=final)

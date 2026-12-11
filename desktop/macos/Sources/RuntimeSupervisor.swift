@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 struct RuntimeCheckItem {
     let label: String
@@ -77,8 +78,8 @@ final class RuntimeSupervisor {
             attemptId: attemptId
         )
 
-        // Fast-path: attach directly if Folio is already running on the configured local port.
-        if probeHealthy(url: envConfig.healthURL, timeout: 0.9) {
+        // Fast-path: attach directly if both web + library backend are already healthy on the local port.
+        if probeHealthy(url: envConfig.healthURL, timeout: 0.25) {
             ownsProcess = false
             emit(.ready(url: envConfig.webURL, attachedExisting: true), attemptId: attemptId)
             return
@@ -172,18 +173,18 @@ final class RuntimeSupervisor {
             return
         }
 
-        // Poll until the web + API stack reports healthy or the process exits.
-        let deadline = Date().addingTimeInterval(35.0)
+        // Poll until both web server and Python library service report healthy on /api/library/catalog.
+        let deadline = Date().addingTimeInterval(45.0)
         while Date() < deadline {
             if attemptId != activeAttemptId { return }
-            if probeHealthy(url: refreshedEnv.healthURL, timeout: 0.7) {
+            if probeHealthy(url: refreshedEnv.healthURL, timeout: 0.5) {
                 emit(.ready(url: refreshedEnv.webURL, attachedExisting: false), attemptId: attemptId)
                 return
             }
             if let proc = managedProcess, !proc.isRunning {
                 break
             }
-            Thread.sleep(forTimeInterval: 0.25)
+            Thread.sleep(forTimeInterval: 0.10)
         }
 
         let exitInfo = managedProcess.map { $0.isRunning ? "启动超时" : "进程已退出 (code \($0.terminationStatus))" } ?? "启动失败"
@@ -202,6 +203,10 @@ final class RuntimeSupervisor {
     }
 
     private func runOneShotInit(python: String, runtime: RuntimeCandidate) {
+        // Fast native initialization avoids spawning an extra Python interpreter on first launch.
+        if createEnvFileNatively(runtime: runtime) {
+            return
+        }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: python)
         proc.arguments = ["scripts/folio.py", "init"]
@@ -217,6 +222,46 @@ final class RuntimeSupervisor {
             text = text.replacingOccurrences(of: "READER_DESKTOP=0", with: "READER_DESKTOP=1")
             try? text.write(to: config.envFileURL, atomically: true, encoding: .utf8)
         }
+    }
+
+    private func createEnvFileNatively(runtime: RuntimeCandidate) -> Bool {
+        var randomBytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, randomBytes.count, &randomBytes) == errSecSuccess else {
+            return false
+        }
+        let token = Data(randomBytes)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+
+        let templateURL = runtime.rootURL.appendingPathComponent("config/reader.env.example")
+        var content: String
+        if let template = try? String(contentsOf: templateURL, encoding: .utf8) {
+            content = template
+                .replacingOccurrences(of: "READER_SERVICE_TOKEN=\n", with: "READER_SERVICE_TOKEN=\(token)\n")
+                .replacingOccurrences(of: "READER_DESKTOP=0", with: "READER_DESKTOP=1")
+        } else {
+            content = """
+            READER_SERVICE_TOKEN=\(token)
+            READER_SERVICE_URL=http://127.0.0.1:17322
+            FOLIO_PORT=17321
+            DEEPSEEK_API_KEY=
+            READER_ASSISTANT_MODEL=deepseek-flash
+            READER_DESKTOP=1
+            """
+        }
+
+        let fm = FileManager.default
+        guard let data = content.data(using: .utf8) else { return false }
+        if fm.fileExists(atPath: config.envFileURL.path) {
+            return true
+        }
+        return fm.createFile(
+            atPath: config.envFileURL.path,
+            contents: data,
+            attributes: [.posixPermissions: 0o600]
+        )
     }
 
     private func launchManagedFolio(python: String, runtime: RuntimeCandidate) -> Bool {

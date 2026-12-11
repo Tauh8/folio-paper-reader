@@ -7,14 +7,17 @@
     <style>
       :root {
         color-scheme: light;
-        --bg: #fbfcfd;
-        --surface: #f4f6f9;
-        --ink: #171d1b;
+        --bg: #ffffff;
+        --side: #f7f9f6;
+        --tabbar: #f5f7f6;
+        --line: #e5eae7;
+        --ink: #17372f;
         --muted: #6c7773;
-        --line: rgba(15, 23, 42, 0.08);
         --green: #0f6b54;
         --green-deep: #0b5643;
-        --green-soft: rgba(15, 107, 84, 0.09);
+        --green-soft: #e5f2e9;
+        --shimmer-a: #edf2ef;
+        --shimmer-b: #f6f9f7;
         --danger: #c6362b;
         --danger-soft: #fef2f2;
       }
@@ -27,115 +30,251 @@
       body {
         margin: 0;
         height: 100%;
-        background:
-          radial-gradient(640px 420px at 50% 24%, rgba(15, 107, 84, 0.065), transparent 72%),
-          radial-gradient(520px 360px at 66% 32%, rgba(99, 102, 241, 0.045), transparent 74%),
-          var(--bg);
+        background: var(--bg);
         color: var(--ink);
         font-family:
           -apple-system,
           BlinkMacSystemFont,
           "SF Pro Text",
-          "SF Pro Display",
           "PingFang SC",
           "Segoe UI",
-          "Microsoft YaHei",
           sans-serif;
         -webkit-font-smoothing: antialiased;
         user-select: none;
+        overflow: hidden;
       }
 
-      .drag-bar {
-        position: fixed;
-        inset: 0 0 auto 0;
+      /* Full-window Folio workspace skeleton matching the live app pixel-for-pixel */
+      .skeleton-app {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        width: 100vw;
+        transition: opacity 0.18s ease;
+      }
+
+      body.has-error .skeleton-app {
+        opacity: 0.28;
+        filter: blur(2px);
+        pointer-events: none;
+      }
+
+      .sk-header {
         height: 49px;
-        z-index: 10;
-      }
-
-      .shell {
-        min-height: 100%;
-        display: grid;
-        place-items: center;
-        padding: 64px 28px 36px;
-      }
-
-      .card {
-        width: min(560px, 100%);
+        flex: none;
         display: flex;
-        flex-direction: column;
         align-items: center;
-        text-align: center;
-        gap: 18px;
+        justify-content: space-between;
+        padding: 0 22px 0 84px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--line);
       }
 
-      .emblem {
-        width: 72px;
-        height: 72px;
-        border-radius: 18px;
-        background: linear-gradient(155deg, #f5faf7 0%, #e7f3ec 100%);
-        border: 1px solid #d5e6dc;
-        display: grid;
-        place-items: center;
-        box-shadow:
-          0 1px 2px rgba(18, 85, 72, 0.06),
-          0 10px 26px rgba(18, 85, 72, 0.08);
+      html[data-desktop-fullscreen="true"] .sk-header {
+        padding-left: 24px;
       }
 
-      .emblem svg {
-        width: 42px;
-        height: 42px;
-      }
-
-      .title-wrap {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-
-      h1 {
-        margin: 0;
-        font-size: 22px;
-        font-weight: 680;
-        letter-spacing: 0.01em;
-        color: #17372f;
-      }
-
-      .subtitle {
-        margin: 0;
-        font-size: 13.5px;
-        line-height: 1.6;
-        color: var(--muted);
-      }
-
-      .status-pill {
+      .sk-brand {
         display: inline-flex;
         align-items: center;
         gap: 9px;
-        padding: 7px 14px;
-        border-radius: 999px;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        font-size: 13px;
-        color: var(--ink);
       }
 
-      .status-pill.error {
-        background: var(--danger-soft);
-        border-color: #fecdca;
-        color: var(--danger);
+      .sk-brand svg {
+        width: 24px;
+        height: 24px;
+      }
+
+      .sk-wordmark {
+        font-size: 19px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: #17372f;
+        font-family: Georgia, "Times New Roman", serif;
+      }
+
+      .sk-tabs {
+        height: 40px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        padding: 0 14px;
+        background: var(--tabbar);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .sk-tab-pill {
+        height: 28px;
+        width: 58px;
+        border-radius: 999px;
+        background: #ffffff;
+        border: 1px solid var(--line);
+      }
+
+      .sk-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+      }
+
+      .sk-sidebar {
+        width: 216px;
+        flex: none;
+        background: var(--side);
+        border-right: 1px solid var(--line);
+        padding: 18px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .sk-main {
+        flex: 1;
+        min-width: 0;
+        background: var(--bg);
+        padding: 20px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .sk-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+
+      .sk-toolbar-group {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .sk-block {
+        background: linear-gradient(
+          90deg,
+          var(--shimmer-a) 25%,
+          var(--shimmer-b) 50%,
+          var(--shimmer-a) 75%
+        );
+        background-size: 220% 100%;
+        animation: shimmer 1.45s ease-in-out infinite;
+        border-radius: 8px;
+      }
+
+      .sk-block.pill {
+        border-radius: 999px;
+      }
+
+      .sk-block.accent {
+        background: linear-gradient(
+          90deg,
+          rgba(15, 107, 84, 0.16) 25%,
+          rgba(15, 107, 84, 0.09) 50%,
+          rgba(15, 107, 84, 0.16) 75%
+        );
+        background-size: 220% 100%;
+      }
+
+      .sk-nav-active {
+        height: 36px;
+        border-radius: 10px;
+        background: var(--green-soft);
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .sk-nav-item {
+        height: 34px;
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .sk-divider {
+        height: 1px;
+        background: var(--line);
+        margin: 8px 0;
+      }
+
+      .sk-table {
+        border: 1px solid #edf1ee;
+        border-radius: 14px;
+        padding: 8px 18px;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .sk-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 15px 4px;
+        border-bottom: 1px solid #f2f5f3;
+      }
+
+      .sk-row:last-child {
+        border-bottom: 0;
+      }
+
+      .sk-row-text {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .sk-side-foot {
+        margin-top: auto;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+
+      @keyframes shimmer {
+        0% {
+          background-position: 100% 0;
+        }
+        100% {
+          background-position: -100% 0;
+        }
+      }
+
+      /* Unobtrusive floating live status badge */
+      .status-toast {
+        position: fixed;
+        right: 22px;
+        bottom: 20px;
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.92);
+        border: 1px solid var(--line);
+        box-shadow: 0 6px 20px rgba(15, 42, 34, 0.08);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        font-size: 12.5px;
+        color: #364943;
+        z-index: 20;
+      }
+
+      body.has-error .status-toast {
+        display: none;
       }
 
       .spinner {
-        width: 14px;
-        height: 14px;
+        width: 13px;
+        height: 13px;
         border-radius: 50%;
-        border: 2px solid #c7ddd2;
+        border: 2px solid #cde0d6;
         border-top-color: var(--green);
-        animation: spin 0.78s linear infinite;
-      }
-
-      .status-pill.error .spinner {
-        display: none;
+        animation: spin 0.72s linear infinite;
+        flex: none;
       }
 
       @keyframes spin {
@@ -144,25 +283,65 @@
         }
       }
 
-      .panel {
-        width: 100%;
-        text-align: left;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        padding: 16px 18px;
+      /* Diagnostic overlay (shown only on actual startup failure) */
+      .error-overlay {
+        position: fixed;
+        inset: 49px 0 0 0;
         display: none;
+        place-items: center;
+        padding: 28px;
+        z-index: 30;
+      }
+
+      body.has-error .error-overlay {
+        display: grid;
+      }
+
+      .error-card {
+        width: min(560px, 100%);
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 24px 26px;
+        box-shadow: 0 18px 48px rgba(15, 42, 34, 0.12);
+        display: flex;
         flex-direction: column;
         gap: 14px;
       }
 
-      .panel.visible {
-        display: flex;
+      .error-badge {
+        display: inline-flex;
+        align-items: center;
+        align-self: flex-start;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--danger-soft);
+        border: 1px solid #fecdca;
+        color: var(--danger);
+        font-size: 12px;
+        font-weight: 550;
+      }
+
+      .error-card h2 {
+        margin: 0;
+        font-size: 17px;
+        color: var(--ink);
+      }
+
+      .error-card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--muted);
       }
 
       .checks {
         display: grid;
         gap: 8px;
+        background: #f8faf9;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 14px;
       }
 
       .check-row {
@@ -170,7 +349,7 @@
         align-items: baseline;
         justify-content: space-between;
         gap: 12px;
-        font-size: 12.5px;
+        font-size: 12px;
       }
 
       .check-label {
@@ -180,7 +359,7 @@
 
       .check-val {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 12px;
+        font-size: 11.5px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -196,21 +375,21 @@
       }
 
       .cmd-box {
-        background: #ffffff;
+        background: #f8faf9;
         border: 1px solid var(--line);
         border-radius: 8px;
         padding: 10px 12px;
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12px;
-        line-height: 1.55;
-        color: #17372f;
+        line-height: 1.5;
+        color: var(--ink);
         white-space: pre-wrap;
         word-break: break-all;
         user-select: text;
       }
 
       .logs {
-        max-height: 140px;
+        max-height: 130px;
         overflow: auto;
         background: #141e1b;
         color: #d7e6df;
@@ -231,8 +410,8 @@
       .actions {
         display: flex;
         flex-wrap: wrap;
-        justify-content: center;
         gap: 10px;
+        margin-top: 2px;
       }
 
       button {
@@ -244,18 +423,14 @@
         font-size: 13px;
         font-weight: 550;
         padding: 8px 14px;
-        border-radius: 8px;
+        border-radius: 9px;
         cursor: pointer;
-        transition: background 0.14s, border-color 0.14s, transform 0.08s;
+        transition: background 0.14s, border-color 0.14s;
       }
 
       button:hover {
-        background: #f0f5f2;
+        background: #f2f6f4;
         border-color: #c8d8cf;
-      }
-
-      button:active {
-        transform: scale(0.985);
       }
 
       button.primary {
@@ -268,19 +443,13 @@
         background: var(--green-deep);
         border-color: var(--green-deep);
       }
-
-      .foot {
-        font-size: 11.5px;
-        color: #87948d;
-      }
     </style>
   </head>
   <body>
-    <div class="drag-bar" id="dragBar"></div>
-    <main class="shell">
-      <section class="card" aria-live="polite">
-        <div class="emblem" aria-hidden="true">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="3 1 59 61">
+    <div class="skeleton-app" aria-busy="true">
+      <header class="sk-header" id="dragBar">
+        <div class="sk-brand">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="3 1 59 61" aria-hidden="true">
             <path
               fill="#125548"
               d="M7.5 17.9C9.4 11.1 21.4 11.6 30 10.6C41 9.4 50.6 7.7 57.7 4.8L50.3 21.4C48.6 25.2 46.8 26.7 40 27.2C31.9 27.8 22 28.1 17 30.4V35.7C19.6 32.2 22.9 32 28.1 31.9C34.2 31.8 40 32.3 44.9 31.2L41.2 38.1C39.5 41 38.4 41.7 35.8 41.9C30.1 42.2 25.5 42.9 22.4 43.9V58.6H12C9.6 58.6 7.5 57.2 7.5 55.4Z"
@@ -290,31 +459,134 @@
               d="M17 30.4C23.5 23.2 47.2 22.6 54.8 11.3L50.3 21.4C48.6 25.2 46.8 26.7 40 27.2C31.9 27.8 22 28.1 17 30.4ZM17 46.6C17.4 42.6 20.4 40.8 25.1 41C28.1 41.1 32.2 41.3 35.8 41.9C28.1 42.4 21.9 43.2 17 46.6Z"
             />
           </svg>
+          <span class="sk-wordmark">Folio</span>
         </div>
-        <div class="title-wrap">
-          <h1>Folio</h1>
-          <p class="subtitle" id="detail">正在连接本机论文工作台…</p>
-        </div>
-        <div class="status-pill" id="pill">
-          <span class="spinner" aria-hidden="true"></span>
-          <span id="headline">正在检查本机服务</span>
-        </div>
+        <div class="sk-block pill" style="width: 22px; height: 22px"></div>
+      </header>
 
-        <div class="panel" id="panel">
-          <div class="checks" id="checks"></div>
-          <div class="cmd-box" id="cmdBox" hidden></div>
-          <pre class="logs" id="logs"></pre>
-          <div class="actions">
-            <button class="primary" id="retryBtn">重新连接</button>
-            <button id="dataBtn">打开数据目录</button>
-            <button id="configBtn">编辑 reader.env</button>
-            <button id="copyBtn" hidden>复制安装命令</button>
+      <div class="sk-tabs">
+        <div class="sk-tab-pill"></div>
+      </div>
+
+      <div class="sk-body">
+        <aside class="sk-sidebar">
+          <div class="sk-block" style="width: 58px; height: 11px; margin: 2px 10px 4px"></div>
+          <div class="sk-nav-item">
+            <div class="sk-block pill" style="width: 15px; height: 15px"></div>
+            <div class="sk-block" style="width: 72px; height: 12px"></div>
           </div>
-        </div>
+          <div class="sk-nav-active">
+            <div class="sk-block pill accent" style="width: 15px; height: 15px"></div>
+            <div class="sk-block accent" style="width: 82px; height: 12px"></div>
+          </div>
+          <div class="sk-nav-item">
+            <div class="sk-block pill" style="width: 15px; height: 15px"></div>
+            <div class="sk-block" style="width: 68px; height: 12px"></div>
+          </div>
+          <div class="sk-divider"></div>
+          <div class="sk-block" style="width: 66px; height: 11px; margin: 4px 10px"></div>
+          <div class="sk-nav-item">
+            <div class="sk-block" style="width: 96px; height: 12px"></div>
+          </div>
+          <div class="sk-divider"></div>
+          <div class="sk-block" style="width: 56px; height: 11px; margin: 4px 10px"></div>
+          <div class="sk-nav-item">
+            <div class="sk-block" style="width: 76px; height: 12px"></div>
+          </div>
+          <div class="sk-nav-item">
+            <div class="sk-block" style="width: 76px; height: 12px"></div>
+          </div>
+          <div class="sk-side-foot">
+            <div class="sk-nav-item">
+              <div class="sk-block pill" style="width: 15px; height: 15px"></div>
+              <div class="sk-block" style="width: 64px; height: 12px"></div>
+            </div>
+          </div>
+        </aside>
 
-        <p class="foot">Folio Desktop · Native Shell</p>
+        <main class="sk-main">
+          <div class="sk-toolbar">
+            <div class="sk-toolbar-group">
+              <div class="sk-block pill accent" style="width: 82px; height: 34px"></div>
+              <div class="sk-block pill" style="width: 74px; height: 34px"></div>
+              <div class="sk-block pill" style="width: 96px; height: 34px"></div>
+            </div>
+            <div class="sk-toolbar-group">
+              <div class="sk-block pill" style="width: 190px; height: 34px"></div>
+              <div class="sk-block pill" style="width: 112px; height: 34px"></div>
+              <div class="sk-block pill" style="width: 84px; height: 34px"></div>
+            </div>
+          </div>
+
+          <div class="sk-block" style="width: 74px; height: 14px"></div>
+
+          <div class="sk-table">
+            <div class="sk-row">
+              <div class="sk-block" style="width: 28px; height: 34px; border-radius: 6px"></div>
+              <div class="sk-row-text">
+                <div class="sk-block" style="width: 58%; height: 13px"></div>
+                <div class="sk-block" style="width: 34%; height: 10px"></div>
+              </div>
+              <div class="sk-block pill" style="width: 52px; height: 22px"></div>
+            </div>
+            <div class="sk-row">
+              <div class="sk-block" style="width: 28px; height: 34px; border-radius: 6px"></div>
+              <div class="sk-row-text">
+                <div class="sk-block" style="width: 48%; height: 13px"></div>
+                <div class="sk-block" style="width: 28%; height: 10px"></div>
+              </div>
+              <div class="sk-block pill" style="width: 52px; height: 22px"></div>
+            </div>
+            <div class="sk-row">
+              <div class="sk-block" style="width: 28px; height: 34px; border-radius: 6px"></div>
+              <div class="sk-row-text">
+                <div class="sk-block" style="width: 64%; height: 13px"></div>
+                <div class="sk-block" style="width: 38%; height: 10px"></div>
+              </div>
+              <div class="sk-block pill" style="width: 52px; height: 22px"></div>
+            </div>
+            <div class="sk-row">
+              <div class="sk-block" style="width: 28px; height: 34px; border-radius: 6px"></div>
+              <div class="sk-row-text">
+                <div class="sk-block" style="width: 52%; height: 13px"></div>
+                <div class="sk-block" style="width: 30%; height: 10px"></div>
+              </div>
+              <div class="sk-block pill" style="width: 52px; height: 22px"></div>
+            </div>
+            <div class="sk-row">
+              <div class="sk-block" style="width: 28px; height: 34px; border-radius: 6px"></div>
+              <div class="sk-row-text">
+                <div class="sk-block" style="width: 44%; height: 13px"></div>
+                <div class="sk-block" style="width: 26%; height: 10px"></div>
+              </div>
+              <div class="sk-block pill" style="width: 52px; height: 22px"></div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <div class="status-toast" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="headline">正在启动文献工作台…</span>
+    </div>
+
+    <div class="error-overlay" id="errorOverlay">
+      <section class="error-card">
+        <span class="error-badge">启动异常</span>
+        <h2 id="errorHeadline">无法启动本地文献服务</h2>
+        <p id="errorDetail"></p>
+        <div class="checks" id="checks" hidden></div>
+        <div class="cmd-box" id="cmdBox" hidden></div>
+        <pre class="logs" id="logs"></pre>
+        <div class="actions">
+          <button class="primary" id="retryBtn">重新连接</button>
+          <button id="dataBtn">打开数据目录</button>
+          <button id="configBtn">编辑 reader.env</button>
+          <button id="copyBtn" hidden>复制命令</button>
+        </div>
       </section>
-    </main>
+    </div>
 
     <script>
       function postNative(action, payload) {
@@ -337,6 +609,7 @@
       let currentSetupCommand = "";
 
       document.getElementById("retryBtn").addEventListener("click", () => {
+        document.body.classList.remove("has-error");
         postNative("runtime.retry");
       });
       document.getElementById("dataBtn").addEventListener("click", () => {
@@ -351,30 +624,34 @@
         const btn = document.getElementById("copyBtn");
         btn.textContent = "已复制";
         setTimeout(() => {
-          btn.textContent = "复制安装命令";
+          btn.textContent = "复制命令";
         }, 1800);
       });
 
       window.__FOLIO_DESKTOP_RECEIVE__ = function (envelope) {
         if (!envelope || envelope.event !== "runtime-status") return;
         const p = envelope.payload || {};
-        const pill = document.getElementById("pill");
         const headline = document.getElementById("headline");
-        const detail = document.getElementById("detail");
-        const panel = document.getElementById("panel");
+        const errorHeadline = document.getElementById("errorHeadline");
+        const errorDetail = document.getElementById("errorDetail");
         const checks = document.getElementById("checks");
         const cmdBox = document.getElementById("cmdBox");
         const copyBtn = document.getElementById("copyBtn");
         const logs = document.getElementById("logs");
 
-        headline.textContent = p.headline || "正在启动 Folio";
-        detail.textContent = p.detail || "";
-        pill.classList.toggle("error", p.state === "error");
+        const isError = p.state === "error";
+        document.body.classList.toggle("has-error", isError);
 
-        const showPanel = p.state === "error" || (Array.isArray(p.checks) && p.checks.length > 0 && p.state !== "checking");
-        panel.classList.toggle("visible", p.state === "error");
+        if (!isError) {
+          headline.textContent = p.headline || "正在启动文献工作台…";
+          return;
+        }
 
-        if (showPanel && Array.isArray(p.checks)) {
+        errorHeadline.textContent = p.headline || "无法启动本地文献服务";
+        errorDetail.textContent = p.detail || "";
+
+        if (Array.isArray(p.checks) && p.checks.length > 0) {
+          checks.hidden = false;
           checks.innerHTML = "";
           for (const item of p.checks) {
             const row = document.createElement("div");
@@ -388,6 +665,8 @@
             row.append(label, val);
             checks.append(row);
           }
+        } else {
+          checks.hidden = true;
         }
 
         currentSetupCommand = p.setupCommand || "";

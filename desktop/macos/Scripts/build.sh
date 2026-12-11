@@ -113,6 +113,7 @@ compile_arch() {
     -target "${arch}-apple-macos${MIN_MACOS}" \
     -sdk "${SDK_PATH}" \
     -framework Cocoa \
+    -framework Security \
     -framework WebKit \
     -framework UniformTypeIdentifiers \
     "${SOURCES[@]}" \

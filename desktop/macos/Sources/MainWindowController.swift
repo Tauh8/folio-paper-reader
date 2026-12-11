@@ -29,7 +29,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
-        window.backgroundColor = .white
+        window.backgroundColor = NSColor(calibratedRed: 0.984, green: 0.988, blue: 0.992, alpha: 1.0)
         window.minSize = NSSize(width: 920, height: 620)
         window.collectionBehavior = [.fullScreenPrimary]
         window.tabbingMode = .disallowed

@@ -24,7 +24,8 @@ struct FolioEnvConfig {
     }
 
     var healthURL: URL {
-        URL(string: "http://127.0.0.1:\(webPort)/api/reader/source")!
+        // Probing /api/library/catalog verifies both the web server and the Python FastAPI backend are ready.
+        URL(string: "http://127.0.0.1:\(webPort)/api/library/catalog")!
     }
 }
 
