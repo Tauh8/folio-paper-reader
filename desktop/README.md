@@ -58,21 +58,17 @@ npm run desktop:macos
 # 2. 同时重新构建前端并安装到 /Applications/Folio.app
 bash desktop/macos/Scripts/build.sh --build-web --install
 
-# 3. 构建完全自包含、开箱即用（零脚本）且 ULMO 高压缩率的独立安装包 Folio.dmg
+# 3. 构建独立分发镜像 Folio.dmg（内置运行时，ULMO 压缩）
 bash desktop/macos/Scripts/build.sh --build-web --release --bundle-runtime --dmg
 ```
 
-> **体积优化说明**：独立包采用纯 Node.js 启动器（`scripts/standalone-server.mjs`）直接运行 `dist/server/index.js`，移除了约 152 MB 的 `wrangler`/`miniflare`/`workerd` 依赖；同时裁剪了便携 Python 3.12 的开发头文件、Tcl/Tk、pip 与字节码缓存，并采用 macOS 原生 `ULMO`（LZMA）DMG 压缩，将 ~410 MB 完整运行时压缩至约 **140 MB**。
+## 未签名提示（macOS Gatekeeper）
 
-## 未签名 DMG 安装提示（macOS Gatekeeper）
-
-默认打包采用本地 ad-hoc 签名（`codesign --sign "-"`），未经过 Apple Developer ID 签名与公证。用户从 GitHub Releases 下载 `.dmg` 并拖入 `/Applications` 后，首次打开若遇到 macOS 提示「已损坏，无法打开」或「无法验证开发者」，只需在终端运行以下命令解除隔离属性即可正常打开：
+默认打包采用本地 ad-hoc 签名，首次打开从网络下载的 `.dmg` 应用若提示「已损坏」或「无法验证开发者」，在终端运行以下命令后重新打开即可：
 
 ```sh
 xattr -cr /Applications/Folio.app
 ```
-
-> 如提示权限不足，可改用 `sudo xattr -cr /Applications/Folio.app`。
 
 ## Windows 打包入口
 

@@ -111,31 +111,27 @@ jobs:
 
           SHA_BLOCK="$(cat release-assets/*.sha256 | sort)"
           cat > release-notes.md <<EOF
-          ## macOS 独立客户端下载与安装（开箱即用，无需脚本）
+          ## 安装（macOS）
 
-          本版本已将便携版 Python 3.12、Node.js 22、前端构建产物与本地文献/批注后端完整打包进 \`Folio.app\`，并采用 **ULMO（LZMA）** 高压缩率镜像封装。**无需安装 Python 或 Node.js，无需克隆仓库或运行任何初始化脚本。**
+          支持 macOS 13.0 及以上系统：
 
-          1. 按芯片架构下载下方独立安装包（要求 macOS 13.0+）：
-             - **Apple Silicon（M1 / M2 / M3 / M4）**：\`Folio-${TAG}-macos-arm64.dmg\`
-             - **Intel Mac**：\`Folio-${TAG}-macos-x86_64.dmg\`
-          2. 双击打开 \`.dmg\` 镜像，在自定义安装页面中将 **Folio.app** 拖入右侧 **Applications（应用程序）** 文件夹。
-          3. **未签名应用首次打开说明（必读）**：
-             由于开源分发版本未使用 Apple Developer ID 签名与公证，首次打开时 macOS Gatekeeper 可能会提示「**“Folio”已损坏，无法打开**」或「**无法验证开发者**」。请在「**终端（Terminal）**」中运行以下命令解除系统隔离属性后再双击打开：
+          1. 按芯片架构下载安装包：
+             - **Apple Silicon**：\`Folio-${TAG}-macos-arm64.dmg\`
+             - **Intel**：\`Folio-${TAG}-macos-x86_64.dmg\`
+          2. 打开镜像，将 **Folio.app** 拖入 **Applications** 文件夹。
+          3. 应用暂未进行 Apple 开发者签名，首次打开若提示「已损坏」或「无法验证开发者」，请在终端运行以下命令后重新打开：
 
              \`\`\`sh
              xattr -cr /Applications/Folio.app
              \`\`\`
 
-             > 若提示权限不足，请改用 \`sudo xattr -cr /Applications/Folio.app\` 并输入开机密码执行。
-          4. 双击打开 **Folio** 即可直接使用（首次启动会自动在 \`~/.local/share/folio\` 初始化文献库）；按 \`⌘,\` 可选配置 DeepSeek 或任意 OpenAI 兼容模型接口。
-
-          ## 文件校验（SHA-256）
+          ## 校验（SHA-256）
 
           \`\`\`text
           ${SHA_BLOCK}
           \`\`\`
 
-          完整变更记录请查看 [CHANGELOG.md](https://github.com/Tauh8/folio-paper-reader/blob/${TAG}/CHANGELOG.md)。
+          完整变更记录见 [CHANGELOG.md](https://github.com/Tauh8/folio-paper-reader/blob/${TAG}/CHANGELOG.md)。
           EOF
 
       - name: Create or update GitHub Release
@@ -148,6 +144,6 @@ jobs:
             gh release upload "${TAG}" release-assets/* --clobber
           else
             gh release create "${TAG}" release-assets/* \
-              --title "${TAG} — macOS 独立客户端（DMG）、多 Agent 研究路线图与外部 AI Skill" \
+              --title "${TAG}" \
               --notes-file release-notes.md
           fi

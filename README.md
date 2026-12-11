@@ -46,28 +46,23 @@ https://github.com/user-attachments/assets/4499eaf8-ea86-41e2-85df-f41aca49101e
 
 ## 快速开始
 
-### 方式一：下载 macOS 独立安装包（`.dmg`，推荐，开箱即用）
+### macOS 客户端（推荐）
 
-**无需安装 Python 或 Node.js，无需克隆仓库，也无需运行任何脚本**——独立版 `Folio.app` 已内置精简的便携运行时与本地文献服务，拖进应用程序即可使用（要求 macOS 13.0+）：
+支持 macOS 13.0 及以上系统：
 
-1. 前往 [GitHub Releases](https://github.com/Tauh8/folio-paper-reader/releases) 下载对应芯片的安装包：
-   - **Apple Silicon（M1 / M2 / M3 / M4）**：`Folio-v*-macos-arm64.dmg`
-   - **Intel Mac**：`Folio-v*-macos-x86_64.dmg`（由 GitHub Actions 自动构建）
-2. 双击打开 `.dmg` 镜像，在安装页面中将 **Folio.app** 拖入右侧 **Applications（应用程序）** 文件夹。
-3. **未签名应用首次打开说明（必读）**：
-   由于开源分发版本未使用 Apple Developer ID 签名与公证，首次打开时 macOS 可能会提示「**“Folio”已损坏，无法打开**」或「**无法验证开发者**」。请在**终端（Terminal）**中运行以下命令移除系统隔离属性后再双击打开：
+1. 前往 [GitHub Releases](https://github.com/Tauh8/folio-paper-reader/releases) 下载对应架构的 `.dmg` 安装包（Apple Silicon 选 `arm64`，Intel 选 `x86_64`）。
+2. 打开镜像，将 **Folio.app** 拖入 **Applications** 文件夹。
+3. 应用暂未进行 Apple 开发者签名，首次打开若提示「已损坏」或「无法验证开发者」，请在终端运行以下命令后重新打开：
 
    ```sh
    xattr -cr /Applications/Folio.app
    ```
 
-   > 若提示权限不足，请改用 `sudo xattr -cr /Applications/Folio.app` 并输入开机密码执行。
+阅读与批注支持离线使用；按 `⌘,`（或点击右上角设置图标）可在**系统设置 → 模型与翻译**中配置 DeepSeek 或任意 OpenAI 兼容接口（OpenAI / Kimi / 通义千问等）。
 
-4. 直接从「应用程序」或聚焦搜索启动 **Folio** 即可使用（首次启动会自动在 `~/.local/share/folio` 初始化本机文献库）。阅读与批注完全可离线运行；按 `⌘,`（或点击右上角设置图标）可在**系统设置 → 模型与翻译**中配置 DeepSeek 官方或任意 OpenAI 兼容接口（OpenAI / Kimi / 通义千问等）。
+### 命令行运行（Linux / Web）
 
-### 方式二：命令行自托管（Linux / 浏览器 / 开发者）
-
-环境要求：Git、Python 3.12、Node.js `>= 22.13` 及 npm（Windows 桌面端打包骨架见 `desktop/windows`）。
+需要 Git、Python 3.12、Node.js `>= 22.13` 及 npm（Windows 桌面端打包骨架见 `desktop/windows`）：
 
 ```sh
 python3.12 scripts/folio.py init
@@ -77,13 +72,13 @@ python3.12 scripts/folio.py start
 
 打开 [http://127.0.0.1:17321](http://127.0.0.1:17321) 即可使用。
 
-### 从源码自行构建 macOS 桌面端与独立 DMG
+### 从源码构建 macOS 客户端
 
 ```sh
-# 开发者本地轻量壳构建并安装到 /Applications/Folio.app（复用本地仓库，约 2 MB）
+# 构建并安装本地桌面端
 npm run desktop:macos:install
 
-# 构建完全自包含、高压缩率（ULMO/LZMA）的独立安装包 Folio.dmg
+# 构建分发安装包 Folio.dmg
 npm run desktop:macos:release
 ```
 
