@@ -716,4 +716,16 @@ test("excludes subfigure panel captions directly above a Figure caption without 
     out.map((a) => a.item.str),
     [prose1.item.str, proseEnum.item.str],
   );
+  // Also holds when a graphic region already covers the Figure caption line itself.
+  const overlappingChart = [1, 0.9, 0.08, 0.27, 0.48, 0.3];
+  const outWithRegion = bodyOrder(
+    [subA, subB, caption, prose1, proseEnum],
+    [overlappingChart],
+    612,
+    792,
+  );
+  assert.deepEqual(
+    outWithRegion.map((a) => a.item.str),
+    [prose1.item.str, proseEnum.item.str],
+  );
 });

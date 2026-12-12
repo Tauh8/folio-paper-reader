@@ -507,6 +507,49 @@ export function bodyOrder(
     }
   }
 
+  // Exclude LaTeX subfigure panel rows (e.g. "(a) SIFT1M Dataset  (b) Paper Dataset")
+  // directly above a Figure caption before region filtering can hide the caption line.
+  for (const col of [0, 1, 2]) {
+    const colRows = [...lineMap.values()]
+      .filter((row) => row[0].col === col && !row[0].rotated)
+      .sort((a, b) => a[0].y - b[0].y);
+    for (let i = 1; i < colRows.length; i++) {
+      const row = colRows[i];
+      const first = row[0];
+      const text = row
+        .map((a) => a.item.str)
+        .join(" ")
+        .trim();
+      if (
+        !/^(?:fig(?:ure)?\.?|图)\s*[\dIVX]+(?:[\s]*[.:：]|\s+[-–—])/i.test(
+          text,
+        ) ||
+        continuesParagraph(colRows[i - 1], row, width, rejected)
+      )
+        continue;
+      let refY = first.y;
+      for (let j = i - 1; j >= 0; j--) {
+        const before = colRows[j];
+        const gap = refY - before[0].y;
+        if (gap <= 0 || gap > first.h * 2.8) break;
+        const beforeText = before
+          .map((a) => a.item.str)
+          .join(" ")
+          .trim();
+        if (
+          proseProtectedLines.has(`${col}:${before[0].line}`) ||
+          continuesParagraph(colRows[j - 1], before, width, rejected) ||
+          /[.!?;。]$/.test(beforeText) ||
+          !/^\([a-z0-9ivx]+\)\s+\S/i.test(beforeText) ||
+          before.some((a) => a.item.str.trim().length > 36)
+        )
+          break;
+        before.forEach((a) => rejected.add(a));
+        refY = before[0].y;
+      }
+    }
+  }
+
   // PP-DocLayout-S label families:
   // Prose/text/formula: 0=paragraph_title, 2=text, 4=abstract, 7=formula, 10=reference, 14=algorithm
   // Graphic/non-body:   1=image, 8=table, 18=chart, 20=header_image, 21=footer_image
@@ -722,30 +765,6 @@ export function bodyOrder(
             )
               break;
             before.forEach((a) => rejected.add(a));
-          }
-        }
-        // Exclude LaTeX subfigure panel rows (e.g. "(a) SIFT1M Dataset  (b) Paper Dataset")
-        // directly above a Figure caption even when the layout box stopped slightly higher.
-        if (/^(?:fig(?:ure)?\.?|图)\b/i.test(s)) {
-          let refY = first.y;
-          for (let j = i - 1; j >= 0; j--) {
-            const before = lines[j];
-            const gap = refY - before[0].y;
-            if (gap <= 0 || gap > first.h * 2.8) break;
-            const beforeText = before
-              .map((a) => a.item.str)
-              .join(" ")
-              .trim();
-            if (
-              proseProtectedLines.has(`${col}:${before[0].line}`) ||
-              continuesParagraph(lines[j - 1], before, width, rejected) ||
-              /[.!?;。]$/.test(beforeText) ||
-              !/^\([a-z0-9ivx]+\)\s+\S/i.test(beforeText) ||
-              before.some((a) => a.item.str.trim().length > 36)
-            )
-              break;
-            before.forEach((a) => rejected.add(a));
-            refY = before[0].y;
           }
         }
       } else if (captionFont) {
