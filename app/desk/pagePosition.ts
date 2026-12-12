@@ -4,6 +4,12 @@ type Viewer = Pick<
   PDFViewer,
   "pagesCount" | "getPageView" | "currentPageNumber" | "update"
 >;
+type Point = {
+  number: number;
+  fraction: number;
+  offset: number;
+  jump: boolean;
+};
 
 // WebKit can scroll before preceding pages have their fitted heights.
 // Keep the intended point on the page in view until its text layer is
@@ -14,12 +20,12 @@ export function trackPagePosition(
   ready: (page: HTMLElement) => boolean,
   watch: (enabled: boolean) => void,
 ) {
-  let target:
-    | { number: number; fraction: number; offset: number; jump: boolean }
-    | undefined;
+  let target: Point | undefined;
+  let lastZoom: Point | undefined;
   const pageAt = (n: number) => viewer.getPageView(n - 1)?.div;
   const top = () => host.getBoundingClientRect().top + host.clientTop;
   function cancel() {
+    lastZoom = undefined;
     if (!target) return;
     target = undefined;
     watch(false);
@@ -31,12 +37,15 @@ export function trackPagePosition(
     const box = page.getBoundingClientRect();
     const delta =
       box.top + box.height * target.fraction - top() - target.offset;
-    if (Math.abs(delta) > 1) {
+    if (Math.abs(delta) > 0.5) {
       const before = host.scrollTop;
-      host.scrollTop += delta;
+      host.scrollTop = Math.round(before + delta);
       if (host.scrollTop !== before) viewer.update();
     }
-    if (ready(page)) cancel();
+    if (ready(page)) {
+      target = undefined;
+      watch(false);
+    }
   }
   function go(number: number) {
     if (!Number.isInteger(number) || number < 1 || number > viewer.pagesCount)
@@ -47,6 +56,7 @@ export function trackPagePosition(
       viewer.currentPageNumber = 1;
       return;
     }
+    lastZoom = undefined;
     target = { number, fraction: 0, offset: 0, jump: true };
     watch(true);
     viewer.currentPageNumber = number;
@@ -69,9 +79,22 @@ export function trackPagePosition(
     }
     const box = pageAt(lo)?.getBoundingClientRect();
     if (!box?.height) return;
-    const fraction = Math.max(0, Math.min(1, (y - box.top) / box.height));
-    const offset = box.top + box.height * fraction - top();
+    const pageTop = box.top - top();
+    const local = Math.max(0, Math.min(box.height, y - box.top));
+    const offset = pageTop + local;
+    let fraction = local / box.height;
+    // WebKit rounds scrollTop to whole pixels. Reusing those rounded
+    // coordinates on every pinch frame can move the text by entire lines.
+    // Retain the exact point only while it still matches the displayed page.
+    if (lastZoom?.number === lo) {
+      const previous = pageTop + box.height * lastZoom.fraction;
+      if (Math.abs(previous - lastZoom.offset) <= 0.5) {
+        const movement = (offset - lastZoom.offset) / box.height;
+        fraction = Math.max(0, Math.min(1, lastZoom.fraction + movement));
+      }
+    }
     target = { number: lo, fraction, offset, jump: false };
+    lastZoom = target;
     watch(true);
   }
   return {

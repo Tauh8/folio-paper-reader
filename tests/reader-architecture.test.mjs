@@ -101,6 +101,49 @@ test("zoom preserves the origin within a page and the spacing in a gap", () => {
   assert.equal(layout.watching, false);
 });
 
+test("fractional zoom steps do not accumulate whole-pixel scroll rounding", () => {
+  const { position, host, layout } = scrollingReader();
+  let scroll = 14 * (1122 + 10) + 8;
+  Object.defineProperty(host, "scrollTop", {
+    get: () => scroll,
+    set: (value) => (scroll = Math.floor(value)),
+  });
+  const offset = 350;
+  const fraction = (offset + 8) / layout.height;
+  for (let i = 0; i < 96; i++) {
+    layout.ready = false;
+    position.beforeZoom(42 + offset);
+    layout.height = 1122 + 23 * (16 - Math.abs(((i + 1) % 32) - 16));
+    position.align();
+    layout.ready = true;
+    position.align();
+    const y = 14 * (layout.height + 10) + layout.height * fraction - scroll;
+    assert.ok(Math.abs(y - offset) <= 0.5);
+  }
+  assert.equal(scroll, 14 * (1122 + 10) + 8);
+});
+
+test("a moving pinch center follows the page until the reader scrolls", () => {
+  const { position, host, layout } = scrollingReader();
+  layout.ready = true;
+  host.scrollTop = 100;
+  position.beforeZoom(42 + 250);
+  layout.height = 1300;
+  position.align();
+  position.beforeZoom(42 + 275);
+  layout.height = 1673;
+  position.align();
+  assert.equal(
+    host.scrollTop,
+    Math.round((350 / 1122 + 25 / 1300) * 1673 - 275),
+  );
+  host.scrollTop = 215;
+  position.beforeZoom(42 + 275);
+  layout.height = 936;
+  position.align();
+  assert.equal(host.scrollTop, Math.round((490 / 1673) * 936 - 275));
+});
+
 function page(n) {
   const line = (str, y) => ({
     str,

@@ -360,6 +360,48 @@ function drag(host, layer, spec, reverse, gesture = "normal") {
     anchors: anchors.length,
   };
 }
+async function pinch(host, getLayer, original, record) {
+  const page = getLayer().closest(".page");
+  const bounds = host.getBoundingClientRect();
+  const x = Math.round((bounds.left + bounds.right) / 2);
+  const y = Math.round((bounds.top + bounds.bottom) / 2);
+  const box = page.getBoundingClientRect();
+  const fraction = (y - box.top) / box.height;
+  if (fraction <= 0 || fraction >= 1) throw Error("pinch origin off page");
+  // Drive the reader through a full pinch and back at the same screen point.
+  // Wait at the peak so a stale 100% layer cannot pass the return check.
+  let previous = 100;
+  record.pinchDrift = [];
+  for (const direction of [1, -1]) {
+    for (let i = 0; i < 16; i++) {
+      const next = previous + 2 * direction;
+      host.dispatchEvent(
+        new WheelEvent("wheel", {
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          deltaY: 100 * Math.log(previous / next),
+        }),
+      );
+      previous = next;
+      await new Promise(requestAnimationFrame);
+    }
+    await wait(
+      () => Number(getLayer()?.dataset.zoom) === previous,
+      host.parentElement,
+    );
+    const after = page.getBoundingClientRect();
+    record.pinchDrift.push(after.top + fraction * after.height - y);
+    if (
+      copy(host) !== original.text ||
+      page.querySelectorAll(".selection-bands rect").length !==
+        original.bands.length
+    )
+      throw Error("pinch lost selection");
+  }
+}
 async function stress(host, getLayer, nav, spec, original, record) {
   record.transitions = [];
   for (const gesture of ["flick", "interrupted", "zero-mask"]) {
@@ -403,6 +445,7 @@ async function stress(host, getLayer, nav, spec, original, record) {
     }
     record.transitions.push(percent);
   }
+  if (params.has("deferFit")) await pinch(host, getLayer, original, record);
 }
 async function run(queue) {
   const slot = document.createElement("section");
