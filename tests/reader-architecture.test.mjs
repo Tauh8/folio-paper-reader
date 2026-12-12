@@ -22,8 +22,12 @@ function scrollingReader() {
   };
   const layout = { height: 1122, ready: false, watching: false, updates: 0 };
   const pages = Array.from({ length: 16 }, (_, i) => ({
+    get viewport() {
+      return { height: layout.fittedHeight ?? layout.height };
+    },
     div: {
       isConnected: true,
+      style: { getPropertyValue: () => layout.roundY ?? "" },
       getBoundingClientRect() {
         const { height } = layout;
         const top = 42 + i * (height + 10) - host.scrollTop;
@@ -80,6 +84,45 @@ test("return to a quote on the first or an intermediate page after layout change
   assert.equal(host.scrollTop, Math.round(3 * 1354 + 1344 * 0.4 - 72));
   position.go(1);
   assert.equal(host.scrollTop, 0);
+});
+
+test("a new text layer can precede the fitted page height on a quote jump", () => {
+  const { position, host, layout } = scrollingReader();
+  // BERT, last line of the right column on page 1, with the sidebar opening.
+  const fraction = 0.8954987551817929;
+  layout.height = 1347;
+  position.go(1, fraction);
+  layout.fittedHeight = 965.3672;
+  layout.ready = true;
+  position.align();
+  assert.equal(host.scrollTop, 1134);
+  assert.equal(layout.watching, true);
+  layout.height = 965;
+  position.align();
+  assert.ok(Math.abs(layout.height * fraction - host.scrollTop - 72) < 0.5);
+  assert.equal(layout.watching, false);
+  host.scrollTop = 500;
+  position.align();
+  assert.equal(host.scrollTop, 500);
+});
+
+test("canvas rounding releases the jump and scrolling cancels a pending fit", () => {
+  const { position, host, layout } = scrollingReader();
+  layout.height = 960;
+  layout.fittedHeight = 965.3672;
+  layout.roundY = "8px";
+  layout.ready = true;
+  position.go(1, 0.75);
+  assert.equal(layout.watching, false);
+  layout.fittedHeight = 1347.02;
+  position.go(1, 0.9);
+  assert.equal(layout.watching, true);
+  position.cancel();
+  host.scrollTop = 133;
+  layout.height = 1344;
+  position.align();
+  assert.equal(layout.watching, false);
+  assert.equal(host.scrollTop, 133);
 });
 
 test("resizing a sidebar preserves a visible quote and the return-to-excerpt position", () => {

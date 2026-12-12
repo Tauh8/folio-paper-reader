@@ -429,7 +429,10 @@ async function checkLifecycle(host, nav, pages, release) {
   // Return to the selected sentence and close the sidebar. A center-based
   // resize used to push the line back under the toolbar.
   const fraction = picked.anchors[0].rect[1];
-  const checkReturn = (stage, height) => {
+  const checkReturn = async (stage, height) => {
+    // The layer check may run in the frame just before ResizeObserver.
+    // Measure the next painted position without polling for a passing offset.
+    await new Promise(requestAnimationFrame);
     const expected = Math.min(72, height * 0.12);
     const actual =
       rect(first).top +
@@ -461,10 +464,33 @@ async function checkLifecycle(host, nav, pages, release) {
     host,
   );
   const before = layer(first);
-  checkReturn("return", height);
+  await checkReturn("return", height);
   host.style.right = "";
   await wait(() => layer(first) && layer(first) !== before, host);
-  checkReturn("widen", height);
+  await checkReturn("widen", height);
+  all.lifecycleChecks++;
+
+  // Reproduce a delayed CSS height even on WebKit builds where the page
+  // normally fits before the replacement text layer finishes.
+  const original = layer(first);
+  const previousHeight = rect(first).height;
+  first.style.minHeight = previousHeight + "px";
+  host.style.right = "28%";
+  const narrowHeight = host.clientHeight;
+  try {
+    nav.current.go(1, fraction);
+    await wait(() => layer(first) && layer(first) !== original, host);
+    if (rect(first).height !== previousHeight)
+      throw Error("page height was not held through layer readiness");
+  } finally {
+    first.style.minHeight = "";
+  }
+  await wait(() => rect(first).height < previousHeight * 0.8, host);
+  await checkReturn("delayed fit", narrowHeight);
+  const narrow = layer(first);
+  host.style.right = "";
+  await wait(() => layer(first) && layer(first) !== narrow, host);
+  await checkReturn("delayed widen", narrowHeight);
   all.lifecycleChecks++;
 
   // Exercise the proportional inset even on a large desktop.
@@ -473,8 +499,7 @@ async function checkLifecycle(host, nav, pages, release) {
     const compact = host.clientHeight;
     if (compact <= 0 || compact >= 600) throw Error("invalid compact viewport");
     nav.current.go(1, fraction);
-    await new Promise(requestAnimationFrame);
-    checkReturn("compact", compact);
+    await checkReturn("compact", compact);
   } finally {
     host.style.height = "";
   }

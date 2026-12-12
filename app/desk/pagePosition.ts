@@ -12,7 +12,7 @@ type Point = {
 };
 
 // WebKit can scroll before preceding pages have their fitted heights.
-// Keep the intended point on the page in view until its text layer is
+// Keep the intended point in view until both the text and page size are
 // ready. Otherwise PDF.js can stop rendering the page we just navigated to.
 export function trackPagePosition(
   viewer: Viewer,
@@ -45,7 +45,8 @@ export function trackPagePosition(
   }
   function align() {
     if (!target || !host.clientHeight) return;
-    const page = pageAt(target.number);
+    const view = viewer.getPageView(target.number - 1);
+    const page = view?.div;
     if (!page?.isConnected) return;
     const box = page.getBoundingClientRect();
     const delta =
@@ -55,10 +56,15 @@ export function trackPagePosition(
       host.scrollTop = Math.round(before + delta);
       if (host.scrollTop !== before) viewer.update();
     }
-    if (ready(page)) {
-      target = undefined;
-      watch(false);
-    }
+    if (!ready(page)) return;
+    // WebKit can install the new text layer while the page still has its
+    // pre-resize height. Keep observing until CSS has applied PDF.js's
+    // viewport, allowing for its device-dependent rounding to canvas pixels.
+    const step =
+      parseFloat(page.style.getPropertyValue("--scale-round-y")) || 1;
+    if (Math.abs(box.height - view.viewport.height) > step) return;
+    target = undefined;
+    watch(false);
   }
   function go(number: number, fraction = 0) {
     if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return;

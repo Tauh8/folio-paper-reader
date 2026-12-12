@@ -72,7 +72,7 @@ try {
   assert(summary.passed > 0);
   assert.equal(summary.reflows, 4);
   assert.equal(summary.inkChecks, 2);
-  assert.equal(summary.lifecycleChecks, 6);
+  assert.equal(summary.lifecycleChecks, 7);
   console.log("Quote positions", JSON.stringify(summary.quoteOffsets));
   assert.equal(summary.gapChecks, 4 * summary.passed);
   assert.deepEqual(summary.errors, []);
