@@ -109,14 +109,14 @@ export default function PdfPage(props: Props) {
       const firstWidth = first.getViewport({ scale: 1 }).width;
       const fitWidth = () =>
         Math.max(0.15, (host.clientWidth - 12) / ((firstWidth * 96) / 72));
-      function zoomTo(value: number, origin?: number[]) {
+      function zoomTo(value: number, origin?: number[], refit = false) {
         factor = Math.max(0.35, Math.min(4, value));
         const scale = fit * factor;
         if (!origin) {
           const b = host.getBoundingClientRect();
           origin = [b.left + b.width / 2, b.top + b.height / 2];
         }
-        position.beforeZoom(origin[1]);
+        position.beforeZoom(origin[1], refit);
         selection.remember();
         v.updateScale({
           scaleFactor: scale / v.currentScale,
@@ -183,7 +183,7 @@ export default function PdfPage(props: Props) {
           const next = fitWidth();
           if (Math.abs(next - fit) > 0.001) {
             fit = next;
-            zoomTo(factor, position.resizeOrigin());
+            zoomTo(factor, position.resizeOrigin(), true);
           }
           position.align();
         });

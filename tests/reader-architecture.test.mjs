@@ -14,7 +14,24 @@ import {
 import { documentPages, importPdfs } from "../app/desk/pdfDocument.ts";
 
 function scrollingReader() {
+  const frames = new Map();
+  let next = 0;
+  const win = {
+    requestAnimationFrame(fn) {
+      frames.set(++next, fn);
+      return next;
+    },
+    cancelAnimationFrame(id) {
+      frames.delete(id);
+    },
+  };
+  function paint() {
+    const pending = Array.from(frames.values());
+    frames.clear();
+    pending.forEach((fn) => fn());
+  }
   const host = {
+    ownerDocument: { defaultView: win },
     clientTop: 2,
     clientHeight: 818,
     scrollTop: 0,
@@ -48,7 +65,7 @@ function scrollingReader() {
     () => layout.ready,
     (enabled) => (layout.watching = enabled),
   );
-  return { position, host, layout };
+  return { position, host, layout, paint };
 }
 
 test("saved page survives late layout until its text layer is ready", () => {
@@ -87,11 +104,12 @@ test("return to a quote on the first or an intermediate page after layout change
 });
 
 test("a new text layer can precede the fitted page height on a quote jump", () => {
-  const { position, host, layout } = scrollingReader();
+  const { position, host, layout, paint } = scrollingReader();
   // BERT, last line of the right column on page 1, with the sidebar opening.
   const fraction = 0.8954987551817929;
   layout.height = 1347;
   position.go(1, fraction);
+  position.beforeZoom(42 + 72, true);
   layout.fittedHeight = 965.3672;
   layout.ready = true;
   position.align();
@@ -99,6 +117,7 @@ test("a new text layer can precede the fitted page height on a quote jump", () =
   assert.equal(layout.watching, true);
   layout.height = 965;
   position.align();
+  paint();
   assert.ok(Math.abs(layout.height * fraction - host.scrollTop - 72) < 0.5);
   assert.equal(layout.watching, false);
   host.scrollTop = 500;
@@ -123,6 +142,30 @@ test("canvas rounding releases the jump and scrolling cancels a pending fit", ()
   position.align();
   assert.equal(layout.watching, false);
   assert.equal(host.scrollTop, 133);
+});
+
+test("sidebar reflow survives a late scroll reset but yields to new input", () => {
+  const { position, host, layout, paint } = scrollingReader();
+  layout.height = 965;
+  layout.ready = true;
+  host.scrollTop = 792;
+  position.beforeZoom(42 + 72, true);
+  layout.height = 1347;
+  position.align();
+  const corrected = host.scrollTop;
+  assert.equal(corrected, 1134);
+  host.scrollTop = 792;
+  paint();
+  assert.equal(host.scrollTop, corrected);
+  assert.equal(layout.watching, false);
+  position.beforeZoom(42 + 72, true);
+  layout.height = 965;
+  position.align();
+  assert.equal(layout.watching, true);
+  position.cancel();
+  host.scrollTop = 121;
+  paint();
+  assert.equal(host.scrollTop, 121);
 });
 
 test("resizing a sidebar preserves a visible quote and the return-to-excerpt position", () => {
