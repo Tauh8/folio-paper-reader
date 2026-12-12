@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
+import WebKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
     private let config = AppConfig()
@@ -240,6 +241,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
 
     @objc func menuPrint(_ sender: Any?) {
         mainWindowController?.webHost.printCurrentPage(in: mainWindowController?.window)
+    }
+
+    // AppKit consumes Command-Z as a menu equivalent before WebKit sees
+    // keydown. Keep the native responder chain for text and modal editors.
+    @objc func menuMarkHistory(_ sender: NSMenuItem) {
+        let redo = sender.tag == 1
+        let fallback = {
+            _ = NSApp.sendAction(Selector(redo ? "redo:" : "undo:"), to: nil, from: sender)
+        }
+        guard let controller = mainWindowController, controller.window?.isKeyWindow == true else {
+            fallback()
+            return
+        }
+        let action = redo ? "redo" : "undo"
+        controller.webHost.webView.evaluateJavaScript("""
+            (() => {
+              if (document.activeElement?.closest("input,textarea,select,[contenteditable=true]") ||
+                  document.querySelector("dialog[open]")) return false;
+              const button = document.querySelector('.paper-mark-tools [data-history="\(action)"]');
+              if (!button) return false;
+              if (!button.disabled) button.click();
+              return true;
+            })()
+        """) { handled, _ in
+            if handled as? Bool != true { fallback() }
+        }
     }
 
     @objc func menuFocusSearch(_ sender: Any?) {

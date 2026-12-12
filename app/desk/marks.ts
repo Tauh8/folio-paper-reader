@@ -1,9 +1,12 @@
 import type { Anchor, Rect } from "./selection";
 export type Point = [number, number];
 export type Segment = { page: number; rects: Rect[]; points?: Point[] };
+export type TextStyle = "highlight" | "underline" | "strike";
 export type Mark = {
   id: string;
-  kind: "highlight" | "label" | "ink";
+  kind: TextStyle | "label" | "ink";
+  width?: number;
+  placement?: "margin" | "pin" | null;
   text: string;
   quote: string;
   color: string;
@@ -94,4 +97,122 @@ export function matches(anchors: Anchor[], quote: string) {
     if (selected.length) found.push({ quote, segments: segments(selected) });
   }
   return found;
+}
+
+export const markNames = {
+  highlight: "高亮",
+  underline: "下划线",
+  strike: "删除线",
+  ink: "手写",
+  label: "标签",
+};
+export function isTextMark(mark: Mark) {
+  return mark.kind !== "label" && mark.kind !== "ink";
+}
+
+// Earlier Harness notes had a UUID v5 derived from the request and
+// position. Manual notes have random IDs, even when the color matches.
+export function wantsMargin(m: Mark) {
+  return (
+    !!m.text.trim() &&
+    isTextMark(m) &&
+    (m.placement
+      ? m.placement === "margin"
+      : !!m.margin ||
+        (m.id[14] === "5" && m.kind === "highlight" && m.color === "#a4d7c5"))
+  );
+}
+
+export function firstPosition(m: Mark) {
+  const s = m.segments[0];
+  return s.rects[0]?.[1] ?? s.points?.[0]?.[1] ?? 0;
+}
+
+export type Edit = { before?: Mark; after?: Mark };
+export type Gesture = Edit[];
+
+export function replaceMarks(old: Mark[], edits: Gesture) {
+  const updated = new Map(
+    edits.map(({ before, after }) => [(before || after)!.id, after]),
+  );
+  const marks: Mark[] = [];
+  for (const m of old) {
+    if (!updated.has(m.id)) marks.push(m);
+    else {
+      const next = updated.get(m.id);
+      if (next) marks.push(next);
+      updated.delete(m.id);
+    }
+  }
+  for (const m of updated.values()) if (m) marks.push(m);
+  return marks;
+}
+
+// History stores immutable values, never the revision to PUT on replay.
+// A deletion followed by an undo re-creates the mark at revision 1.
+export function replay(
+  marks: Mark[],
+  gesture: Gesture,
+  redo: boolean,
+): Gesture {
+  const index = new Map(marks.map((m) => [m.id, m]));
+  return gesture.map(({ before, after }) => {
+    const target = redo ? after : before;
+    const current = index.get((before || after)!.id);
+    return {
+      before: current,
+      after: target
+        ? { ...target, revision: current?.revision ?? 0 }
+        : undefined,
+    };
+  });
+}
+
+// Keep the outside rail in reading order even if the right column
+// begins above the left one. A full-width heading separates sections.
+export function orderNotes(rows: Mark[]) {
+  const ordered: Mark[] = [];
+  let page = 0;
+  const right: Mark[] = [];
+  for (const m of rows) {
+    const seg = m.segments[0];
+    const [l, , r] = seg.rects[0];
+    if (page !== seg.page || (l < 0.47 && r > 0.54))
+      ordered.push(...right.splice(0));
+    page = seg.page;
+    if (l > 0.5) right.push(m);
+    else ordered.push(m);
+  }
+  return ordered.concat(right);
+}
+export function arrangeNotes(
+  desired: number[],
+  heights: number[],
+  height: number,
+  gap = 14,
+) {
+  const tops: number[] = [];
+  let end = gap;
+  for (let i = 0; i < desired.length; i++) {
+    tops.push(Math.max(end, desired[i]));
+    end = tops[i] + heights[i] + gap;
+  }
+  if (end <= height) return tops;
+  // A packed page gets a scrollable margin. Do not waste the first
+  // screen of that margin on empty space above the first anchor.
+  const minimum = heights.reduce((sum, h) => sum + h + gap, gap);
+  if (minimum > height) {
+    let y = gap;
+    return heights.map((h) => {
+      const top = y;
+      y += h + gap;
+      return top;
+    });
+  }
+  end = height - gap;
+  for (let i = tops.length - 1; i >= 0; i--) {
+    tops[i] = Math.min(tops[i], end - heights[i]);
+    end = tops[i] - gap;
+  }
+  return tops;
 }

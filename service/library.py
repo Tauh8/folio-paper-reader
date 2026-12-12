@@ -14,7 +14,7 @@ from pypdf.errors import PdfReadError
 from pypdf.generic import ArrayObject, NameObject
 
 from margin_notes import place_missing
-from mark_models import Mark, Segment
+from mark_models import Change, Mark, Segment
 from pdf_annotations import add_segment, existing_marks
 from pdf_text import open_document, quote_rects
 
@@ -59,6 +59,18 @@ def list_marks(pid):
 def write_mark(
     pid: str, mark: Mark | None, mid: str, expected: int, *, create_once=False
 ):
+    return write_marks(
+        pid,
+        [Change(id=mid, revision=expected, mark=mark)],
+        single=True,
+        create_once=create_once,
+    )[0]
+
+
+def write_marks(pid: str, changes: list[Change], *, single=False, create_once=False):
+    ids = {str(c.id) for c in changes}
+    if not 1 <= len(changes) <= 512 or len(ids) != len(changes):
+        raise Problem(422, "无效批注组")
     path = paper_path(pid)
     with FileLock(str(STATE / (pid + ".lock")), timeout=30):
         with tempfile.NamedTemporaryFile(
@@ -72,41 +84,73 @@ def write_mark(
                     raise Problem(422, "请先解锁 PDF")
                 writer = PdfWriter(reader, incremental=True)
                 records = existing_marks(writer)
-                old = records.get(mid)
-                if old is None and mark is None:
-                    return {"deleted": mid}
-                if old and create_once:
-                    return {
-                        k: v for k, v in old.items() if k not in ("refs", "segment")
-                    }
-                if old and mark and old["revision"] == expected + 1:
-                    candidate = mark.model_dump(mode="json", exclude={"revision"})
-                    if all(old.get(k) == v for k, v in candidate.items()):
-                        return {
-                            **candidate,
-                            "revision": old["revision"],
-                            "margin": old.get("margin"),
-                        }
-                if old and old["revision"] != expected or not old and expected != 0:
-                    raise Problem(409, "批注已在其他窗口更新，请重新选择")
-                if old:
-                    for n, ref in old["refs"]:
-                        pg = writer.pages[n]
-                        pg[NameObject("/Annots")] = ArrayObject(
-                            a for a in pg.annotations if a != ref
-                        )
-                if mark:
-                    if any(
-                        segment.page > len(writer.pages) for segment in mark.segments
+                results = []
+                updated = []
+                for change in changes:
+                    mid, mark, expected = str(change.id), change.mark, change.revision
+                    if mark and (
+                        mark.id != change.id
+                        or (not single and mark.revision != expected)
                     ):
+                        raise Problem(422, "批注标识或版本不一致")
+                    old = records.get(mid)
+                    if single and not mark and not old:
+                        return [{"deleted": mid}]
+                    if old and create_once:
+                        return [
+                            {
+                                k: v
+                                for k, v in old.items()
+                                if k not in ("refs", "segment")
+                            }
+                        ]
+                    if single and old and mark and old["revision"] == expected + 1:
+                        candidate = mark.model_dump(mode="json", exclude={"revision"})
+                        if all(old.get(k) == v for k, v in candidate.items()):
+                            return [
+                                {
+                                    **candidate,
+                                    "revision": expected + 1,
+                                    "margin": old.get("margin"),
+                                }
+                            ]
+                    if (
+                        old
+                        and old["revision"] != expected
+                        or not old
+                        and (expected != 0 or not mark)
+                    ):
+                        raise Problem(409, "批注已在其他窗口更新，请重新选择")
+                    if old:
+                        for n, ref in old["refs"]:
+                            pg = writer.pages[n]
+                            pg[NameObject("/Annots")] = ArrayObject(
+                                a for a in pg.annotations if a != ref
+                            )
+                    if not mark:
+                        results.append({"deleted": mid})
+                        continue
+                    if any(seg.page > len(writer.pages) for seg in mark.segments):
                         raise Problem(422, "页码超出文献范围")
                     candidate = mark.model_dump(mode="json")
-                    place_missing(
-                        path, [v for k, v in records.items() if k != mid] + [candidate]
-                    )
-                    margin = candidate.get("margin")
-                    for index, segment in enumerate(mark.segments):
-                        add_segment(writer, mark, segment, index, expected + 1, margin)
+                    candidate["revision"] = expected + 1
+                    results.append(candidate)
+                    updated.append(candidate)
+                place_missing(
+                    path, [v for k, v in records.items() if k not in ids] + updated
+                )
+                for change, saved in zip(changes, results, strict=True):
+                    if change.mark:
+                        saved.setdefault("margin", None)
+                        for index, segment in enumerate(change.mark.segments):
+                            add_segment(
+                                writer,
+                                change.mark,
+                                segment,
+                                index,
+                                saved["revision"],
+                                saved["margin"],
+                            )
                 writer.write(target)
             backup = STATE / "originals" / (pid + ".pdf")
             if not backup.exists():
@@ -126,11 +170,7 @@ def write_mark(
             raise Problem(422, "此 PDF 无法安全写入批注") from exc
         finally:
             target.unlink(missing_ok=True)
-    return (
-        {**candidate, "revision": expected + 1, "margin": margin}
-        if mark
-        else {"deleted": mid}
-    )
+    return results
 
 
 def find_quote(pid, page_number, quote):

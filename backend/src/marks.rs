@@ -30,6 +30,15 @@ impl Segment {
 fn yellow() -> String {
     "#f4d46a".into()
 }
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Placement {
+    Margin,
+    Pin,
+}
+pub fn pen_width() -> f64 {
+    1.7
+}
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Mark {
     pub id: Uuid,
@@ -39,6 +48,10 @@ pub struct Mark {
     pub quote: String,
     #[serde(default = "yellow")]
     pub color: String,
+    #[serde(default = "pen_width")]
+    pub width: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<Placement>,
     pub segments: Vec<Segment>,
     #[serde(default)]
     pub revision: u64,
@@ -47,6 +60,7 @@ impl Mark {
     fn valid(&self) -> bool {
         (1..=128).contains(&self.segments.len())
             && self.segments.iter().all(Segment::valid)
+            && (0.5..=12.).contains(&self.width)
             && self.color.len() == 7
             && self.color.starts_with('#')
             && self.color[1..].bytes().all(|c| c.is_ascii_hexdigit())
@@ -60,7 +74,9 @@ impl Mark {
                         && self.text.chars().count() <= 100
                 }
                 "ink" => self.segments.iter().all(|s| s.points.len() >= 2),
-                "highlight" => self.segments.iter().all(|s| !s.rects.is_empty()),
+                "highlight" | "underline" | "strike" => {
+                    self.segments.iter().all(|s| !s.rects.is_empty())
+                }
                 _ => false,
             }
     }
@@ -175,65 +191,129 @@ pub fn write(
     pid: &str,
     id: Uuid,
     expected: u64,
-    mut mark: Option<Mark>,
+    mark: Option<Mark>,
     assistant: Option<&CancellationToken>,
 ) -> Result<Value> {
-    if expected == u64::MAX || mark.as_ref().is_some_and(|m| !m.valid()) {
+    let change = Change {
+        id,
+        revision: expected,
+        mark,
+    };
+    Ok(apply(app, pid, vec![change], assistant, true)?.remove(0))
+}
+
+#[derive(Deserialize)]
+pub struct Change {
+    id: Uuid,
+    revision: u64,
+    mark: Option<Mark>,
+}
+
+// An eraser sweep and its undo each publish exactly one PDF. A stale
+// revision anywhere in the gesture leaves every other stroke intact.
+pub async fn batch(
+    State(app): State<App>,
+    Path(pid): Path<String>,
+    Json(changes): Json<Vec<Change>>,
+) -> Result<Json<Vec<Value>>> {
+    blocking(move || apply(&app, &pid, changes, None, false).map(Json)).await
+}
+
+fn apply(
+    app: &App,
+    pid: &str,
+    mut changes: Vec<Change>,
+    assistant: Option<&CancellationToken>,
+    single: bool,
+) -> Result<Vec<Value>> {
+    let mut ids = std::collections::BTreeSet::new();
+    if !(1..=512).contains(&changes.len())
+        || changes.iter().any(|c| {
+            c.revision == u64::MAX
+                || !ids.insert(c.id)
+                || c.mark
+                    .as_ref()
+                    .is_some_and(|m| !m.valid() || m.id != c.id || m.revision != c.revision)
+        })
+    {
         return Err(bad("无效的批注内容或选区"));
     }
     let path = app.paper(pid, true)?;
     let _lock = app.lock(pid)?;
     let mut writer = IncrementalDocument::load(&path)?;
     let mut entries = records(writer.get_prev_documents())?;
-    let deleted = json!({"deleted":id});
-    if let Some(old) = entries.remove(&id) {
-        if assistant.is_some() {
-            return Ok(old);
-        }
-        if old["revision"] == expected + 1
-            && let Some(new) = &mark
-        {
-            let mut retry = json!(new);
-            retry["revision"] = json!(expected + 1);
-            if retry.as_object().unwrap().iter().all(|(k, v)| old[k] == *v) {
-                return Ok(old);
-            }
-        }
-        if old["revision"] != expected {
-            return Err(err(409, "批注已在其他窗口更新，请重新选择"));
-        }
-    } else if mark.is_none() {
-        return Ok(deleted);
-    } else if expected != 0 {
-        return Err(err(409, "原批注已被删除"));
-    }
     let pages = writer.get_prev_documents().get_pages();
-    let mut result = deleted;
-    let mut margin = Value::Null;
-    if let Some(m) = &mut mark {
-        if m.segments.iter().any(|s| !pages.contains_key(&s.page)) {
-            return Err(bad("页码超出文献范围"));
+    for Change { id, revision, mark } in &mut changes {
+        if let Some(old) = entries.remove(id) {
+            if assistant.is_some() {
+                return Ok(vec![old]);
+            }
+            if single
+                && old["revision"] == *revision + 1
+                && let Some(new) = &mark
+            {
+                let mut retry = json!(new);
+                retry["revision"] = json!(*revision + 1);
+                if retry.as_object().unwrap().iter().all(|(k, v)| old[k] == *v) {
+                    return Ok(vec![old]);
+                }
+            }
+            if old["revision"] != *revision {
+                return Err(err(409, "批注已在其他窗口更新，请重新选择"));
+            }
+        } else if single && mark.is_none() {
+            return Ok(vec![json!({"deleted":id})]);
+        } else if *revision != 0 || mark.is_none() {
+            return Err(err(409, "原批注已被删除"));
         }
-        m.revision = expected + 1;
-        margin = appearance::margin(&path, m, &entries.into_values().collect::<Vec<_>>())?;
-        result = json!(m);
-        result["margin"] = margin.clone();
+        if let Some(m) = mark {
+            if m.segments.iter().any(|s| !pages.contains_key(&s.page)) {
+                return Err(bad("页码超出文献范围"));
+            }
+            m.revision += 1;
+        }
+    }
+    let mut existing = entries.into_values().collect::<Vec<_>>();
+    let mut results = Vec::with_capacity(changes.len());
+    // Reserve all new strokes before placing margin text.
+    existing.extend(
+        changes
+            .iter()
+            .filter_map(|c| c.mark.as_ref().map(|m| json!(m))),
+    );
+    for change in &changes {
+        if let Some(m) = &change.mark {
+            let mut saved = json!(m);
+            saved["margin"] = appearance::margin(&path, m, &existing)?;
+            if !saved["margin"].is_null() {
+                existing.push(json!({"margin":saved["margin"]}));
+            }
+            results.push(saved);
+        } else {
+            results.push(json!({"deleted":change.id}));
+        }
     }
     for (&n, &page) in &pages {
         let doc = writer.get_prev_documents();
         let mut objects = annotations(doc, page)?;
         let count = objects.len();
-        objects.retain(|obj| metadata(doc, obj).is_none_or(|(k, _)| k != id));
+        objects.retain(|obj| metadata(doc, obj).is_none_or(|(k, _)| !ids.contains(&k)));
         let mut touched = objects.len() != count;
-        if let Some(m) = &mark {
+        let mut geometry = None;
+        for (change, result) in changes.iter().zip(&results) {
+            let Some(m) = &change.mark else { continue };
+            let margin = &result["margin"];
             for (index, _) in m.segments.iter().enumerate().filter(|(_, s)| s.page == n) {
-                let (space, _) = pdf::geometry(&path, n, false)?;
+                let space = match geometry {
+                    Some(s) => s,
+                    None => *geometry.insert(pdf::geometry(&path, n, false)?.0),
+                };
                 objects.push(appearance::add(
                     &mut writer.new_document,
                     space,
                     m,
                     index,
-                    &margin,
+                    margin,
                     false,
                 )?);
                 if index == 0 && !margin.is_null() {
@@ -242,9 +322,9 @@ pub fn write(
                         space,
                         m,
                         index,
-                        &margin,
+                        margin,
                         true,
-                    )?)
+                    )?);
                 }
                 touched = true;
             }
@@ -265,9 +345,12 @@ pub fn write(
     let check = Document::load(tmp.path())?;
     let saved = records(&check)?;
     if check.get_pages().len() != pages.len()
-        || saved.contains_key(&id) != mark.is_some()
-        || mark.as_ref().is_some_and(|m| {
-            saved[&id]["segments"].as_array().map(Vec::len) != Some(m.segments.len())
+        || changes.iter().any(|c| match &c.mark {
+            Some(m) => saved.get(&c.id).is_none_or(|row| {
+                row["revision"] != m.revision
+                    || row["segments"].as_array().map(Vec::len) != Some(m.segments.len())
+            }),
+            None => saved.contains_key(&c.id),
         })
         || pdf::inspect(tmp.path())?.0 as usize != pages.len()
     {
@@ -284,7 +367,7 @@ pub fn write(
         return Err(err(409, "回答已停止"));
     }
     tmp.persist(path).map_err(|e| e.error)?;
-    Ok(result)
+    Ok(results)
 }
 
 #[cfg(test)]

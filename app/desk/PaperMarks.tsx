@@ -1,6 +1,6 @@
 "use client";
 import {
-  useCallback,
+  useEffectEvent,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -8,21 +8,42 @@ import {
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
-import { Tag, PenLine, NotebookPen, FolderOpen, Trash2 } from "lucide-react";
+import {
+  Tag,
+  PenLine,
+  NotebookPen,
+  FolderOpen,
+  Trash2,
+  Eraser,
+  Undo2,
+  Redo2,
+  Eye,
+  EyeOff,
+  Check,
+  LocateFixed,
+  Search,
+  Download,
+} from "lucide-react";
 import FileActions from "./FileActions";
 import Popover from "./Popover";
 import { Modal } from "./Dialogs";
-import { action } from "./libraryApi";
+import { useMarkStore } from "./useMarkStore";
+import PageLayer, { type Drawing, type Brush } from "./PageLayer";
+import { MarginTrack } from "./MarginTrack";
+import { readLocal, saveLocal } from "./data";
 import {
   matches,
   pageLabel,
-  type LibraryInfo,
+  firstPosition,
+  orderNotes,
+  wantsMargin,
+  isTextMark,
+  markNames,
+  type TextStyle,
   type Mark,
-  type Point,
   type Segment,
 } from "./marks";
 import type { Anchor, Rect } from "./selection";
-import { highlightBox, highlightViewBox } from "./selectionGeometry";
 
 export type MarkApi = {
   startDrawing: (quote: string) => void;
@@ -34,11 +55,17 @@ export type MarkApi = {
     anchors: Anchor[],
     offset: number,
   ) => void;
-  refresh: () => void;
+  refresh: (ids: string[]) => void;
+  markup: (
+    style: TextStyle,
+    quote: string,
+    parts: Segment[],
+    color?: string,
+  ) => void;
 };
 type Props = {
-  ink: boolean;
-  onDraw: (ink: boolean) => void;
+  ink: Drawing;
+  onDraw: (ink: Drawing) => void;
   pid: string;
   page: number;
   ready: boolean;
@@ -47,312 +74,78 @@ type Props = {
   showFolder: () => void;
   notify: (s: string) => void;
 };
-const palette = ["#f4d46a", "#a4d7c5", "#a9c7ee", "#eab4bb"];
-const clamp = (v: number) => Math.max(0, Math.min(1, v));
-function coordinates(el: Element, x: number, y: number): Point {
-  const box = el.getBoundingClientRect();
-  return [clamp((x - box.left) / box.width), clamp((y - box.top) / box.height)];
-}
-function rectStyle([l, t, r, b]: Rect) {
-  return {
-    left: l * 100 + "%",
-    top: t * 100 + "%",
-    width: (r - l) * 100 + "%",
-    height: (b - t) * 100 + "%",
-  };
-}
-function PageLayer({
-  el,
-  marks,
-  ink,
-  inkQuote,
-  inspect,
-  save,
-  edit,
-  color,
+export const palette = [
+  "#f4d46a",
+  "#a4d7c5",
+  "#a9c7ee",
+  "#eab4bb",
+  "#c4b4ef",
+  "#ffa672",
+];
+const pens = ["#238268", "#2858bb", "#d44842", "#8e53c6", "#d77c19", "#202932"];
+const styles: TextStyle[] = ["highlight", "underline", "strike"];
+const sizes = [0.9, 1.7, 3, 5];
+const defaultBrush: Brush = {
+  width: 1.7,
+  color: pens[0],
+  eraser: "partial",
+  radius: 9,
+};
+function Colors({
+  value,
+  onChange,
+  choices,
 }: {
-  el: HTMLElement;
-  marks: Mark[];
-  ink: boolean;
-  inkQuote: string;
-  inspect: (notes: Mark[]) => void;
-  save: (m: Mark) => Promise<boolean>;
-  edit: (m: Mark) => void;
-  color: string;
+  value: string;
+  onChange: (c: string) => void;
+  choices: string[];
 }) {
-  const page = Number(el.parentElement?.dataset.pageNumber);
-  const [stroke, setStroke] = useState<Point[]>([]);
-  const path = useRef<Point[] | null>(null);
-  const drag = useRef<{
-    start: Point;
-    r: Rect;
-    next: Rect;
-    id: string;
-    page: number;
-  } | null>(null);
-  const [moved, setMoved] = useState<{
-    id: string;
-    r: Rect;
-    destination: HTMLElement;
-  } | null>(null);
-  const poly = (pts: Point[]) =>
-    pts.map(([x, y]) => x * 1000 + "," + y * 1000).join(" ");
-  const highlights = marks
-    .filter((m) => m.kind === "highlight")
-    .flatMap((mark) =>
-      mark.segments
-        .filter((s) => s.page === page)
-        .map((segment) => ({ mark, segment })),
-    );
-  const pins = new Map<string, { at: Rect; notes: Mark[] }>();
-  for (const { mark, segment } of highlights) {
-    const r = segment.rects[0];
-    if (!r || mark.id === "preview" || mark.margin?.page === page) continue;
-    const key = r
-      .slice(0, 2)
-      .map((n) => n.toFixed(4))
-      .join(",");
-    const pin = pins.get(key);
-    if (!pin) pins.set(key, { at: r, notes: [mark] });
-    else if (!pin.notes.some((note) => note.id === mark.id))
-      pin.notes.push(mark);
-  }
   return (
-    <div
-      className={"paper-marks" + (ink ? " drawing" : "")}
-      onPointerDown={(e) => {
-        if (!ink || e.button !== 0) return;
-        e.stopPropagation();
-        e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        path.current = [coordinates(el, e.clientX, e.clientY)];
-        setStroke(path.current);
-      }}
-      onPointerMove={(e) => {
-        if (path.current) {
-          path.current.push(coordinates(el, e.clientX, e.clientY));
-          setStroke([...path.current]);
-        }
-      }}
-      onPointerUp={() => {
-        const points = path.current;
-        path.current = null;
-        setStroke([]);
-        if (points && points.length >= 2)
-          void save({
-            id: crypto.randomUUID(),
-            kind: "ink",
-            color,
-            text: "手写批注",
-            quote: inkQuote,
-            revision: 0,
-            segments: [{ page, rects: [], points }],
-          });
-      }}
-      onPointerCancel={() => {
-        path.current = null;
-        setStroke([]);
-      }}
-    >
-      {!!highlights.length && (
-        <svg
-          className="pdf-highlight-layer"
-          aria-hidden="true"
-          viewBox={highlightViewBox}
-          preserveAspectRatio="none"
-        >
-          {highlights.map(({ mark, segment }, i) => (
-            <g key={mark.id + i} fill={mark.color}>
-              {segment.rects.map((bounds, j) => (
-                <rect key={j} {...highlightBox(bounds)} />
-              ))}
-            </g>
-          ))}
-        </svg>
-      )}
-      {marks.map(
-        (mark) =>
-          mark.margin &&
-          mark.margin.page === page && (
-            <button
-              key={mark.id}
-              className="pdf-margin-note"
-              aria-label={"查看批注：" + mark.text}
-              onClick={() => inspect([mark])}
-              style={{
-                ...rectStyle(mark.margin.rect),
-                fontSize: mark.margin.font * 100 + "cqw",
-              }}
-            >
-              {mark.margin.lines.join("\n")}
-            </button>
-          ),
-      )}
-      {[...pins.entries()].map(([key, { at, notes }]) => (
+    <div className="mark-palette" role="group" aria-label="标记颜色">
+      {choices.map((c) => (
         <button
-          key={key}
-          className="pdf-note-pin"
-          title={notes.length > 1 ? notes.length + " 条批注" : notes[0].text}
-          aria-label={
-            notes.length > 1
-              ? "查看此处的 " + notes.length + " 条批注"
-              : "查看批注：" + notes[0].text.slice(0, 30)
-          }
-          onClick={() => inspect(notes)}
-          style={{
-            left: Math.max(0.014, at[0]) * 100 + "%",
-            top: at[1] * 100 + "%",
-            background: notes[0].color,
-          }}
-        >
-          <NotebookPen size={10} />
-        </button>
+          key={c}
+          title={"颜色 " + c}
+          aria-label={"颜色 " + c}
+          aria-pressed={value === c}
+          style={{ background: c }}
+          onClick={() => onChange(c)}
+        />
       ))}
-      {marks
-        .filter((m) => m.kind !== "highlight")
-        .flatMap((m) =>
-          m.segments
-            .filter((s) => s.page === page)
-            .map((s, i) => {
-              if (m.kind === "ink")
-                return (
-                  <svg
-                    key={m.id + i}
-                    className="ink-layer"
-                    viewBox="0 0 1000 1000"
-                    preserveAspectRatio="none"
-                  >
-                    <polyline points={poly(s.points || [])} stroke={m.color} />
-                    {!ink && (
-                      <polyline
-                        className="ink-hit"
-                        points={poly(s.points || [])}
-                        stroke="transparent"
-                        role="button"
-                        tabIndex={0}
-                        aria-label="编辑手写批注"
-                        onClick={() => edit(m)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            edit(m);
-                          }
-                        }}
-                      />
-                    )}
-                  </svg>
-                );
-              const r = moved?.id === m.id ? moved.r : s.rects[0];
-              return (
-                <button
-                  key={m.id}
-                  className="pdf-mark-label"
-                  style={{
-                    ...rectStyle(r),
-                    background: m.color,
-                    opacity:
-                      moved?.id === m.id && moved.destination !== el ? 0 : 1,
-                  }}
-                  title={m.text}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") edit(m);
-                  }}
-                  onPointerDown={(e) => {
-                    if (ink) return;
-                    e.stopPropagation();
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    drag.current = {
-                      start: coordinates(el, e.clientX, e.clientY),
-                      id: m.id,
-                      page,
-                      r: s.rects[0],
-                      next: s.rects[0],
-                    };
-                  }}
-                  onPointerMove={(e) => {
-                    const d = drag.current;
-                    if (!d || d.id !== m.id) return;
-                    const viewport = el.closest<HTMLElement>(".continuous");
-                    if (viewport) {
-                      const b = viewport.getBoundingClientRect();
-                      if (e.clientY > b.bottom - 22) viewport.scrollTop += 16;
-                      else if (e.clientY < b.top + 22) viewport.scrollTop -= 16;
-                    }
-                    const destination =
-                      document
-                        .elementFromPoint(e.clientX, e.clientY)
-                        ?.closest(".page")
-                        ?.querySelector<HTMLElement>(".pdf-mark-host") || el;
-                    d.page = Number(
-                      destination.parentElement?.dataset.pageNumber || page,
-                    );
-                    const [x, y] = coordinates(
-                      destination,
-                      e.clientX,
-                      e.clientY,
-                    );
-                    const w = d.r[2] - d.r[0],
-                      h = d.r[3] - d.r[1],
-                      l = Math.max(0, Math.min(1 - w, d.r[0] + x - d.start[0])),
-                      t = Math.max(0, Math.min(1 - h, d.r[1] + y - d.start[1]));
-                    d.next = [l, t, l + w, t + h];
-                    setMoved({ id: m.id, r: d.next, destination });
-                  }}
-                  onPointerCancel={() => {
-                    drag.current = null;
-                    setMoved(null);
-                  }}
-                  onPointerUp={async (e) => {
-                    e.stopPropagation();
-                    const d = drag.current;
-                    drag.current = null;
-                    if (
-                      d &&
-                      (d.page !== page ||
-                        Math.abs(d.next[0] - d.r[0]) +
-                          Math.abs(d.next[1] - d.r[1]) >
-                          0.003)
-                    )
-                      await save({
-                        ...m,
-                        segments: [{ page: d.page, rects: [d.next] }],
-                      });
-                    else edit(m);
-                    setMoved(null);
-                  }}
-                >
-                  {m.text}
-                </button>
-              );
-            }),
-        )}
-      {moved &&
-        moved.destination !== el &&
-        createPortal(
-          <span
-            className="pdf-mark-label label-ghost"
-            style={{
-              ...rectStyle(moved.r),
-              background: marks.find((m) => m.id === moved.id)?.color,
-            }}
-          >
-            {marks.find((m) => m.id === moved.id)?.text}
-          </span>,
-          moved.destination,
-        )}
-      {!!stroke.length && (
-        <svg
-          className="ink-layer"
-          viewBox="0 0 1000 1000"
-          preserveAspectRatio="none"
-        >
-          <polyline points={poly(stroke)} stroke={color} />
-        </svg>
-      )}
+      <input
+        type="color"
+        value={value}
+        aria-label="自定义颜色"
+        title="自定义颜色"
+        onChange={(e) => onChange(e.target.value)}
+      />
     </div>
   );
 }
+function PenSize({
+  value,
+  change,
+}: {
+  value: number;
+  change: (n: number) => void;
+}) {
+  return (
+    <div role="group" className="pen-sizes" aria-label="笔迹粗细">
+      {sizes.map((w) => (
+        <button
+          key={w}
+          title={w + " 磅"}
+          aria-label={w + " 磅"}
+          aria-pressed={w === value}
+          onClick={() => change(w)}
+        >
+          <i style={{ height: w * 1.55 }} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function PaperMarks({
   ink,
   onDraw,
@@ -364,11 +157,31 @@ export default function PaperMarks({
   showFolder,
   notify,
 }: Props) {
-  const [info, setInfo] = useState<LibraryInfo>({
-    marks: [],
-    desktop: null,
-    source: false,
-  });
+  const { info, pending, writing, can, commit, refresh, assistantUpdate } =
+    useMarkStore(pid, ready, notify);
+  const [brush, setBrush] = useState(() =>
+    readLocal<Brush>("reader.brush", defaultBrush),
+  );
+  const [hidden, hide] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("");
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
+  function changeBrush(update: Partial<Brush>) {
+    const value = { ...brush, ...update };
+    setBrush(value);
+    try {
+      saveLocal("reader.brush", value);
+    } catch {
+      /* Session only */
+    }
+  }
+  function draw(mode: Drawing) {
+    if (mode) {
+      hide(false);
+      window.getSelection()?.removeAllRanges();
+    }
+    onDraw(mode);
+  }
   const [removal, setRemoval] = useState<Mark | null>(null);
   const [noteIds, setNoteIds] = useState<string[] | null>(null);
   const [hosts, setHosts] = useState<HTMLElement[]>([]);
@@ -386,37 +199,34 @@ export default function PaperMarks({
     [fragment, setFragment] = useState("");
   const lookup = useRef<AbortController | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
-  const latestRead = useRef(0);
-  const changes = useRef<BroadcastChannel | null>(null);
-  const refresh = useCallback(() => {
-    const ticket = ++latestRead.current;
-    return action<LibraryInfo>(pid, "/marks")
-      .then((result) => {
-        if (ticket === latestRead.current) setInfo(result);
-      })
-      .catch((e) => {
-        if (ticket === latestRead.current) notify((e as Error).message);
-      });
-  }, [pid, notify]);
+  const key = useEffectEvent((e: KeyboardEvent) => {
+    if (
+      e.defaultPrevented ||
+      e.isComposing ||
+      dialog ||
+      document.querySelector("dialog[open]") ||
+      (e.target instanceof Element &&
+        e.target.closest("input,textarea,select,[contenteditable=true]"))
+    )
+      return;
+    const k = e.key.toLowerCase();
+    if (k === "escape" && ink) {
+      e.preventDefault();
+      draw(false);
+      return;
+    }
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || !(k === "z" || k === "y"))
+      return;
+    const direction = k === "y" || e.shiftKey ? "redo" : "undo";
+    if (!can[direction] && !writing) return;
+    e.preventDefault();
+    void commit(direction);
+  });
   useEffect(() => {
-    if (!ready) return;
-    const channel =
-      typeof BroadcastChannel === "undefined"
-        ? null
-        : new BroadcastChannel("whale.marks." + pid);
-    changes.current = channel;
-    const sequence = latestRead;
-    const sync = () => void refresh();
-    channel?.addEventListener("message", sync);
-    window.addEventListener("focus", sync);
-    sync();
-    return () => {
-      window.removeEventListener("focus", sync);
-      channel?.close();
-      changes.current = null;
-      sequence.current++;
-    };
-  }, [ready, pid, refresh]);
+    const listener = (e: KeyboardEvent) => key(e);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
   useEffect(() => () => lookup.current?.abort(), []);
   useEffect(() => {
     if (!ready) return;
@@ -427,6 +237,7 @@ export default function PaperMarks({
     let frame = 0;
     const scan = () => {
       frame = 0;
+      setFrame(viewer.closest<HTMLElement>(".pdf-frame"));
       const items = Array.from(
         viewer.querySelectorAll<HTMLElement>(".page[data-loaded]"),
       ).map((page) => {
@@ -513,44 +324,31 @@ export default function PaperMarks({
     });
   }
   async function save(m: Mark) {
-    try {
-      const saved = await action<Mark>(pid, "/marks/" + m.id, "PUT", m);
-      latestRead.current++;
-      setInfo((old) => ({
-        ...old,
-        marks: [...old.marks.filter((x) => x.id !== m.id), saved],
-      }));
-      changes.current?.postMessage("updated");
-      notify("批注已写入 PDF");
-      return true;
-    } catch (e) {
-      if (dialog === "edit") setErr((e as Error).message);
-      else notify((e as Error).message);
-      await refresh();
+    const before = m.revision
+      ? info.marks.find((x) => x.id === m.id)
+      : undefined;
+    if (m.revision && before?.revision !== m.revision) {
+      setErr("批注已被更新或删除，请重新选择");
       return false;
     }
+    hide(false);
+    const ok = await commit(
+      [{ before, after: m }],
+      dialog === "edit" ? setErr : undefined,
+    );
+    if (ok && dialog === "edit") notify("批注已写入 PDF");
+    return ok;
   }
   async function remove(mark: Mark) {
     setSaving(true);
     setErr("");
-    try {
-      await action(
-        pid,
-        "/marks/" + mark.id + "?revision=" + mark.revision,
-        "DELETE",
-      );
-      changes.current?.postMessage("updated");
-      await refresh();
+    if (await commit([{ before: mark }], setErr)) {
       if (dialog === "edit" || noteIds?.length === 1) close();
       else if (noteIds) setNoteIds(noteIds.filter((id) => id !== mark.id));
-      notify("批注已从 PDF 删除");
-    } catch (e) {
-      setErr((e as Error).message);
-      await refresh();
-    } finally {
-      setSaving(false);
-      setRemoval(null);
+      notify("已删除批注，可撤销");
     }
+    setSaving(false);
+    setRemoval(null);
   }
   async function align(
     highlight: string,
@@ -602,13 +400,29 @@ export default function PaperMarks({
   useImperativeHandle(api, () => ({
     note,
     align,
-    refresh: () => {
-      changes.current?.postMessage("updated");
-      void refresh();
+    refresh: assistantUpdate,
+    markup: (kind, quote, parts, tint) => {
+      if (!parts.length) return;
+      if (tint) setColor(tint);
+      void save({
+        id: crypto.randomUUID(),
+        kind,
+        text: "",
+        quote,
+        segments: parts,
+        revision: 0,
+        color:
+          tint ??
+          (kind === "highlight"
+            ? color
+            : kind === "strike"
+              ? pens[2]
+              : pens[0]),
+      });
     },
     startDrawing: (quote) => {
       setInkQuote(quote);
-      onDraw(true);
+      draw("pen");
     },
   }));
   const preview =
@@ -623,8 +437,61 @@ export default function PaperMarks({
           revision: 0,
         }
       : null;
+  const ordered = [...info.marks].sort(
+    (a, b) =>
+      a.segments[0].page - b.segments[0].page ||
+      firstPosition(a) - firstPosition(b),
+  );
+  const notes = hidden
+    ? []
+    : orderNotes(ordered.filter((m) => wantsMargin(m) && !m.margin));
+  const listed = ordered.filter(
+    (m) =>
+      (!noteIds || noteIds.includes(m.id)) &&
+      (!filter || m.kind === filter) &&
+      (m.text + " " + m.quote)
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+  );
+  function exportNotes() {
+    const text = listed
+      .map((m) =>
+        [
+          "## " + pageLabel(m.segments) + " · " + markNames[m.kind],
+          m.quote && "> " + m.quote.replaceAll("\n", "\n> "),
+          m.text,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      )
+      .join("\n\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(
+      new Blob([text], { type: "text/markdown;charset=utf-8" }),
+    );
+    link.download = "Folio-" + pid + ".md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  }
+  const historyButtons = (["undo", "redo"] as const).map((dir) => {
+    const label = dir === "undo" ? "撤销" : "重做";
+    return (
+      <button
+        className="tool"
+        key={dir}
+        data-history={dir}
+        aria-label={label}
+        title={label + (dir === "undo" ? " (⌘/Ctrl Z)" : " (⌘/Ctrl Shift Z)")}
+        disabled={!can[dir] && !writing}
+        onClick={() => void commit(dir)}
+      >
+        {dir === "undo" ? <Undo2 /> : <Redo2 />}
+        <span>{label}</span>
+      </button>
+    );
+  });
   return (
-    <div className="paper-mark-tools" ref={toolbar}>
+    <div className="paper-mark-tools" ref={toolbar} aria-busy={writing > 0}>
       <Popover
         inline
         label="批注与文件"
@@ -653,24 +520,38 @@ export default function PaperMarks({
           <span>创建标签</span>
         </button>
         <button
-          className={"tool " + (ink ? "active" : "")}
+          className={"tool " + (ink === "pen" ? "active" : "")}
           aria-label="手写批注"
           title="手写批注"
-          aria-pressed={ink}
+          aria-pressed={ink === "pen"}
           disabled={!ready}
           onClick={() => {
             setInkQuote("");
-            onDraw(!ink);
+            draw(ink === "pen" ? false : "pen");
           }}
         >
           <PenLine />
           <span>手写批注</span>
         </button>
         <button
+          className={"tool " + (ink === "eraser" ? "active" : "")}
+          aria-label="橡皮擦"
+          title="橡皮擦"
+          aria-pressed={ink === "eraser"}
+          disabled={!ready}
+          onClick={() => draw(ink === "eraser" ? false : "eraser")}
+        >
+          <Eraser />
+          <span>橡皮擦</span>
+        </button>
+        {historyButtons}
+        <button
           className="tool"
           aria-label="文档批注"
           title="文档批注"
           onClick={() => {
+            setSearch("");
+            setFilter("");
             setNoteIds(null);
             void refresh();
             setDialog("list");
@@ -692,21 +573,113 @@ export default function PaperMarks({
           <span>文件位置</span>
         </button>
       </Popover>
+      {frame &&
+        notes.length > 0 &&
+        createPortal(
+          <MarginTrack
+            frame={frame}
+            hosts={hosts}
+            notes={notes}
+            edit={edit}
+            go={go}
+          />,
+          frame,
+        )}
+      {ink &&
+        frame &&
+        createPortal(
+          <div className="brush-bar" role="group" aria-label="绘制选项">
+            <button
+              title="手写笔，按住 Shift 画直线"
+              aria-label="手写笔"
+              aria-pressed={ink === "pen"}
+              onClick={() => draw("pen")}
+            >
+              <PenLine />
+            </button>
+            <button
+              title="擦除"
+              aria-label="擦除"
+              aria-pressed={ink === "eraser"}
+              onClick={() => draw("eraser")}
+            >
+              <Eraser />
+            </button>
+            <i />
+            {ink === "pen" ? (
+              <>
+                <Colors
+                  choices={pens}
+                  value={brush.color}
+                  onChange={(color) => changeBrush({ color })}
+                />
+                <i />
+                <PenSize
+                  value={brush.width}
+                  change={(width) => changeBrush({ width })}
+                />
+              </>
+            ) : (
+              <>
+                <select
+                  aria-label="擦除方式"
+                  value={brush.eraser}
+                  onChange={(e) =>
+                    changeBrush({ eraser: e.target.value as Brush["eraser"] })
+                  }
+                >
+                  <option value="partial">局部擦 · 手写</option>
+                  <option value="stroke">整笔擦 · 手写</option>
+                  <option value="mark">整条擦 · 所有标记</option>
+                </select>
+                <input
+                  type="range"
+                  aria-label="橡皮大小"
+                  min={4}
+                  max={28}
+                  step={1}
+                  value={brush.radius}
+                  onChange={(e) =>
+                    changeBrush({ radius: Number(e.target.value) })
+                  }
+                />
+              </>
+            )}
+            <i />
+            <button
+              title="完成绘制 (Esc)"
+              aria-label="完成绘制"
+              className="done"
+              onClick={() => draw(false)}
+            >
+              <Check />
+            </button>
+          </div>,
+          frame,
+        )}
       {hosts.map((el) =>
         createPortal(
           <PageLayer
             el={el}
-            marks={preview ? [...info.marks, preview] : info.marks}
+            marks={[
+              ...(hidden ? [] : info.marks),
+              ...pending,
+              ...(preview ? [preview] : []),
+            ]}
+            notes={notes}
+            brush={brush}
+            erase={(edits) => void commit(edits)}
             ink={ink}
             inkQuote={inkQuote}
             inspect={(notes) => {
               if (notes.length === 1) edit(notes[0]);
               else {
+                setSearch("");
+                setFilter("");
                 setNoteIds(notes.map((n) => n.id));
                 setDialog("list");
               }
             }}
-            color={color === palette[0] ? "#238268" : color}
             save={save}
             edit={edit}
           />,
@@ -741,8 +714,8 @@ export default function PaperMarks({
           <div className="mark-dialog">
             {removal && (
               <>
-                <p>从网站库的 PDF 中删除这条批注？</p>
-                <blockquote>{removal.text}</blockquote>
+                <p>从 PDF 删除这条标记？删除后可以撤销。</p>
+                <blockquote>{removal.text || removal.quote}</blockquote>
                 <div className="dialog-actions">
                   <button
                     className="quiet-btn"
@@ -775,21 +748,56 @@ export default function PaperMarks({
                     }
                   />
                 </label>
-                <div className="mark-palette">
-                  {palette.map((c) => (
-                    <button
-                      key={c}
-                      title={c}
-                      aria-label={"颜色 " + c}
-                      aria-pressed={draft.color === c}
-                      style={{ background: c }}
-                      onClick={() => {
-                        setColor(c);
-                        setDraft({ ...draft, color: c });
-                      }}
-                    />
-                  ))}
-                </div>
+                {isTextMark(draft) && (
+                  <div className="mark-edit-style">
+                    {styles.map((kind) => (
+                      <button
+                        key={kind}
+                        aria-pressed={draft.kind === kind}
+                        onClick={() => setDraft({ ...draft, kind })}
+                      >
+                        {markNames[kind]}
+                      </button>
+                    ))}
+                    {draft.text.trim() && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={
+                            draft.placement
+                              ? draft.placement === "margin"
+                              : wantsMargin(draft) || draft.revision === 0
+                          }
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              placement: e.target.checked ? "margin" : "pin",
+                            })
+                          }
+                        />
+                        页边显示
+                      </label>
+                    )}
+                  </div>
+                )}
+                <Colors
+                  value={draft.color}
+                  choices={
+                    draft.kind === "highlight" || draft.kind === "label"
+                      ? palette
+                      : pens
+                  }
+                  onChange={(c) => {
+                    if (draft.kind === "highlight") setColor(c);
+                    setDraft({ ...draft, color: c });
+                  }}
+                />
+                {draft.kind === "ink" && (
+                  <PenSize
+                    value={draft.width ?? 1.7}
+                    change={(width) => setDraft({ ...draft, width })}
+                  />
+                )}
                 <div className="dialog-actions">
                   {draft.revision > 0 && (
                     <button
@@ -802,10 +810,22 @@ export default function PaperMarks({
                   )}
                   <button
                     className="primary"
-                    disabled={saving || !draft.text.trim()}
+                    disabled={
+                      saving || (draft.kind === "label" && !draft.text.trim())
+                    }
                     onClick={async () => {
                       setSaving(true);
-                      if (await save(draft)) close();
+                      if (
+                        await save(
+                          isTextMark(draft) &&
+                            draft.text.trim() &&
+                            !draft.placement &&
+                            (wantsMargin(draft) || draft.revision === 0)
+                            ? { ...draft, placement: "margin" }
+                            : draft,
+                        )
+                      )
+                        close();
                       setSaving(false);
                     }}
                   >
@@ -832,28 +852,83 @@ export default function PaperMarks({
             )}
             {!removal && dialog === "list" && (
               <>
-                {!info.marks.length && <p>这篇文献还没有批注。</p>}
-                {info.marks
-                  .filter((m) => !noteIds || noteIds.includes(m.id))
-                  .map((m) => (
-                    <div className="mark-row" key={m.id}>
-                      <button
-                        onClick={() => {
-                          go(m.segments[0].page, m.segments[0].rects[0]?.[1]);
-                          edit(m);
-                        }}
-                      >
-                        <small>{pageLabel(m.segments)}</small> {m.text}
-                      </button>
-                      <button
-                        aria-label="删除批注"
-                        title="删除批注"
-                        onClick={() => setRemoval(m)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  ))}
+                <div className="mark-filter">
+                  <label>
+                    <Search size={15} />
+                    <input
+                      type="search"
+                      placeholder="搜索批注或原文"
+                      aria-label="搜索批注或原文"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                  </label>
+                  <select
+                    aria-label="筛选标记"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  >
+                    <option value="">全部类型</option>
+                    {Object.entries(markNames).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="mark-summary">
+                  <span>{listed.length} 条</span>
+                  <button
+                    onClick={() => {
+                      hide(!hidden);
+                      onDraw(false);
+                      close();
+                    }}
+                  >
+                    {hidden ? <Eye /> : <EyeOff />}
+                    {hidden ? "显示标记" : "隐藏标记"}
+                  </button>
+                  <button disabled={!listed.length} onClick={exportNotes}>
+                    <Download />
+                    导出笔记
+                  </button>
+                </div>
+                {!listed.length && (
+                  <p>
+                    {info.marks.length
+                      ? "没有匹配的标记"
+                      : "选中文字或用手写笔添加第一条标记。"}
+                  </p>
+                )}
+                {listed.map((m) => (
+                  <div className="mark-row" key={m.id}>
+                    <button onClick={() => edit(m)} title="编辑标记">
+                      <small>
+                        <i style={{ background: m.color }} />
+                        {pageLabel(m.segments)} · {markNames[m.kind]}
+                      </small>{" "}
+                      {m.text || m.quote}
+                    </button>
+                    <button
+                      aria-label="定位原文"
+                      title="定位原文"
+                      onClick={() => {
+                        hide(false);
+                        go(m.segments[0].page, firstPosition(m));
+                        close();
+                      }}
+                    >
+                      <LocateFixed size={15} />
+                    </button>
+                    <button
+                      aria-label="删除批注"
+                      title="删除批注"
+                      onClick={() => setRemoval(m)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
               </>
             )}
             {dialog === "align" && (

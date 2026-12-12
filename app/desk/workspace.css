@@ -519,7 +519,7 @@ button.layout-status:hover {
   overflow: auto;
 }
 
-@container document (max-width: 690px) {
+@container document (max-width: 800px) {
   .doc-tools {
     gap: 1px;
     padding: 0 7px;
@@ -537,7 +537,7 @@ button.layout-status:hover {
     gap: 6px;
   }
 }
-@container document (max-width: 565px) {
+@container document (max-width: 674px) {
   .doc-tools .mark-actions > button.tool {
     display: inline-flex;
   }
@@ -1176,5 +1176,405 @@ button.layout-status:hover {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
+  }
+}
+/* Contextual tools stay inside the visible paper area. */
+.selection-toolbar,
+.brush-bar {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  background: white;
+  border: 1px solid #192b271f;
+  box-shadow:
+    0 3px 8px #0c352413,
+    0 10px 25px #0c352413;
+  border-radius: 10px;
+  padding: 4px;
+  gap: 1px;
+  user-select: none;
+  -webkit-user-select: none;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+}
+.selection-toolbar {
+  visibility: hidden;
+}
+.selection-toolbar > button,
+.brush-bar > button,
+.pen-sizes button,
+.mark-edit-style button,
+.mark-summary button {
+  height: 30px;
+  padding: 0 8px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  color: var(--ink-secondary);
+}
+.selection-toolbar svg,
+.brush-bar svg,
+.mark-summary svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.selection-toolbar > i,
+.brush-bar > i {
+  background: var(--line);
+  width: 1px;
+  height: 18px;
+  margin-inline: 3px;
+}
+.selection-toolbar .choose-color {
+  padding: 0 3px;
+  margin-left: -4px;
+}
+.selection-toolbar .choose-color svg {
+  width: 12px;
+}
+.selection-toolbar button:hover,
+.brush-bar button:hover,
+.pen-sizes button:hover,
+.mark-edit-style button:hover,
+.mark-summary button:hover {
+  background: var(--hover);
+  color: var(--green);
+}
+.selection-toolbar .ask-pick,
+.selection-toolbar .auto-pick[aria-pressed="true"] {
+  color: var(--green);
+}
+.selection-toolbar .auto-pick {
+  font-size: 12px;
+}
+.auto-pick b {
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #9aaea6;
+  display: grid;
+  place-items: center;
+}
+.auto-pick[aria-pressed="true"] b {
+  background: var(--green);
+  box-shadow: none;
+}
+.auto-pick b svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 3px;
+  color: white;
+}
+.selection-toolbar .mark-palette {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 10px;
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 16px #192b271f;
+}
+.selection-toolbar[data-up="true"] .mark-palette {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+.selection-toolbar .mark-palette button:hover {
+  outline: 2px solid var(--ink-secondary);
+  outline-offset: 2px;
+}
+.manual-translation,
+.auto-preference {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.auto-preference {
+  margin-top: 12px;
+  cursor: pointer;
+  accent-color: var(--green);
+  font-size: 12.5px;
+}
+.manual-translation {
+  justify-content: center;
+  flex-direction: column;
+  height: 100%;
+}
+.manual-translation .quiet-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  background: var(--green-soft);
+  padding: 7px 13px;
+  border-radius: 7px;
+}
+.brush-bar {
+  inset: 10px 0 auto;
+  margin-inline: auto;
+  max-width: calc(100% - 12px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.brush-bar > * {
+  flex: none;
+}
+.brush-bar select,
+.mark-filter select {
+  appearance: auto;
+  background: var(--surface-subtle);
+  border-radius: 6px;
+  padding: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.brush-bar input[type="range"] {
+  accent-color: var(--green);
+  width: 85px;
+  margin: 0 6px;
+}
+.brush-bar button[aria-pressed="true"],
+.mark-dialog :is(.mark-edit-style, .pen-sizes) button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--green-soft);
+}
+.brush-bar .done {
+  color: var(--green);
+}
+.pen-sizes,
+.mark-edit-style,
+.mark-edit-style label,
+.mark-filter,
+.mark-filter label,
+.mark-summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.pen-sizes button {
+  width: 28px;
+  padding: 0;
+}
+.pen-sizes i {
+  width: 16px;
+  border-radius: 4px;
+  background: currentColor;
+}
+.brush-bar .mark-palette {
+  gap: 8px;
+  padding-inline: 6px;
+}
+.brush-bar .mark-palette button {
+  width: 17px;
+  height: 17px;
+}
+.mark-palette input[type="color"] {
+  padding: 0;
+  width: 22px;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+.mark-edit-style label {
+  margin-left: auto;
+  accent-color: var(--green);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mark-filter,
+.mark-summary {
+  justify-content: space-between;
+  color: var(--muted);
+  gap: 10px;
+}
+.mark-filter label {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  gap: 8px;
+}
+.mark-filter label input {
+  flex: 1;
+  width: 60px;
+}
+.mark-summary span {
+  margin-right: auto;
+}
+.mark-dialog .mark-row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  border-top: 1px solid var(--line);
+}
+.mark-dialog .mark-row small {
+  display: block;
+  margin-bottom: 3px;
+}
+.mark-row i {
+  display: inline-block;
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.mark-row button:hover {
+  color: var(--green);
+  background: var(--hover);
+  border-radius: 7px;
+}
+.paper-marks.eraser {
+  cursor: none;
+}
+.eraser-ring {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+  background: #ffffffac;
+  border-radius: 50%;
+  border: 1px solid #203d34;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  box-shadow: 0 0 0 1px #ffffff70;
+}
+.eraser:hover .eraser-ring {
+  display: block;
+}
+/* The extra paper edge has its own width. The PDF canvas and hit tests
+   still share the same coordinate system when the reader refits. */
+.pdf-frame:has(.margin-track) {
+  --notes-width: clamp(208px, 24cqw, 276px);
+}
+.native .pdf-frame:has(.margin-track) .continuous {
+  right: var(--notes-width);
+}
+.margin-track {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--notes-width);
+  overflow: hidden;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.margin-leaf {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  left: 0;
+  overflow: auto;
+  background: white;
+  border-radius: 0 3px 3px 0;
+  scrollbar-width: thin;
+  box-shadow: 0 2px 4px #192b2710;
+}
+.margin-entry {
+  position: absolute;
+  left: 8px;
+  right: 12px;
+  display: grid;
+  align-items: start;
+  gap: 7px;
+  grid-template-columns: 17px minmax(0, 1fr);
+  padding-block: 3px;
+}
+.margin-body {
+  display: block;
+  min-width: 0;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #2b5349;
+  cursor: text;
+}
+.margin-entry:hover {
+  background: #f5faf8;
+}
+.margin-index,
+.paragraph-index {
+  display: grid;
+  place-items: center;
+  font:
+    600 10.5px/1 system-ui,
+    sans-serif;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--green-soft);
+  color: var(--green);
+  margin-top: 1px;
+}
+.margin-index:hover {
+  background: var(--green);
+  color: white;
+}
+.paragraph-index {
+  pointer-events: none;
+  position: absolute;
+  font-size: 9px;
+  height: 14px;
+  width: 14px;
+  transform: translate(-115%, -10%);
+}
+@container document (max-width: 730px) {
+  .pdf-frame:has(.margin-track) {
+    --notes-width: clamp(132px, 29cqw, 210px);
+  }
+  .margin-entry {
+    left: 5px;
+    right: 6px;
+    gap: 3px;
+  }
+  .margin-body {
+    font-size: 12px;
+  }
+  .selection-toolbar > button span {
+    display: none;
+  }
+  .selection-toolbar > button {
+    padding-inline: 6px;
+  }
+}
+@container document (max-width: 530px) {
+  .selection-toolbar {
+    gap: 0;
+    padding: 3px;
+  }
+  .selection-toolbar > button {
+    padding-inline: 3px;
+  }
+  .selection-toolbar > i {
+    margin-inline: 1px;
+  }
+  .selection-toolbar .choose-color {
+    padding-inline: 1px;
+    margin-left: 0;
+  }
+  .selection-toolbar .auto-pick {
+    font-size: 0;
+    gap: 0;
+  }
+  .selection-toolbar svg {
+    width: 14px;
+  }
+  .brush-bar input[type="range"] {
+    width: 64px;
+  }
+  .brush-bar {
+    left: 5px;
+    transform: none;
   }
 }

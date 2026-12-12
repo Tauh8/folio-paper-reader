@@ -27,7 +27,13 @@ import {
   Compass,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
-import { type Paper, type Source, engineName } from "./data";
+import {
+  type Paper,
+  type Source,
+  engineName,
+  readLocal,
+  saveLocal,
+} from "./data";
 import { openPdf } from "./pdfDocument";
 import TranslationPane, { type CaptureMode } from "./TranslationPane";
 import {
@@ -41,6 +47,7 @@ import type { PageStatus } from "./selectionLayer";
 import AssistantChat from "./AssistantChat";
 import PaperMarks, { type MarkApi } from "./PaperMarks";
 import { segments } from "./marks";
+import SelectionToolbar from "./SelectionToolbar";
 import type { Excerpt } from "./selection";
 import type { RoadmapPosition } from "./roadmap";
 import { PRIORITY_LABELS, ROLE_LABELS } from "./roadmap";
@@ -175,11 +182,44 @@ function PdfReader({
   } = excerpt;
   const [capture, setCapture] = useState<CaptureMode>("replace");
   const [pendingPage, setPendingPage] = useState(0);
-  const [attach, setAttach] = useState(false);
-  const [tool, setTool] = useState<"select" | "pan" | "draw">("select");
+  const [attachment, setAttachment] = useState<Excerpt | null>(null);
+  const [tool, setTool] = useState<"select" | "pan" | "pen" | "eraser">(
+    "select",
+  );
+  const [autoTranslate, setAuto] = useState(() =>
+    readLocal("reader.autoTranslate", true),
+  );
+  const [manual, setManual] = useState(false);
+  const [menu, setMenu] = useState<{
+    selection: Excerpt;
+    backwards: boolean;
+  } | null>(null);
+  function toggleTranslate() {
+    setAuto(!autoTranslate);
+    setManual(false);
+    try {
+      saveLocal("reader.autoTranslate", !autoTranslate);
+    } catch {
+      notify("此窗口暂时无法保存偏好");
+    }
+  }
+  function ask(selected: Excerpt = excerpt) {
+    setAttachment(selected);
+    setTab("ask");
+    setPanel("open");
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLTextAreaElement>(".composer textarea")
+        ?.focus(),
+    );
+  }
+  function selectOnly(selected: Excerpt) {
+    setExcerpt(selected);
+    setCapture("replace");
+    setManual(false);
+  }
   const markApi = useRef<MarkApi>(null);
   const navigation = useRef<ReaderNavigation>(null);
-  const lastPicked = useRef<{ s: string; t: number }>({ s: "", t: 0 });
   const copy = (s: string) =>
     navigator.clipboard
       .writeText(s)
@@ -216,24 +256,28 @@ function PdfReader({
   }
   function onSelection(excerpt: Excerpt) {
     const s = excerpt.text;
-    if (tool !== "select" || (capture === "locked" && tab === "translate"))
+    if (tool !== "select" || !s || !excerpt.anchors.length) return;
+    if (s.length > 16000) {
+      notify("选段过长，请分段选择。");
       return;
-    const now = Date.now();
-    const location = [
-      excerpt.page,
-      excerpt.anchors[0]?.rect,
-      excerpt.anchors.at(-1)?.rect,
-      s,
-    ].join("|");
-    if (lastPicked.current.s === location && now - lastPicked.current.t < 480)
-      return;
-    lastPicked.current = { s: location, t: now };
+    }
+    const sel = window.getSelection();
+    const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+    setMenu({
+      selection: excerpt,
+      backwards:
+        !!range &&
+        sel?.focusNode === range.startContainer &&
+        sel.focusOffset === range.startOffset,
+    });
+    if (capture === "locked" && tab === "translate") return;
     const merge = capture === "append" && picked && tab === "translate";
     const text = merge ? picked + " " + s : s;
     if (text.length > 16000) {
       notify("选段过长，请分段选择。");
       return;
     }
+    setManual(false);
     setExcerpt(
       merge
         ? {
@@ -248,17 +292,16 @@ function PdfReader({
           }
         : excerpt,
     );
-    if (tab === "info") setTab("translate");
-    // Respect an explicit collapse so copying text doesn't resize the PDF.
-    if (narrow && panel === "auto") setPanel("open");
-    if (tab === "ask") setAttach(true);
+    if (autoTranslate && tab === "info") setTab("translate");
+    // Other selection actions must not silently replace a quote already
+    // attached to an unsent question.
   }
   const selectedParts = useMemo(() => segments(anchors), [anchors]);
   function clearExcerpt() {
     setCapture("replace");
     setExcerpt({ text: "", page, runs: [], anchors: [] });
-    setAttach(false);
-    lastPicked.current = { s: "", t: 0 };
+    setMenu(null);
+    setManual(false);
     window.getSelection()?.removeAllRanges();
   }
   return (
@@ -311,8 +354,8 @@ function PdfReader({
             </button>
             <i />
             <PaperMarks
-              ink={tool === "draw"}
-              onDraw={(ink) => setTool(ink ? "draw" : "select")}
+              ink={tool === "pen" || tool === "eraser" ? tool : false}
+              onDraw={(ink) => setTool(ink || "select")}
               pid={paper.id}
               page={page}
               ready={!!doc}
@@ -372,6 +415,39 @@ function PdfReader({
               <PanelRight />
             </button>
           </div>
+          {menu && tool === "select" && (
+            <SelectionToolbar
+              {...menu}
+              auto={autoTranslate}
+              toggle={toggleTranslate}
+              dismiss={() => setMenu(null)}
+              copy={() => void copy(menu.selection.text)}
+              markup={(style, color) => {
+                markApi.current?.markup(
+                  style,
+                  menu.selection.text,
+                  segments(menu.selection.anchors),
+                  color,
+                );
+                window.getSelection()?.removeAllRanges();
+              }}
+              note={() =>
+                markApi.current?.note(
+                  "",
+                  menu.selection.text,
+                  segments(menu.selection.anchors),
+                )
+              }
+              translate={() => {
+                if (excerpt !== menu.selection && capture !== "append")
+                  selectOnly(menu.selection);
+                setManual(true);
+                setTab("translate");
+                setPanel("open");
+              }}
+              ask={() => ask(menu.selection)}
+            />
+          )}
           {doc ? (
             <PdfPage
               doc={doc}
@@ -550,6 +626,10 @@ function PdfReader({
           </nav>
           <TranslationPane
             active={aside && tab === "translate"}
+            automatic={autoTranslate}
+            toggleAutomatic={toggleTranslate}
+            requested={manual}
+            translate={() => setManual(true)}
             visible={tab === "translate"}
             source={source}
             excerpt={excerpt}
@@ -565,15 +645,7 @@ function PdfReader({
               markApi.current?.startDrawing(picked);
               if (narrow) setPanel("auto");
             }}
-            ask={() => {
-              setAttach(true);
-              setTab("ask");
-              requestAnimationFrame(() =>
-                document
-                  .querySelector<HTMLTextAreaElement>(".composer textarea")
-                  ?.focus(),
-              );
-            }}
+            ask={() => ask()}
           />
           {tab === "info" ? (
             <div className="info-panel">
@@ -651,15 +723,15 @@ function PdfReader({
           <div className="chat-slot" hidden={tab !== "ask"}>
             <AssistantChat
               pid={paper.id}
-              page={attach ? selectionPage : page}
+              page={attachment?.page ?? page}
               ready={!!doc}
-              quote={picked}
-              parts={selectedParts}
-              attach={attach}
-              detach={() => setAttach(false)}
+              quote={attachment?.text ?? ""}
+              parts={attachment ? segments(attachment.anchors) : []}
+              attach={!!attachment}
+              detach={() => setAttachment(null)}
               go={go}
               note={(t, q, s) => markApi.current?.note(t, q, s)}
-              refresh={() => markApi.current?.refresh()}
+              refresh={(ids) => markApi.current?.refresh(ids)}
               notify={notify}
             />
           </div>

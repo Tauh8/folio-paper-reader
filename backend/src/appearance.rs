@@ -2,7 +2,7 @@
 //! readers print Chinese notes without embedding a full font in every paper.
 use super::*;
 use lopdf::{Document, Object, Stream, dictionary, text_string};
-use marks::{Mark, Segment};
+use marks::{Mark, Placement, Segment};
 use pdf::Space;
 use std::fmt::Write as _;
 use ttf_parser::{Face, OutlineBuilder};
@@ -23,9 +23,11 @@ fn advance(face: &Face, c: char) -> f64 {
 }
 pub fn margin(path: &FilePath, mark: &Mark, others: &[Value]) -> Result<Value> {
     let text = mark.text.trim();
-    if mark.kind != "highlight"
+    let explicit = mark.placement == Some(Placement::Margin);
+    if !matches!(mark.kind.as_str(), "highlight" | "underline" | "strike")
+        || mark.placement == Some(Placement::Pin)
         || text.is_empty()
-        || text.chars().count() > 40
+        || text.chars().count() > if explicit { 112 } else { 40 }
         || text.lines().count() > 1
     {
         return Ok(Value::Null);
@@ -71,7 +73,7 @@ pub fn margin(path: &FilePath, mark: &Mark, others: &[Value]) -> Result<Value> {
                 line_width += step;
             }
             let h = lines.len() as f64 * size * 1.32 / height;
-            if lines.len() > 6 || h + 6. / height > 1. {
+            if lines.len() > (if explicit { 16 } else { 6 }) || h + 6. / height > 1. {
                 continue;
             }
             let x = if anchor[0] + anchor[2] <= 1. {
@@ -171,6 +173,9 @@ pub fn add(
     let (subtype, subject) = match kind {
         "ink" => ("Ink", "手写"),
         "highlight" => ("Highlight", "选段批注"),
+        "underline" => ("Underline", "下划线"),
+        "strike" => ("StrikeOut", "删除线"),
+        "margin" => ("FreeText", "页边笔记"),
         _ => ("FreeText", "标签"),
     };
     let rects = if side {
@@ -193,7 +198,14 @@ pub fn add(
             })
             .collect()
     };
-    let bbox = bounds(&points, if kind == "ink" { 1. } else { 0. });
+    let bbox = bounds(
+        &points,
+        if kind == "ink" {
+            mark.width / 2. + 0.5
+        } else {
+            0.
+        },
+    );
     let rgb =
         [1, 3, 5].map(|i| u8::from_str_radix(&mark.color[i..i + 2], 16).unwrap() as f64 / 255.);
     let mut annotation = dictionary! {"Type"=>"Annot","Subtype"=>subtype,"F"=>4,"Rect"=>nums(bbox),"C"=>nums(rgb),
@@ -202,7 +214,9 @@ pub fn add(
         annotation.set("FolioMarginOf", text_string(&mark.id.to_string()));
         annotation.set("NM", text_string(&format!("folio-margin-{}", mark.id)));
     } else {
-        let meta = json!({"id":mark.id,"kind":kind,"text":mark.text,"quote":mark.quote,"color":mark.color,"revision":mark.revision,"margin":margin,"segment":seg});
+        let meta = json!({"id":mark.id,"kind":kind,"text":mark.text,"quote":mark.quote,
+            "color":mark.color,"width":mark.width,"placement":mark.placement,
+            "revision":mark.revision,"margin":margin,"segment":seg});
         annotation.set("Qingjing", text_string(&meta.to_string()));
         annotation.set("NM", text_string(&format!("qingjing-{}-{index}", mark.id)));
     }
@@ -227,13 +241,23 @@ pub fn add(
             }
             cmd.push_str("f\n")
         }
+        "underline" | "strike" => {
+            annotation.set("QuadPoints", nums(points.iter().flatten().copied()));
+            let _ = writeln!(cmd, "{a:.5} {b:.5} {c:.5} RG 0.9 w");
+            for [l, t, r, b] in &rects {
+                let y = t + (b - t) * if kind == "strike" { 0.52 } else { 0.94 };
+                let [x0, y0] = space.point(*l, y);
+                let [x1, y1] = space.point(*r, y);
+                let _ = writeln!(cmd, "{x0:.4} {y0:.4} m {x1:.4} {y1:.4} l S");
+            }
+        }
         "ink" => {
             annotation.set(
                 "InkList",
                 Object::Array(vec![nums(points.iter().flatten().copied())]),
             );
-            annotation.set("BS", dictionary! {"W"=>1.7});
-            let _ = writeln!(cmd, "{a:.5} {b:.5} {c:.5} RG 1.7 w 1 J 1 j");
+            annotation.set("BS", dictionary! {"W"=>mark.width});
+            let _ = writeln!(cmd, "{a:.5} {b:.5} {c:.5} RG {} w 1 J 1 j", mark.width);
             for (i, [x, y]) in points.iter().enumerate() {
                 let op = if i == 0 { "m" } else { "l" };
                 let _ = writeln!(cmd, "{x:.4} {y:.4} {op}");

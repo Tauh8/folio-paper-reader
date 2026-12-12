@@ -387,6 +387,48 @@ class RustService(unittest.TestCase):
         )
         self.assertEqual(self.request(path + "/marks")["marks"], [])
 
+    def test_gesture_and_native_text_styles(self):
+        root = "/api/library/papers/gesture"
+        self.request(root + "/import", self.request(BASE + "/file"))
+        url = root + "/marks"
+        existing = self.request(url)["marks"]
+        changes = []
+        for kind in ["underline", "strike", "ink"]:
+            uid = str(uuid4())
+            mark = {
+                "id": uid,
+                "kind": kind,
+                "text": "",
+                "width": 3,
+                "segments": SEGMENTS
+                if kind != "ink"
+                else [{"page": 1, "points": [[0.2, 0.2], [0.4, 0.4]]}],
+            }
+            changes.append({"id": uid, "revision": 0, "mark": mark})
+        saved = self.request(url, changes)
+        self.assertEqual(len(saved), 3)
+        original = self.request(root + "/file")
+        doc = PdfReader(BytesIO(original))
+        for i in range(2):
+            annotations = [
+                r.get_object()
+                for r in doc.pages[i].annotations
+                if "/Qingjing" in r.get_object()
+            ]
+            kinds = {a["/Subtype"]: a for a in annotations}
+            for subtype in ["/Underline", "/StrikeOut"]:
+                self.assertEqual(len(kinds[subtype]["/QuadPoints"]), 8)
+                self.assertTrue(kinds[subtype]["/AP"]["/N"].get_data())
+            if i == 0:
+                self.assertEqual(kinds["/Ink"]["/BS"]["/W"], 3)
+        remove = [{"id": v["id"], "revision": 1, "mark": None} for v in saved]
+        self.request(url, [remove[0], {**remove[1], "revision": 0}], status=409)
+        self.request(url, [remove[0], remove[0]], status=422)
+        self.assertEqual(self.request(root + "/file"), original)
+        self.request(url, remove)
+        self.assertEqual(self.request(url)["marks"], existing)
+        self.assertEqual(self.request(url, changes), saved)
+
     def test_legacy(self):
         path = "/api/library/papers/old"
         self.request(
@@ -426,6 +468,7 @@ class RustService(unittest.TestCase):
         ]
         self.assertEqual(len(saved), 1)
         self.assertEqual([s["page"] for s in saved[0]["segments"]], [1, 2])
+        self.assertEqual(saved[0]["placement"], "margin")
 
     def test_denied(self):
         result = self.request(

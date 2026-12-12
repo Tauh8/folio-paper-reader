@@ -74,6 +74,7 @@ export default function PdfPage(props: Props) {
     let fit = 1,
       factor = 1,
       initial = false,
+      refitFrame = 0,
       frame = 0,
       pinch = 0;
     const fail = (e: unknown) => {
@@ -180,12 +181,20 @@ export default function PdfPage(props: Props) {
         initial = true;
         observer = new ResizeObserver(() => {
           if (!initial || ac.signal.aborted) return;
-          const next = fitWidth();
-          if (Math.abs(next - fit) > 0.001) {
-            fit = next;
-            zoomTo(factor, position.resizeOrigin(), true);
-          }
-          position.align();
+          // An expanding note rail changes both the host and the observed
+          // pages. Resizing the pages during delivery can drop the next
+          // WebKit observation. Coalesce width changes before the next paint.
+          if (Math.abs(fitWidth() - fit) <= 0.001) return position.align();
+          if (!refitFrame)
+            refitFrame = requestAnimationFrame(() => {
+              refitFrame = 0;
+              const next = fitWidth();
+              if (Math.abs(next - fit) > 0.001) {
+                fit = next;
+                zoomTo(factor, position.resizeOrigin(), true);
+              }
+              position.align();
+            });
         });
         observer.observe(host);
         position.go(Math.min(doc.numPages, Math.max(1, start)));
@@ -274,6 +283,7 @@ export default function PdfPage(props: Props) {
       ac.abort();
       selection.dispose();
       observer?.disconnect();
+      cancelAnimationFrame(refitFrame);
       cancelAnimationFrame(frame);
       navigation.current = null;
       repaint.current = () => {};

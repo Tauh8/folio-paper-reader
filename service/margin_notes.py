@@ -9,10 +9,10 @@ from pdf_geometry import PageSpace
 from pdf_text import open_document
 
 
-def short_note(text):
+def short_note(text, explicit=False):
     return (
         bool(text.strip())
-        and len(text.strip()) <= 40
+        and len(text.strip()) <= (112 if explicit else 40)
         and len(text.strip().splitlines()) == 1
     )
 
@@ -34,7 +34,7 @@ def page_geometry(doc, index):
         page.close()
 
 
-def locate(text, anchor, geometry):
+def locate(text, anchor, geometry, explicit=False):
     width, height, occupied = geometry
     font = 7.5
     left_side = (anchor[0] + anchor[2]) / 2 <= 0.5
@@ -45,7 +45,7 @@ def locate(text, anchor, geometry):
             if w * width < font + 2:
                 continue
             lines = note_lines(text.strip(), w * width - 2, font)
-            if not lines or len(lines) > 6:
+            if not lines or len(lines) > (16 if explicit else 6):
                 continue
             h = len(lines) * font * 1.32 / height
             if h + 6 / height > 1:
@@ -70,7 +70,10 @@ def place_missing(path, marks):
     pending = [
         m
         for m in marks
-        if m["kind"] == "highlight" and "margin" not in m and short_note(m["text"])
+        if m["kind"] in ("highlight", "strike", "underline")
+        and m.get("placement") != "pin"
+        and "margin" not in m
+        and short_note(m["text"], m.get("placement") == "margin")
     ]
     if not pending:
         return
@@ -101,7 +104,12 @@ def place_missing(path, marks):
                                 occupied.append((min(xs), min(ys), max(xs), max(ys)))
                 geometries[page] = geometry
             geometry = geometries[page]
-            mark["margin"] = locate(mark["text"], seg["rects"][0], geometry)
+            mark["margin"] = locate(
+                mark["text"],
+                seg["rects"][0],
+                geometry,
+                mark.get("placement") == "margin",
+            )
             if mark["margin"]:
                 mark["margin"]["page"] = page
                 geometry[2].append(mark["margin"]["rect"])

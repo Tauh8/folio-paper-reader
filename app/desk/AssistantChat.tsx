@@ -11,7 +11,7 @@ import {
   ChevronRight,
   MessagesSquare,
   NotebookPen,
-  Send,
+  ArrowUp,
   Square,
   X,
 } from "lucide-react";
@@ -32,7 +32,7 @@ type ChatProps = {
   detach: () => void;
   go: (page: number) => void;
   note: (text: string, quote: string, parts: Segment[]) => void;
-  refresh: () => void;
+  refresh: (ids: string[]) => void;
   notify: (s: string) => void;
 };
 export default function AssistantChat({
@@ -72,6 +72,25 @@ export default function AssistantChat({
   const [writable, setWritable] = useState(() =>
     readLocal("assistant.annotate", true),
   );
+  const input = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const area = input.current;
+    if (!area) return;
+    function resize() {
+      if (!area?.clientWidth) return;
+      area.style.height = "auto";
+      area.style.height = area.scrollHeight + "px";
+    }
+    resize();
+    let width = area.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === area.clientWidth) return;
+      width = area.clientWidth;
+      resize();
+    });
+    observer.observe(area.parentElement!);
+    return () => observer.disconnect();
+  }, [draft]);
   const currentRun = useRef("");
   const ctrl = useRef<AbortController | null>(null),
     scroll = useRef<HTMLDivElement>(null),
@@ -206,7 +225,7 @@ export default function AssistantChat({
             const count = all.size;
             event.receipts.forEach((r) => all.set(r.id, r));
             entry.receipts = [...all.values()];
-            if (all.size !== count) refresh();
+            if (all.size !== count) refresh(event.receipts.map((r) => r.id));
           }
           entry.incomplete = event.type !== "done";
           entry.stopped = event.type === "stopped" || event.type === "error";
@@ -344,19 +363,6 @@ export default function AssistantChat({
           ))}
         </div>
       </div>
-      {!follow && (
-        <button
-          className="chat-latest"
-          onClick={() => {
-            pin(true);
-            if (scroll.current)
-              scroll.current.scrollTop = scroll.current.scrollHeight;
-          }}
-        >
-          <ArrowDown size={13} />
-          回到最新
-        </button>
-      )}
       {error && <div className="chat-status">{error}</div>}
       {!busy && messages.at(-1)?.incomplete && (
         <button
@@ -382,6 +388,20 @@ export default function AssistantChat({
         </button>
       )}
       <div className="composer">
+        {!follow && (
+          <button
+            className="chat-latest"
+            onClick={() => {
+              pin(true);
+              if (scroll.current)
+                scroll.current.scrollTop = scroll.current.scrollHeight;
+            }}
+          >
+            <ArrowDown size={13} />
+            回到最新
+          </button>
+        )}
+
         {attach && quote && (
           <div className="attached">
             <span>{quote}</span>
@@ -391,8 +411,10 @@ export default function AssistantChat({
           </div>
         )}
         <textarea
+          ref={input}
+          rows={1}
           aria-label="输入论文问题"
-          placeholder="就这篇论文提问…"
+          placeholder={attach && quote ? "围绕选段提问…" : "就这篇论文提问…"}
           value={draft}
           maxLength={3000}
           onChange={(e) => setDraft(e.target.value)}
@@ -400,6 +422,7 @@ export default function AssistantChat({
             if (
               e.key === "Enter" &&
               !e.shiftKey &&
+              e.nativeEvent.keyCode !== 229 &&
               !e.nativeEvent.isComposing
             ) {
               e.preventDefault();
@@ -407,8 +430,8 @@ export default function AssistantChat({
             }
           }}
         />
-        <div>
-          <label>
+        <div className="composer-actions">
+          <label title="允许助手按你的要求在这篇 PDF 上添加笔记">
             <input
               type="checkbox"
               checked={writable}
@@ -416,9 +439,11 @@ export default function AssistantChat({
                 setWritable(e.target.checked);
                 saveLocal("assistant.annotate", e.target.checked);
               }}
-            />{" "}
+            />
+            <i aria-hidden="true" />
             允许文中批注
           </label>
+          {draft.length > 2600 && <small>{draft.length}/3000</small>}
           {busy ? (
             <button className="send" aria-label="停止生成" onClick={stop}>
               <Square />
@@ -427,10 +452,11 @@ export default function AssistantChat({
             <button
               className="send"
               aria-label="发送问题"
+              title="Enter 发送，Shift + Enter 换行"
               disabled={!draft.trim() || !ready}
               onClick={() => send(draft)}
             >
-              <Send />
+              <ArrowUp />
             </button>
           )}
         </div>

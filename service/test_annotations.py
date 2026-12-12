@@ -1,4 +1,4 @@
-"""Round trip the three supported native annotations using disposable PDFs."""
+"""Round trip native annotations using disposable PDFs."""
 
 import os
 import tempfile
@@ -49,6 +49,31 @@ class AnnotationTests(unittest.TestCase):
             else {"page": 1, "rects": [[0.2, 0.25, 0.5, 0.32]]}
         )
         return self.lib.Mark(id=uuid4(), kind=kind, text="中文笔记", segments=[segment])
+
+    def test_atomic_gesture_on_rotated_page(self):
+        changes = []
+        for kind in ("underline", "strike", "ink"):
+            mark = self.mark(kind)
+            mark.text = ""
+            mark.width = 5
+            changes.append(self.lib.Change(id=mark.id, mark=mark, revision=0))
+        self.lib.write_marks("example", changes)
+        saved = self.path.read_bytes()
+        annotations = {
+            a.get_object()["/Subtype"]: a.get_object()
+            for a in PdfReader(self.path).pages[0].annotations
+        }
+        for subtype in ("/Underline", "/StrikeOut"):
+            self.assertEqual(len(annotations[subtype]["/QuadPoints"]), 8)
+        self.assertEqual(annotations["/Ink"]["/BS"]["/W"], 5)
+        deletions = [self.lib.Change(id=c.id, revision=1, mark=None) for c in changes]
+        deletions[-1].revision = 0
+        with self.assertRaises(self.lib.Problem):
+            self.lib.write_marks("example", deletions)
+        self.assertEqual(self.path.read_bytes(), saved)
+        deletions[-1].revision = 1
+        self.lib.write_marks("example", deletions)
+        self.assertEqual(self.lib.list_marks("example"), [])
 
     def test_pdf_annotations_and_retry(self):
         for kind in ("label", "highlight", "ink"):

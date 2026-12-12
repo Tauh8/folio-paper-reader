@@ -158,12 +158,14 @@ def add_segment(writer, mark, segment, index, revision, margin=None):
     points = [space.point(*pt) for pt in segment.points]
     vertices = points if mark.kind == "ink" else [pt for quad in quads for pt in quad]
     xs, ys = zip(*vertices)
-    pad = 1 if mark.kind == "ink" else 0
+    pad = mark.width / 2 + 0.5 if mark.kind == "ink" else 0
     box = (min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
     rgb = [int(mark.color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
     subtype, subject = {
         "label": ("FreeText", "标签"),
         "highlight": ("Highlight", "选段批注"),
+        "underline": ("Underline", "下划线"),
+        "strike": ("StrikeOut", "删除线"),
         "ink": ("Ink", "手写"),
     }[mark.kind]
     meta = {
@@ -201,9 +203,15 @@ def add_segment(writer, mark, segment, index, revision, margin=None):
                     path.lineTo(*pt)
                 path.close()
             c.drawPath(path, fill=1, stroke=0, fillMode=1)
+        elif mark.kind in ("underline", "strike"):
+            c.setStrokeColorRGB(*rgb)
+            c.setLineWidth(0.9)
+            for left, t, r, b in segment.rects:
+                y = t + (b - t) * (0.52 if mark.kind == "strike" else 0.94)
+                c.line(*space.point(left, y), *space.point(r, y))
         elif mark.kind == "ink":
             c.setStrokeColorRGB(*rgb)
-            c.setLineWidth(1.7)
+            c.setLineWidth(mark.width)
             c.setLineCap(1)
             c.setLineJoin(1)
             path = c.beginPath()
@@ -230,7 +238,7 @@ def add_segment(writer, mark, segment, index, revision, margin=None):
             c.setFont(LABEL_FONT, size)
             c.drawString(2, max(0, (height - size) * 0.5) + size * 0.12, mark.text)
 
-    if mark.kind == "highlight":
+    if mark.kind in ("highlight", "underline", "strike"):
         annotation[K("/QuadPoints")] = numbers(
             v for quad in quads for pt in quad for v in pt
         )
@@ -238,7 +246,7 @@ def add_segment(writer, mark, segment, index, revision, margin=None):
         annotation[K("/InkList")] = ArrayObject(
             [numbers(v for pt in points for v in pt)]
         )
-        annotation[K("/BS")] = DictionaryObject({K("/W"): FloatObject(1.7)})
+        annotation[K("/BS")] = DictionaryObject({K("/W"): FloatObject(mark.width)})
     else:
         annotation[K("/DA")] = TextStringObject("0.1 0.13 0.12 rg /Helv 9 Tf")
     if mark.kind == "label":

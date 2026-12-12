@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   ChevronDown,
   Copy,
+  Languages,
   ListPlus,
   LoaderCircle,
   LockKeyhole,
@@ -46,6 +47,10 @@ function loadPreferences(): Preferences {
 
 type Props = {
   active: boolean;
+  automatic: boolean;
+  toggleAutomatic: () => void;
+  requested: boolean;
+  translate: () => void;
   visible: boolean;
   source: Source;
   excerpt: Excerpt;
@@ -63,6 +68,10 @@ type Props = {
 
 export default function TranslationPane({
   active,
+  automatic,
+  toggleAutomatic,
+  requested,
+  translate,
   visible,
   source,
   excerpt,
@@ -86,8 +95,16 @@ export default function TranslationPane({
   } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const { text: picked, anchors, page, runs } = excerpt;
+  const enabled = automatic || requested;
   const { translationKey, translation, transErr, transBusy } =
-    useSelectionTranslation(active, source, lang, academic, picked, retry);
+    useSelectionTranslation(
+      active && enabled,
+      source,
+      lang,
+      academic,
+      enabled ? picked : "",
+      retry,
+    );
   const complete = !!translation && !transBusy && !transErr;
   function configure(change: Partial<Preferences>) {
     const next = { lang, academic, fontSize, ...change };
@@ -171,6 +188,15 @@ export default function TranslationPane({
                 </option>
               ))}
             </select>
+          </label>
+          <label>
+            <Languages />
+            划词自动翻译
+            <input
+              type="checkbox"
+              checked={automatic}
+              onChange={toggleAutomatic}
+            />
           </label>
           <label title="保留本次选段，暂停自动翻译">
             <LockKeyhole />
@@ -273,8 +299,18 @@ export default function TranslationPane({
               strokeLinecap="round"
             />
           </svg>
-          <strong>选中文字即可翻译</strong>
+          <strong>
+            {automatic ? "选中文字即可翻译" : "选中文字，点击「翻译」"}
+          </strong>
           <p>双击选词，或拖动选择段落</p>
+          <label className="auto-preference">
+            <input
+              type="checkbox"
+              checked={automatic}
+              onChange={toggleAutomatic}
+            />
+            划词自动翻译
+          </label>
         </div>
       ) : (
         <div className="split-translation">
@@ -311,7 +347,22 @@ export default function TranslationPane({
               onPointerUp={readTranslationSelection}
               onKeyUp={readTranslationSelection}
             >
-              {translation ? (
+              {!enabled ? (
+                <div className="manual-translation">
+                  <button className="quiet-btn" onClick={translate}>
+                    <Languages size={15} />
+                    翻译本次选段
+                  </button>
+                  <label className="auto-preference">
+                    <input
+                      type="checkbox"
+                      checked={automatic}
+                      onChange={toggleAutomatic}
+                    />
+                    划词自动翻译
+                  </label>
+                </div>
+              ) : translation ? (
                 <div
                   className="translated"
                   aria-live="polite"

@@ -179,7 +179,7 @@ fn routes(app: App, web: PathBuf) -> Router {
         )
         .route("/papers/{pid}/desktop/{action}", post(library::desktop))
         .route("/papers/{pid}/ocr/{page}", post(pdf::ocr))
-        .route("/papers/{pid}/marks", get(marks::list))
+        .route("/papers/{pid}/marks", get(marks::list).post(marks::batch))
         .route(
             "/papers/{pid}/marks/{id}",
             put(marks::save).delete(marks::remove),

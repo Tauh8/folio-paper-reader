@@ -577,7 +577,11 @@ export function enableSelection(
   document.addEventListener(
     "pointerdown",
     (e) => {
-      if (!(e.target as Element).closest(".zoom-controls, .panel-grip"))
+      if (
+        !(e.target as Element).closest(
+          ".zoom-controls, .panel-grip, .selection-toolbar",
+        )
+      )
         forget();
     },
     { ...opts, capture: true },
@@ -848,7 +852,11 @@ export function enableSelection(
   host.addEventListener(
     "dblclick",
     (e) => {
-      if (host.classList.contains("pan")) return;
+      if (
+        host.classList.contains("pan") ||
+        (e.target as Element).closest(".paper-marks")
+      )
+        return;
       const point = hit(e.clientX, e.clientY, host, undefined, 6);
       if (!point) return;
       const value = point.node.textContent || "";

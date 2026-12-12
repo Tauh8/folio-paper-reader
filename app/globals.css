@@ -2379,7 +2379,6 @@ body > canvas.hiddenCanvasElement {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  opacity: 0.28;
 }
 .pdf-mark-host {
   mix-blend-mode: multiply;
@@ -3305,85 +3304,103 @@ textarea:focus-visible {
 .native .citation:hover {
   background: rgba(15, 107, 84, 0.17);
 }
+/* One focus treatment for the entire question composer. */
+.native .composer {
+  position: relative;
+  flex: none;
+  margin: 9px 14px 12px;
+  padding: 11px 11px 9px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: white;
+  box-shadow: 0 2px 5px #153f2c08;
+}
+.native .composer:focus-within {
+  border-color: #398674;
+  box-shadow: 0 0 0 2px #08634f10;
+}
+.native .composer textarea,
+.native .assistant-conversation .composer textarea:focus-visible {
+  display: block;
+  outline: none;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  min-height: 34px;
+  max-height: min(22dvh, 176px);
+  padding: 0 2px;
+  overflow-y: auto;
+  caret-color: var(--green);
+}
+.native .composer textarea::placeholder { color: #7a8a83; }
+.native .composer .composer-actions { margin-top: 6px; }
+.native .composer label {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.composer label input { position: absolute; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.composer label i {
+  border-radius: 10px;
+  background: var(--line-strong);
+  width: 25px;
+  padding: 2px;
+}
+.composer label i::before {
+  content: "";
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px #142a2433;
+}
+.composer label input:checked + i { background: var(--green); }
+.composer label input:checked + i::before { transform: translateX(10px); }
+.composer label input:focus-visible + i { outline: 2px solid var(--green); outline-offset: 2px; }
+.native .composer > .attached {
+  padding: 6px 7px 6px 9px;
+  border-radius: 3px 7px 7px 3px;
+  background: var(--surface-subtle);
+  border-left: 2px solid #5a9a87;
+  color: var(--ink-secondary);
+  margin-bottom: 9px;
+}
+.native .attached button { display: grid; place-items: center; width: 18px; height: 18px; }
+.native .send {
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--green);
+  color: #ffffff;
+}
+.native .send:disabled { background: #e9eeec; color: #7c8c87; opacity: 1; }
+.native .send:hover:not(:disabled) { background: var(--green-hover); }
+.native .send svg { width: 17px; height: 17px; stroke-width: 2.2; }
 .native .chat-latest {
   position: absolute;
-  bottom: 122px;
+  bottom: calc(100% + 9px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
   padding: 6px 13px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: white;
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-sm);
   color: var(--ink);
-  font-weight: 560;
-}
-
-.native .composer {
-  margin: 8px 14px 12px;
-  padding: 10px 12px 9px;
-  border-radius: 18px;
-  background: #f4f6f9;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-}
-.native .composer:focus-within {
-  background: #ffffff;
-  border-color: rgba(15, 107, 84, 0.36);
-  box-shadow:
-    0 6px 24px rgba(15, 107, 84, 0.1),
-    0 0 0 3px rgba(15, 107, 84, 0.14);
-}
-.native .composer textarea {
-  background: transparent;
-  font-size: 13.5px;
-  line-height: 1.55;
-  height: 54px;
-  padding: 2px 3px;
-}
-.native .composer textarea:focus-visible {
-  box-shadow: none;
-}
-.native .composer label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  cursor: pointer;
-}
-.native .attached {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 5px 9px;
-  border-radius: 10px;
-  background: #ffffff;
-  border: 1px solid var(--line);
-  color: var(--ink-secondary);
-  margin-bottom: 6px;
-}
-.native .send {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 999px;
-  display: inline-grid;
-  place-items: center;
-  background: var(--green);
-  color: #ffffff;
-  box-shadow: 0 2px 6px rgba(15, 107, 84, 0.25);
-}
-.native .send:hover:not(:disabled) {
-  background: var(--green-hover);
-  transform: scale(1.04);
-}
-.native .send svg {
-  width: 15px;
-  height: 15px;
 }
 
 /* Info Panel */

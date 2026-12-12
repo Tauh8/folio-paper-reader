@@ -23,7 +23,9 @@ from library import (
     list_marks,
     paper_path,
     write_mark,
+    write_marks,
 )
+from mark_models import Change
 from page_ocr import recognize_page
 from roadmap_agents import router as roadmap_router
 from skill_api import router as skill_router
@@ -80,6 +82,11 @@ def marks(pid: str):
         "source": bool(source_path(pid)),
         "version": str(p.stat().st_mtime_ns),
     }
+
+
+@app.post("/papers/{pid}/marks")
+def batch(pid: str, changes: list[Change]):
+    return write_marks(pid, changes)
 
 
 @app.put("/papers/{pid}/marks/{mid}")

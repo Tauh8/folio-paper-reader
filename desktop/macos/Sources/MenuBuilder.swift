@@ -60,8 +60,12 @@ final class MenuBuilder {
         // 3. Edit Menu (essential so Cmd+C/V/X/A/Z work inside WKWebView)
         let editMenuItem = NSMenuItem()
         let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        let redoItem = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        let undoItem = NSMenuItem(title: "撤销", action: #selector(AppDelegate.menuMarkHistory(_:)), keyEquivalent: "z")
+        undoItem.target = target
+        editMenu.addItem(undoItem)
+        let redoItem = NSMenuItem(title: "重做", action: #selector(AppDelegate.menuMarkHistory(_:)), keyEquivalent: "Z")
+        redoItem.target = target
+        redoItem.tag = 1
         redoItem.keyEquivalentModifierMask = [.command, .shift]
         editMenu.addItem(redoItem)
         editMenu.addItem(.separator())
