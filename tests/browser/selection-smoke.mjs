@@ -64,13 +64,16 @@ async function run(name, query, manifest) {
 
 try {
   await mkdir(path.join(dir, "papers"));
-  const summary = await run("pages", "?ids=0&reflow=1");
+  const summary = await run("pages", "?ids=0&reflow=1&checkInk=1&lifecycle=1");
   assert(summary.done);
   assert.equal(summary.docs.length, 1);
   assert.equal(summary.docs[0][0], "0");
   assert.equal(summary.passed, summary.docs[0][1] - 1);
   assert(summary.passed > 0);
   assert.equal(summary.reflows, 4);
+  assert.equal(summary.inkChecks, 2);
+  assert.equal(summary.lifecycleChecks, 5);
+  assert.equal(summary.gapChecks, 4 * summary.passed);
   assert.deepEqual(summary.errors, []);
 
   // BERT, physical page 15. Independent PDFium glyph positions, in points.

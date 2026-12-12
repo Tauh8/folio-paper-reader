@@ -77,7 +77,8 @@ type HitBox<T> = {
   baseline: number;
   height: number;
 };
-const hitBoxes = new WeakMap<HTMLElement, HitBox<HTMLElement>[]>();
+type PageIndex = { boxes: HitBox<HTMLElement>[]; top: number; bottom: number };
+const hitBoxes = new WeakMap<HTMLElement, PageIndex>();
 // Dragging can start in an indent or in the whitespace after a short line.
 // Keep explicit pixel limits for precise actions such as double-clicking.
 export type SnapLimit = number | "drag";
@@ -142,9 +143,11 @@ export function nearestSpan<T>(
 }
 
 function boxesFor(layer: HTMLElement, bounds: DOMRect) {
-  let boxes = hitBoxes.get(layer);
-  if (!boxes) {
-    boxes = [];
+  let index = hitBoxes.get(layer);
+  if (!index) {
+    const boxes: HitBox<HTMLElement>[] = [];
+    let top = 1,
+      bottom = 0;
     for (const el of layer.querySelectorAll<HTMLElement>(
       ":scope > [data-line]",
     )) {
@@ -165,17 +168,23 @@ function boxesFor(layer: HTMLElement, bounds: DOMRect) {
           (r.bottom - bounds.top) / bounds.height,
         ];
       }
+      const height = Number(d.fontHeight);
+      // Allow a near miss above/below the outermost row. Farther into
+      // the paper margin the horizontal position has no reading meaning.
+      top = Math.min(top, rect[1] - height * 0.5);
+      bottom = Math.max(bottom, rect[3] + height * 0.5);
       boxes.push({
         element: el,
         column: Number(d.col),
         rect,
         baseline: Number(d.baseline),
-        height: Number(d.fontHeight),
+        height,
       });
     }
-    hitBoxes.set(layer, boxes);
+    index = { boxes, top: clamp(top), bottom: clamp(bottom) };
+    hitBoxes.set(layer, index);
   }
-  return boxes;
+  return index;
 }
 
 export function spanAtPoint(
@@ -186,13 +195,27 @@ export function spanAtPoint(
 ) {
   const bounds = layer.getBoundingClientRect();
   if (!bounds.width || !bounds.height) return;
-  const boxes = boxesFor(layer, bounds);
+  const { boxes, top, bottom } = boxesFor(layer, bounds);
+  if (
+    limit === undefined &&
+    boxes.length &&
+    layer.classList.contains("paper-selection")
+  ) {
+    // During a drag, both sides of the seam denote the same insertion
+    // point. Use reading order rather than whichever column is nearest.
+    const row = (y - bounds.top) / bounds.height;
+    if (row <= top) return { span: boxes[0].element, offset: 0 };
+    if (row >= bottom) {
+      const span = boxes[boxes.length - 1].element;
+      return { span, offset: span.firstChild!.textContent!.length };
+    }
+  }
   const detail =
     limit === undefined
       ? null
       : layer.parentElement?.querySelector<HTMLElement>(".paper-detail");
-  return nearestSpan(
-    detail ? boxes.concat(boxesFor(detail, bounds)) : boxes,
+  const span = nearestSpan(
+    detail ? boxes.concat(boxesFor(detail, bounds).boxes) : boxes,
     bounds.width,
     bounds.height,
     x - bounds.left,
@@ -200,6 +223,7 @@ export function spanAtPoint(
     limit,
     Number(layer.dataset.gutter) || 0.5,
   );
+  if (span) return { span, offset: undefined };
 }
 
 export function selectedLayers(host: HTMLElement, range: Range) {

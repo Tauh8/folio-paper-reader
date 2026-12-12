@@ -54,6 +54,7 @@ import { Modal, ImportDialog } from "./Dialogs";
 import SettingsModal, { type SettingsTab } from "./SettingsModal";
 import Image from "next/image";
 import Reader from "./Reader";
+import DocumentTabs from "./DocumentTabs";
 import FileActions from "./FileActions";
 import { paperAbstract } from "./paperAbstract";
 import FolderTree from "./FolderTree";
@@ -201,7 +202,11 @@ function Workspace({
     ? Array.from(new Set([...catalog.folders, ...state.folders]))
     : state.folders;
   const papers = libraryPapers(state, catalog?.papers ?? samples);
-  const paper = papers.find((p) => p.id === active);
+  const byId = new Map(papers.map((p) => [p.id, p]));
+  const paper = byId.get(active);
+  const openPapers = openIds
+    .map((id) => byId.get(id))
+    .filter((p): p is Paper => !!p);
   useEffect(() => {
     if (!ready) return;
     fetch("/api/reader/source")
@@ -681,16 +686,19 @@ function Workspace({
         onMouseDown={handleTitlebarMouseDown}
         onDoubleClick={handleTitlebarDoubleClick}
       >
-        <button
-          className="mobile-menu icon-btn"
-          aria-label="打开导航"
-          onClick={() => (paper ? library("all") : setMobileNav(true))}
-        >
-          <Menu />
-        </button>
+        {!paper && (
+          <button
+            className="mobile-menu icon-btn"
+            aria-label="打开导航"
+            onClick={() => setMobileNav(true)}
+          >
+            <Menu />
+          </button>
+        )}
         <button
           className="wordmark"
           aria-label="Folio 首页"
+          title="我的文献"
           onClick={() => library("all")}
         >
           <Image
@@ -701,7 +709,33 @@ function Workspace({
             unoptimized
           />
         </button>
+        <DocumentTabs
+          active={paper?.id ?? ""}
+          papers={openPapers}
+          home={() => library(view)}
+          open={open}
+          close={(p, next) => {
+            setOpenIds((ids) => ids.filter((id) => id !== p.id));
+            if (active !== p.id) return;
+            if (next) open(next);
+            else library(view);
+          }}
+        />
         <div className="head-right">
+          {paper && (
+            <button
+              type="button"
+              className="icon-btn header-search"
+              title="搜索文献 (⌘K)"
+              aria-label="搜索文献"
+              onClick={() => {
+                library("all");
+                requestAnimationFrame(() => search.current?.focus());
+              }}
+            >
+              <Search />
+            </button>
+          )}
           <button
             type="button"
             className="head-settings-btn"
@@ -716,44 +750,6 @@ function Workspace({
           </button>
         </div>
       </header>
-      <nav className="document-tabs" aria-label="已打开的文献">
-        <button
-          className={"home-tab " + (!paper ? "current" : "")}
-          onClick={() => library(view)}
-        >
-          首页
-        </button>
-        {openIds.map((id) => {
-          const p = papers.find((a) => a.id === id);
-          return p ? (
-            <div
-              className={"doc-tab " + (active === id ? "current" : "")}
-              key={id}
-            >
-              <button title={p.title} onClick={() => open(p)}>
-                {p.title}
-              </button>
-              <button
-                className="tab-close"
-                aria-label={"关闭标签：" + p.title}
-                onClick={() => {
-                  const rest = openIds.filter((x) => x !== id);
-                  setOpenIds(rest);
-                  if (active === id) {
-                    const last = papers.find(
-                      (x) => x.id === rest[rest.length - 1],
-                    );
-                    if (last) open(last);
-                    else library(view);
-                  }
-                }}
-              >
-                <X />
-              </button>
-            </div>
-          ) : null;
-        })}
-      </nav>
       <div className="native-body">
         {!paper && (
           <>
@@ -814,19 +810,6 @@ function Workspace({
                   </button>
                 </div>
               </div>
-              <div className="side-settings-foot">
-                <button
-                  type="button"
-                  className="nav-item"
-                  onClick={() => {
-                    setSettingsTab("model");
-                    setDialog("settings");
-                  }}
-                >
-                  <Settings />
-                  系统设置
-                </button>
-              </div>
             </aside>
           </>
         )}
@@ -878,6 +861,21 @@ function Workspace({
                 {!(effectiveViewMode === "roadmap" && activeRoadmap) && (
                   <>
                     <div className="library-tools">
+                      <div className="library-path">
+                        <h1 title={viewName}>{viewName}</h1>
+                        <span className="library-count" aria-live="polite">
+                          {query ? "找到 " : ""}
+                          {filtered.length.toLocaleString("zh-CN")} 篇
+                        </span>
+                        {selected.length > 0 && (
+                          <button
+                            className="select-action"
+                            onClick={() => begin("move")}
+                          >
+                            移动选中 {selected.length} 篇
+                          </button>
+                        )}
+                      </div>
                       <div className="library-buttons">
                         <button
                           className="primary import"
@@ -891,14 +889,7 @@ function Workspace({
                           onClick={() => begin("folder")}
                         >
                           <Folder />
-                          新建
-                        </button>
-                        <button
-                          className="desk-control ai-shortcut"
-                          onClick={() => openTool("ask")}
-                        >
-                          <MessagesSquare />
-                          智能问答
+                          新建文件夹
                         </button>
                         {folderView && (
                           <button
@@ -939,7 +930,7 @@ function Workspace({
                               resetList();
                               setQuery(e.target.value);
                             }}
-                            placeholder="搜索"
+                            placeholder="搜索标题、作者"
                             aria-label="搜索文献"
                           />
                           {query && (
@@ -1022,23 +1013,6 @@ function Workspace({
                           )}
                         </select>
                       </div>
-                    </div>
-                    <div className="library-path">
-                      <span>我的文献</span>
-                      {(view !== "all" || query) && (
-                        <>
-                          <span>/</span>
-                          <b>{query ? "搜索结果" : viewName}</b>
-                        </>
-                      )}
-                      {selected.length > 0 && (
-                        <button
-                          className="select-action"
-                          onClick={() => begin("move")}
-                        >
-                          移动选中 {selected.length} 篇
-                        </button>
-                      )}
                     </div>
                   </>
                 )}

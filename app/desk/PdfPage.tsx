@@ -15,7 +15,7 @@ import { createSelectionLayers, type PageStatus } from "./selectionLayer";
 import { enableSelection, type Excerpt } from "./selection";
 
 export type ReaderNavigation = {
-  go: (page: number) => void;
+  go: (page: number, fraction?: number) => void;
   zoom: (factor: number) => void;
 };
 type Props = {
@@ -27,6 +27,7 @@ type Props = {
   pan: boolean;
   navigation: RefObject<ReaderNavigation | null>;
   onSelection: (e: Excerpt) => void;
+  onPendingPage?: (page: number) => void;
   onPage: (page: number) => void;
   onZoom: (zoom: number) => void;
   onLayout: (status: PageStatus | null) => void;
@@ -48,8 +49,26 @@ export default function PdfPage(props: Props) {
     const ac = new AbortController(),
       options = { signal: ac.signal };
     let viewer: PDFViewer | undefined, observer: ResizeObserver | undefined;
-    const selection = enableSelection(host, (e) =>
-      latest.current.onSelection(e),
+    let pendingPage = 0;
+    const selection = enableSelection(
+      host,
+      (e) => latest.current.onSelection(e),
+      (n) => {
+        pendingPage = n;
+        latest.current.onPendingPage?.(n);
+        // The viewer normally renders just the visible pages. Request a
+        // skipped page through its queue without scrolling the reader.
+        const view = n && viewer?.getPageView(n - 1);
+        if (!view || viewer?.renderingQueue?.isViewFinished(view)) return;
+        void doc
+          .getPage(n)
+          .then((page) => {
+            if (ac.signal.aborted || pendingPage !== n) return;
+            if (!view.pdfPage) view.setPdfPage(page);
+            viewer?.renderingQueue?.renderView(view);
+          })
+          .catch(fail);
+      },
     );
     const layouts = createPageLayouts(doc, pid, pdfUrl, ac.signal);
     let fit = 1,
@@ -164,7 +183,7 @@ export default function PdfPage(props: Props) {
           const next = fitWidth();
           if (Math.abs(next - fit) > 0.001) {
             fit = next;
-            zoomTo(factor);
+            zoomTo(factor, position.resizeOrigin());
           }
           position.align();
         });

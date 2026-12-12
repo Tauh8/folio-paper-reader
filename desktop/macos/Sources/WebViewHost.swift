@@ -203,7 +203,7 @@ final class WebViewHost: NSObject, WKUIDelegate, WKNavigationDelegate, WKDownloa
                     if (!env || env.event !== "command") return;
                     var name = env.payload && env.payload.name;
                     if (name === "open-settings") {
-                      var btn = document.querySelector(".head-right button");
+                      var btn = document.querySelector(".head-settings-btn");
                       if (btn) btn.click();
                     } else if (name === "go-home") {
                       var home = document.querySelector(".home-tab, .wordmark");

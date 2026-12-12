@@ -297,11 +297,11 @@ function findLayerAtPoint(
   )) {
     const b = layer.getBoundingClientRect();
     if (b.width <= 0 || b.height <= 0) continue;
-    const dx = Math.max(b.left - x, x - b.right, 0);
     const dy = Math.max(b.top - y, y - b.bottom, 0);
-    const d = dx * dx + 8 * dy * dy;
-    if (d < bestDist) {
-      bestDist = d;
+    // Pages can have different widths. In a vertical viewer moving
+    // sideways across the gutter must not switch the target page.
+    if (dy < bestDist) {
+      bestDist = dy;
       best = layer;
     }
   }
@@ -403,13 +403,26 @@ function hit(
     findLayerAtPoint(x, y, host, !!anchor);
   if (!layer) return null;
 
-  const best = spanAtPoint(layer, x, y, anchor ? undefined : limit);
+  const point = pointInLayer(layer, x, y, anchor ? undefined : limit);
   if (!anchor) {
     host.querySelector(".paper-detail.active")?.classList.remove("active");
-    best?.closest(".paper-detail")?.classList.add("active");
+    point?.node.parentElement
+      ?.closest(".paper-detail")
+      ?.classList.add("active");
   }
+  return point;
+}
+
+function pointInLayer(
+  layer: HTMLElement,
+  x: number,
+  y: number,
+  limit?: SnapLimit,
+): Point | null {
+  const target = spanAtPoint(layer, x, y, limit);
+  const best = target?.span;
   if (!best?.firstChild) return null;
-  const offset = caretOffsetInSpan(best, x, y);
+  const offset = target?.offset ?? caretOffsetInSpan(best, x, y);
   return { node: best.firstChild, offset };
 }
 
@@ -481,13 +494,51 @@ function bookmark(node: Node | null, offset: number, host: HTMLElement) {
 
 type PageReady = (page: HTMLElement) => boolean;
 
+// PDF.js may not render an offscreen page again until the reader scrolls
+// back to it. Preserve normalized ink and plain text across that interval.
+function snapshotSelection(host: HTMLElement) {
+  const text = readExcerpt(host, false)?.text;
+  if (!text) return;
+  paintSelection(host);
+  const ink = Array.from(
+    host.querySelectorAll<SVGSVGElement>(".selection-bands"),
+    (svg) => ({
+      page: svg.parentElement!,
+      svg,
+    }),
+  );
+  return {
+    text,
+    ready: (check: PageReady) => ink.every(({ page }) => check(page)),
+    paint() {
+      for (const { page, svg } of ink) {
+        if (
+          !svg.isConnected &&
+          host.contains(page) &&
+          !page.querySelector(".selection-bands")
+        )
+          page.insertBefore(svg, page.firstChild);
+      }
+    },
+  };
+}
+
 export function enableSelection(
   host: HTMLElement,
   deliver: (e: Excerpt) => void,
+  requestPage: (page: number) => void,
 ) {
   const listeners = new AbortController();
   const opts = { signal: listeners.signal };
   let restore: ((ready: PageReady) => boolean) | undefined;
+  let snapshot: ReturnType<typeof snapshotSelection>;
+  let pendingPage = 0;
+  function waitFor(page?: HTMLElement) {
+    const next = Number(page?.dataset.pageNumber ?? 0);
+    if (next === pendingPage) return;
+    pendingPage = next;
+    requestPage(next);
+  }
   function remember() {
     // An overlapping resize can leave the DOM range on just one page.
     // Preserve the complete pair until a user gesture supersedes it.
@@ -497,10 +548,11 @@ export function enableSelection(
     const from = bookmark(sel.anchorNode, sel.anchorOffset, host);
     const to = bookmark(sel.focusNode, sel.focusOffset, host);
     if (!from || !to) return;
+    snapshot = snapshotSelection(host);
     restore = (ready) => {
       const a = from(ready),
         b = to(ready);
-      if (!a || !b) return false;
+      if (!a || !b || (snapshot && !snapshot.ready(ready))) return false;
       const current = window.getSelection();
       if (current && !current.isCollapsed && !host.contains(current.anchorNode))
         return true;
@@ -510,11 +562,35 @@ export function enableSelection(
       return true;
     };
   }
-  const forget = () => {
+  const reset = () => {
     restore = undefined;
+    snapshot = undefined;
+    waitFor();
   };
-  document.addEventListener("pointerdown", forget, { ...opts, capture: true });
-  document.addEventListener("keydown", forget, opts);
+  function forget() {
+    if (!restore) return;
+    reset();
+    const sel = window.getSelection();
+    if (sel && host.contains(sel.anchorNode)) sel.removeAllRanges();
+    paintSelection(host);
+  }
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!(e.target as Element).closest(".zoom-controls, .panel-grip"))
+        forget();
+    },
+    { ...opts, capture: true },
+  );
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.metaKey || e.ctrlKey || e.key === "Meta" || e.key === "Control")
+        return;
+      if (e.key === "Escape" || e.shiftKey) forget();
+    },
+    opts,
+  );
   let anchor: Point | null = null,
     pointerId: number | undefined,
     primarySeen = false,
@@ -530,7 +606,8 @@ export function enableSelection(
     if (!paintFrame)
       paintFrame = requestAnimationFrame(() => {
         paintFrame = 0;
-        paintSelection(host);
+        if (snapshot) snapshot.paint();
+        else paintSelection(host);
       });
   };
   document.addEventListener("selectionchange", schedulePaint, opts);
@@ -540,19 +617,81 @@ export function enableSelection(
     const result = readExcerpt(host);
     if (result) deliver(result);
   };
+  function pointer() {
+    const b = host.getBoundingClientRect();
+    return {
+      cx: Math.min(b.right - 2, Math.max(b.left + 2, x)),
+      cy: Math.min(b.bottom - 2, Math.max(b.top + 2, y)),
+    };
+  }
   function extend() {
     if (!anchor || !moving || !anchor.node.isConnected) return;
-    const b = host.getBoundingClientRect();
-    const point = hit(
-      Math.min(b.right - 2, Math.max(b.left + 2, x)),
-      Math.min(b.bottom - 2, Math.max(b.top + 2, y)),
-      host,
-      anchor,
-    );
+    const { cx, cy } = pointer();
+    const point = hit(cx, cy, host, anchor);
     if (point) {
       applySelectionRange(anchor, point);
       schedulePaint();
     }
+  }
+  // A fast release may land on a visible canvas before OCR or the text
+  // layer finishes. Resolve the original PDF point, never an adjacent page
+  // or the screen position after a subsequent scroll.
+  function deferRelease(start: Point) {
+    if (start.node.parentElement?.closest(".paper-detail")) return false;
+    const { cx, cy } = pointer();
+    const page = document
+      .elementFromPoint(cx, cy)
+      ?.closest<HTMLElement>(".page");
+    const origin = start.node.parentElement?.closest<HTMLElement>(".page");
+    if (!page || !origin || !host.contains(page)) return false;
+    // Scrolling can outrun text analysis even when both endpoints have
+    // loaded. A DOM range would silently join two non-adjacent pages.
+    const first = Number(origin.dataset.pageNumber);
+    const last = Number(page.dataset.pageNumber);
+    const pages = [page];
+    if (Math.abs(first - last) > 1) {
+      const low = Math.min(first, last),
+        high = Math.max(first, last);
+      for (const el of host.querySelectorAll<HTMLElement>(
+        ".page[data-page-number]",
+      )) {
+        const n = Number(el.dataset.pageNumber);
+        if (n > low && n < high) pages.push(el);
+      }
+    }
+    const missing = pages.find((p) => !p.querySelector(".paper-selection"));
+    if (!missing) return false;
+    const from = bookmark(start.node, start.offset, host);
+    const box = page.getBoundingClientRect();
+    if (!from || !box.width || !box.height) return false;
+    const u = (cx - box.left) / box.width,
+      v = (cy - box.top) / box.height;
+    window.getSelection()?.removeAllRanges();
+    snapshot = undefined;
+    restore = (ready) => {
+      const waiting = pages.find((p) => !ready(p));
+      if (waiting) {
+        waitFor(waiting);
+        return false;
+      }
+      const a = from(ready),
+        layer = page.querySelector<HTMLElement>(".paper-selection");
+      if (!a || !layer) return false;
+      const current = page.getBoundingClientRect();
+      const b = pointInLayer(
+        layer,
+        current.left + u * current.width,
+        current.top + v * current.height,
+      );
+      if (b) {
+        applySelectionRange(a, b);
+        paintSelection(host);
+        finish();
+      }
+      return true;
+    };
+    waitFor(missing);
+    return true;
   }
   let lastScrollFrame = 0,
     edgeSince = 0,
@@ -623,7 +762,7 @@ export function enableSelection(
         return;
       anchor = hit(e.clientX, e.clientY, host, undefined, "drag");
       if (!anchor) {
-        if (el.closest(".page")) {
+        if (el.closest(".pdfViewer")) {
           window.getSelection()?.removeAllRanges();
           paintSelection(host);
           e.preventDefault();
@@ -633,14 +772,29 @@ export function enableSelection(
       direction = 0;
       pointerId = e.pointerId;
       primarySeen = Boolean(e.buttons & 1);
-      x0 = x = e.clientX;
-      y0 = y = e.clientY;
+      x = e.clientX;
+      y = e.clientY;
+      x0 = x + host.scrollLeft;
+      y0 = y + host.scrollTop;
       window.getSelection()?.collapse(anchor.node, anchor.offset);
       paintSelection(host);
       e.preventDefault();
     },
     opts,
   );
+  // Track displacement in the document. When the reader scrolls with a
+  // trackpad while holding the button, the cursor can stay exactly still.
+  const moved = () =>
+    moving ||
+    Math.hypot(x + host.scrollLeft - x0, y + host.scrollTop - y0) >= 3;
+  function dragToPointer() {
+    if (!anchor || !moved()) return;
+    if (!moving) host.classList.add("selecting-text");
+    moving = true;
+    extend();
+    if (!frame) frame = requestAnimationFrame(autoScroll);
+  }
+  host.addEventListener("scroll", dragToPointer, { ...opts, passive: true });
   document.addEventListener(
     "pointermove",
     (e) => {
@@ -654,11 +808,7 @@ export function enableSelection(
       }
       x = e.clientX;
       y = e.clientY;
-      if (!moving && Math.hypot(x - x0, y - y0) < 3) return;
-      if (!moving) host.classList.add("selecting-text");
-      moving = true;
-      extend();
-      if (!frame) frame = requestAnimationFrame(autoScroll);
+      dragToPointer();
     },
     opts,
   );
@@ -674,8 +824,12 @@ export function enableSelection(
       x = e.clientX;
       y = e.clientY;
       // Short flicks can deliver the final pointerup before a pointermove.
-      if (moving || Math.hypot(x - x0, y - y0) >= 3) {
+      if (moved()) {
         moving = true;
+        if (deferRelease(anchor)) {
+          endGesture();
+          return;
+        }
         extend();
         paintSelection(host);
         endGesture();
@@ -724,13 +878,21 @@ export function enableSelection(
     },
     opts,
   );
-  host.addEventListener(
+  document.addEventListener(
     "copy",
     (e) => {
-      const result = readExcerpt(host, false);
-      if (result && e.clipboardData) {
+      const target = e.target;
+      if (
+        target instanceof Element &&
+        target.closest("input,textarea,[contenteditable=true]")
+      )
+        return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && !host.contains(sel.anchorNode)) return;
+      const text = snapshot?.text ?? readExcerpt(host, false)?.text;
+      if (text && e.clipboardData) {
         e.preventDefault();
-        e.clipboardData.setData("text/plain", result.text);
+        e.clipboardData.setData("text/plain", text);
       }
     },
     opts,
@@ -739,7 +901,8 @@ export function enableSelection(
     remember,
     forget,
     restore(ready: PageReady) {
-      if (restore?.(ready)) forget();
+      if (restore?.(ready)) reset();
+      else snapshot?.paint();
     },
     dispose() {
       listeners.abort();

@@ -16,6 +16,27 @@ export type LibraryInfo = {
   desktop: string | null;
   source: boolean;
 };
+
+// An appended excerpt can revisit a page or skip pages. Only collapse runs
+// that are actually contiguous in the saved selection.
+export function pageLabel(
+  parts: readonly Pick<Segment, "page">[],
+  fallback?: number,
+) {
+  const pages = [...new Set(parts.map((part) => part.page))].sort(
+    (a, b) => a - b,
+  );
+  if (!pages.length && fallback) pages.push(fallback);
+  if (!pages.length) return "";
+  const ranges: string[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    const start = pages[i];
+    while (pages[i + 1] === pages[i] + 1) i++;
+    ranges.push(start === pages[i] ? String(start) : start + "–" + pages[i]);
+  }
+  return "第 " + ranges.join("、") + " 页";
+}
+
 export function segments(anchors: Anchor[]): Segment[] {
   const byPage = new Map<number, Segment>();
   let last: Anchor | undefined;

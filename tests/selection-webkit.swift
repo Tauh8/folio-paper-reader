@@ -123,17 +123,7 @@ let points = #"""
 // Exercise WKWebView's native event delivery. These events go only to the
 // private test window. They do not move the cursor or post to the desktop.
 let mouseBatch = url.queryItems?.contains(where: { $0.name == "mouse" }) == true
-@MainActor func dragMouse(_ reverse: Bool, started: Date = Date(), completion: @escaping () -> Void) {
-    // WebKit also consults the system button mask. Do not start a test
-    // drag while a real button is held, even in another window. Once
-    // dispatched, every event must still arrive within the original limit.
-    if NSEvent.pressedMouseButtons != 0 {
-        if Date().timeIntervalSince(started) > 15 { fail("Mouse is busy") }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            dragMouse(reverse, started: started, completion: completion)
-        }
-        return
-    }
+@MainActor func dragMouse(_ reverse: Bool, completion: @escaping () -> Void) {
     let prepare = #"""
         const p=window.probe, {spec,host,layer,endpoints}=p;
         p.expectedAnchors ??= JSON.stringify(host.picked?.anchors);
@@ -176,20 +166,32 @@ let mouseBatch = url.queryItems?.contains(where: { $0.name == "mouse" }) == true
         let path: [(NSEvent.EventType, Double)] = [
             (.leftMouseDown, 0), (.leftMouseDragged, 0.45), (.leftMouseDragged, 1), (.leftMouseUp, 1),
         ]
-        for (id, step) in path.enumerated() {
-            let (type, f) = step
-            let x = start[0] + f * (end[0]-start[0]), y = start[1] + f * (end[1]-start[1])
-            let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: size.height-y),
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: id+1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
-            guard let event else { fail("Cannot create mouse event") }
-            window.sendEvent(event)
+        // WebKit reads the system button mask even for a private test window.
+        // Check *after* the asynchronous WebKit round trip: a real click during
+        // preparation can otherwise turn pointerup into a chorded pointermove.
+        let deadline = Date().addingTimeInterval(15)
+        func sendWhenIdle() {
+            if NSEvent.pressedMouseButtons != 0 {
+                if Date() > deadline { fail("Mouse is busy") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { sendWhenIdle() }
+                return
+            }
+            for (id, step) in path.enumerated() {
+                let (type, f) = step
+                let x = start[0] + f * (end[0]-start[0]), y = start[1] + f * (end[1]-start[1])
+                let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: size.height-y),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: id+1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+                guard let event else { fail("Cannot create mouse event") }
+                window.sendEvent(event)
+            }
+            web.callAsyncJavaScript("return await window.probe.checkMouse()", arguments: [:],
+                                    in: nil, in: .page) { outcome in
+                guard case .success = outcome else { fail("Mouse check failed: \(outcome)") }
+                completion()
+            }
         }
-        web.callAsyncJavaScript("return await window.probe.checkMouse()", arguments: [:],
-                                in: nil, in: .page) { outcome in
-            guard case .success = outcome else { fail("Mouse check failed: \(outcome)") }
-            completion()
-        }
+        sendWhenIdle()
     }
 }
 
@@ -235,12 +237,41 @@ let pixelBatch = url.queryItems?.contains(where: { $0.name == "hold" }) == true
         else { DispatchQueue.main.asyncAfter(deadline: .now()+0.1) { ready() } }
     }
 }
+let checkInk = url.queryItems?.contains(where: { $0.name == "checkInk" }) == true
+@MainActor func sampleBoundary(_ points: [[Double]], _ destination: URL) {
+    guard points.count == 6 else { fail("Expected gap and canvas probes") }
+    // WebKit can omit the system selection from an unscaled snapshot.
+    // Ask it to composite a scaled view, including replaced elements.
+    let config = WKSnapshotConfiguration()
+    config.snapshotWidth = NSNumber(value: size.width / 2)
+    web.takeSnapshot(with: config) { image, _ in
+        guard let data = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data)
+        else { fail("Cannot capture page boundary") }
+        let colors: [[Double]] = points.map { p in
+            let x = Int(p[0] * Double(bitmap.pixelsWide) / size.width)
+            let y = Int(p[1] * Double(bitmap.pixelsHigh) / size.height)
+            guard x >= 0, x < bitmap.pixelsWide, y >= 0, y < bitmap.pixelsHigh,
+                  let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+            else { fail("Boundary sample outside viewport") }
+            return [Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)]
+        }
+        web.callAsyncJavaScript("window.boundaryProbe.finish(colors)", arguments: ["colors": colors], in: nil, in: .page) { r in
+            guard case .success = r else { fail("Cannot resume boundary test") }
+            batch(destination)
+        }
+    }
+}
+
 // Batch mode replays the same manifest at the desktop reader width.
 // Save metrics only. Do not include window.discrepancies or copied text.
 @MainActor func batch(_ destination: URL, count: Int = -1, last: Date = Date()) {
     if Date().timeIntervalSince(last)>90 { fail("Batch stopped advancing") }
-    let script = "window.probe ? \"paint\" : window.results?.done ? JSON.stringify(window.results) : (window.results?.reports?.length ?? window.results?.total ?? -1)"
+    let script = "window.boundaryProbe?.points ?? (window.probe ? \"paint\" : window.results?.done ? JSON.stringify(window.results) : (window.results?.reports?.length ?? window.results?.total ?? -1))"
     web.evaluateJavaScript(script) { value, error in
+        if checkInk, let points = value as? [[Double]] {
+            sampleBoundary(points, destination)
+            return
+        }
         if value as? String == "paint" {
             if mouseBatch {
                 dragMouse(false) { dragMouse(true) { sampleBatch(destination) } }
@@ -287,7 +318,7 @@ let pixelBatch = url.queryItems?.contains(where: { $0.name == "hold" }) == true
         }
         if let error { fail(error.localizedDescription) }
         let next = value as? Int ?? count
-        DispatchQueue.main.asyncAfter(deadline: .now() + (pixelBatch ? 0.04 : 1)) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (pixelBatch || checkInk ? 0.04 : 1)) {
             batch(destination, count: next, last: count == next ? last : Date())
         }
     }

@@ -68,6 +68,14 @@ FOLIO_PYTHON="$PWD/.venv-reader/bin/python" node tests/browser/selection-corpus.
 
 附加 `?reflow=1` 会逐份测试每篇论文的第一个跨页选区。程序先放大到 115%，然后收窄、恢复阅读区，最后回到 100%。每步都等两页文字层重建后再核对复制内容和两页高亮，`reflows` 记录通过的变更次数。
 
+每个跨页边界在正向和反向拖选时各测试两处页缝。检查 `gapChecks` 等于边界数的四倍。macOS 可以把回环地址（含末尾的 `/`）存入 `URL`，用以下命令比较拖选前后的页缝和画布像素。请使用新的输出路径。
+
+~~~sh
+swift tests/selection-webkit.swift "${URL}?reflow=1&checkInk=all" work/boundaries.json
+~~~
+
+`inkChecks` 应为边界数的两倍。像素检查需要 Swift 测试窗口，单独查看 DOM 高亮矩形无法检测 WebKit 的整页选色。仅对随附的 BERT 论文附加 `?ids=0&reflow=1&lifecycle=1` 可检查按住鼠标滚动、延迟松手交付、离屏缩放、返回选段后调整侧栏，以及中间页延迟与取消。若本地已有编号 0，请换为测试服务为 BERT 分配的编号。
+
 ### 复测段落中间漏行、短行、双栏和行内公式
 
 用独立的 PDFium 字形坐标固定真实选区。第一批覆盖索引文献的全部页面和上传文献的首页、第二页及中间页。第二批扫描整个文献库，挑出上一批未覆盖的页面，在三行连续正文中检查图表引用。所有批次均只读原 PDF。脚本使用 Python 3.12 和上面安装的 PDF 依赖，桌面程序无需这些测试依赖。

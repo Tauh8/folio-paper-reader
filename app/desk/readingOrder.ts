@@ -550,17 +550,24 @@ function groupStackedScripts(order: Placed[]) {
 export function assignPrefixes(order: Placed[]) {
   let prev: Placed | undefined;
   for (const a of order) {
-    if (prev) {
-      a.prefix =
-        a.line !== prev.line || a.col !== prev.col
-          ? "\n"
-          : a.spaceAfter === prev.index ||
-              a.x - prev.x - prev.w >
-                Math.max(1.2, Math.min(prev.h, a.h) * 0.16)
-            ? " "
-            : "";
-    } else {
+    if (!prev) {
       a.prefix = "";
+    } else if (a.line !== prev.line || a.col !== prev.col) {
+      a.prefix = "\n";
+    } else {
+      const gap = a.x - prev.x - prev.w;
+      const em = Math.min(prev.h, a.h);
+      // Linked citation numbers often have a synthetic PDF space between
+      // touching glyphs. Keep real spaces (including those after commas).
+      const touchingCitation =
+        gap <= 0.04 * em &&
+        ((prev.item.str.endsWith("[") && /^\d/.test(a.item.str)) ||
+          (/\d$/.test(prev.item.str) && /^[,\]]/.test(a.item.str)));
+      a.prefix =
+        !touchingCitation &&
+        (a.spaceAfter === prev.index || gap > Math.max(1.2, em * 0.16))
+          ? " "
+          : "";
     }
     prev = a;
   }

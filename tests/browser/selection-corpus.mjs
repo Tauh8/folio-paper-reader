@@ -60,6 +60,13 @@ const assets = new Map(
     .map((chunk) => ["/" + chunk.fileName, chunk]),
 );
 const main = [...assets].find(([, a]) => a.isEntry)[0];
+const styles = (
+  await Promise.all(
+    ["app/globals.css", "app/desk/workspace.css"].map((file) =>
+      readFile(file, "utf8"),
+    ),
+  )
+).join("\n");
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const p = url.pathname;
@@ -86,8 +93,7 @@ const server = createServer(async (req, res) => {
       #root section.native {display:flex;flex:1;min-width:0;height:100%;background:#ddd}
       </style><div id="summary">正在启动</div><div id="root" translate="no"></div><script type=module src="${main}"></script>`,
       );
-    if (p === "/style.css")
-      return send("text/css", await readFile("app/globals.css"));
+    if (p === "/style.css") return send("text/css", styles);
     if (assets.has(p)) return send("text/javascript", assets.get(p).code);
     if (p === "/manifest")
       return send(

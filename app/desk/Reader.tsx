@@ -1,16 +1,18 @@
 "use client";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  CircleMinus,
-  CirclePlus,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
   Hand,
   TextCursor,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
   PanelLeft,
   PanelRight,
-  ListTree,
   Star,
   FileText,
   Scan,
@@ -18,8 +20,6 @@ import {
   Languages,
   MessagesSquare,
   Settings2,
-  Copy,
-  Zap,
   LoaderCircle,
   X,
   RefreshCw,
@@ -29,12 +29,16 @@ import {
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import { type Paper, type Source, engineName } from "./data";
 import { openPdf } from "./pdfDocument";
-import { useSelectionTranslation } from "./useSelectionTranslation";
+import TranslationPane, { type CaptureMode } from "./TranslationPane";
+import {
+  ZoomControls,
+  PageNavigation,
+  PanelGrip,
+  ReaderOutline,
+} from "./ReaderControls";
 import PdfPage, { type ReaderNavigation } from "./PdfPage";
 import type { PageStatus } from "./selectionLayer";
-import OriginalExcerpt from "./OriginalExcerpt";
 import AssistantChat from "./AssistantChat";
-import Markdown from "./Markdown";
 import PaperMarks, { type MarkApi } from "./PaperMarks";
 import { segments } from "./marks";
 import type { Excerpt } from "./selection";
@@ -43,6 +47,7 @@ import { PRIORITY_LABELS, ROLE_LABELS } from "./roadmap";
 import { isDesktopShell, postDesktopMessage } from "../../lib/desktop-bridge";
 const pageLabels = {
   empty: "本页没有可选择的文本",
+  details: "本页未识别到正文。关闭双栏优化，按原始顺序选取图表等文字",
   original: "原始文本顺序",
   columns: "已识别双栏排版",
   body: "按版面顺序提取文本",
@@ -116,6 +121,13 @@ export default function Reader(props: Props) {
     </main>
   );
 }
+const narrowReader = () => window.matchMedia("(max-width: 800px)").matches;
+function subscribeScreen(update: () => void) {
+  const query = window.matchMedia("(max-width: 800px)");
+  query.addEventListener("change", update);
+  return () => query.removeEventListener("change", update);
+}
+
 function PdfReader({
   paper,
   savedPage,
@@ -131,19 +143,24 @@ function PdfReader({
   onOpenRoadmap,
   onOpenPaperById,
 }: Props) {
-  const translationPanel = useRef<HTMLDivElement>(null);
+  const narrow = useSyncExternalStore(
+    subscribeScreen,
+    narrowReader,
+    () => false,
+  );
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null),
     [page, setPage] = useState(savedPage),
-    [pageField, setPageField] = useState(String(savedPage)),
     [reload, setReload] = useState(0),
     [loadError, setLoadError] = useState("");
   const [zoom, setZoom] = useState(1),
     [smart, setSmart] = useState(true),
     [outline, setOutline] = useState(false),
-    [aside, setAside] = useState(true),
-    [mobilePanel, setMobilePanel] = useState(initialTab === "ask"),
+    [panel, setPanel] = useState<"auto" | "open" | "closed">(
+      initialTab === "ask" ? "open" : "auto",
+    ),
     [tab, setTab] = useState<"translate" | "ask" | "info">(initialTab),
     [layout, setLayout] = useState<PageStatus | null>(null);
+  const aside = panel === "open" || (panel === "auto" && !narrow);
   const [excerpt, setExcerpt] = useState<Excerpt>({
     text: "",
     runs: [],
@@ -156,24 +173,12 @@ function PdfReader({
     anchors,
     page: selectionPage,
   } = excerpt;
-  const [lang, setLang] = useState("简体中文"),
-    [retry, setRetry] = useState(0);
+  const [capture, setCapture] = useState<CaptureMode>("replace");
+  const [pendingPage, setPendingPage] = useState(0);
   const [attach, setAttach] = useState(false);
-  const [fragment, setFragment] = useState({ text: "", offset: 0, key: "" });
+  const [tool, setTool] = useState<"select" | "pan" | "draw">("select");
   const markApi = useRef<MarkApi>(null);
   const navigation = useRef<ReaderNavigation>(null);
-  useLayoutEffect(() => {
-    if (tab === "translate")
-      translationPanel.current
-        ?.querySelectorAll(".translation-scroll,.original-scroll")
-        .forEach((el) => (el.scrollTop = 0));
-  }, [picked, tab, retry]);
-  const [locked, setLocked] = useState(false),
-    [append, setAppend] = useState(false),
-    [academic, setAcademic] = useState(false),
-    [fontSize, setFontSize] = useState(14),
-    [panelWidth, setPanelWidth] = useState(0),
-    [pan, setPan] = useState(false);
   const lastPicked = useRef<{ s: string; t: number }>({ s: "", t: 0 });
   const copy = (s: string) =>
     navigator.clipboard
@@ -203,29 +208,27 @@ function PdfReader({
     };
   }, [paper.id, paper.pdfUrl, reload]);
 
-  const { translationKey, translation, transErr, transBusy } =
-    useSelectionTranslation(
-      tab === "translate",
-      source,
-      lang,
-      academic,
-      picked,
-      retry,
-    );
-  function go(n: number) {
+  function go(n: number, fraction?: number) {
     if (!doc) return;
     const next = Math.max(1, Math.min(doc.numPages, Math.round(n) || 1));
-    navigation.current?.go(next);
-    setPageField(String(next));
-    setMobilePanel(false);
+    navigation.current?.go(next, fraction);
+    if (narrow) setPanel("auto");
   }
   function onSelection(excerpt: Excerpt) {
     const s = excerpt.text;
-    if (pan || (locked && tab === "translate")) return;
+    if (tool !== "select" || (capture === "locked" && tab === "translate"))
+      return;
     const now = Date.now();
-    if (lastPicked.current.s === s && now - lastPicked.current.t < 480) return;
-    lastPicked.current = { s, t: now };
-    const merge = append && picked && tab === "translate";
+    const location = [
+      excerpt.page,
+      excerpt.anchors[0]?.rect,
+      excerpt.anchors.at(-1)?.rect,
+      s,
+    ].join("|");
+    if (lastPicked.current.s === location && now - lastPicked.current.t < 480)
+      return;
+    lastPicked.current = { s: location, t: now };
+    const merge = capture === "append" && picked && tab === "translate";
     const text = merge ? picked + " " + s : s;
     if (text.length > 16000) {
       notify("选段过长，请分段选择。");
@@ -245,137 +248,80 @@ function PdfReader({
           }
         : excerpt,
     );
-    setFragment({ text: "", offset: 0, key: "" });
     if (tab === "info") setTab("translate");
-    setAside(true);
-    setMobilePanel(true);
+    // Respect an explicit collapse so copying text doesn't resize the PDF.
+    if (narrow && panel === "auto") setPanel("open");
     if (tab === "ask") setAttach(true);
   }
   const selectedParts = useMemo(() => segments(anchors), [anchors]);
-  function readTranslationSelection() {
-    const sel = window.getSelection(),
-      el = translationPanel.current?.querySelector(".translated");
-    if (!sel?.rangeCount || !el) return;
-    const range = sel.getRangeAt(0);
-    if (!el.contains(range.commonAncestorContainer)) return;
-    const prefix = range.cloneRange();
-    prefix.selectNodeContents(el);
-    prefix.setEnd(range.startContainer, range.startOffset);
-    setFragment({
-      text: sel.toString().trim(),
-      offset: prefix.toString().length,
-      key: translationKey,
-    });
+  function clearExcerpt() {
+    setCapture("replace");
+    setExcerpt({ text: "", page, runs: [], anchors: [] });
+    setAttach(false);
+    lastPicked.current = { s: "", t: 0 };
+    window.getSelection()?.removeAllRanges();
   }
-  const showPanel = () => {
-    setAside(true);
-    setMobilePanel(true);
-  };
   return (
     <div className="reader">
       <div className="reader-work">
         {outline && (
-          <aside className="outline">
-            <div className="section-head">
-              <h3>
-                <ListTree />
-                文献大纲
-              </h3>
-              <button
-                className="icon-btn"
-                onClick={() => setOutline(false)}
-                aria-label="关闭大纲"
-              >
-                <X />
-              </button>
-            </div>
-            <div className="outline-list">
-              {(paper.outline.length
-                ? paper.outline
-                : Array.from({ length: doc?.numPages || 0 }, (_, i) => ({
-                    title: "第 " + (i + 1) + " 页",
-                    page: i + 1,
-                    level: 1,
-                  }))
-              ).map((o, i) => (
-                <button
-                  key={i}
-                  className={o.page === page ? "current" : ""}
-                  style={{ paddingLeft: 12 + (Math.min(3, o.level) - 1) * 12 }}
-                  onClick={() => {
-                    go(o.page);
-                    if (window.innerWidth < 900) setOutline(false);
-                  }}
-                >
-                  {o.title}
-                  <small>{o.page}</small>
-                </button>
-              ))}
-            </div>
-            {paper.sourceUrl && (
-              <a href={paper.sourceUrl} target="_blank" rel="noreferrer">
-                论文来源 <ExternalLink size={14} />
-              </a>
-            )}
-          </aside>
+          <ReaderOutline
+            paper={paper}
+            page={page}
+            total={doc?.numPages ?? 0}
+            go={go}
+            close={() => setOutline(false)}
+          />
         )}
         <section className="document">
-          <div className="doc-tools">
+          <div className="doc-tools" role="group" aria-label="阅读工具栏">
             <button
               className={"tool " + (outline ? "active" : "")}
               aria-label="文献大纲"
               title="文献大纲"
+              aria-expanded={outline}
+              aria-controls={outline ? "reader-outline" : undefined}
               onClick={() => setOutline((active) => !active)}
             >
               <PanelLeft />
             </button>
             <i />
-            <button
-              className="zoom-val"
-              title="恢复适宽"
-              onClick={() => navigation.current?.zoom(1)}
-            >
-              {Math.round(zoom * 100)}% <ChevronDown />
-            </button>
-            <button
-              className="icon-btn zoom-control"
-              aria-label="缩小"
-              disabled={zoom <= 0.35}
-              onClick={() => navigation.current?.zoom(zoom - 0.15)}
-            >
-              <CircleMinus />
-            </button>
-            <button
-              className="icon-btn zoom-control"
-              aria-label="放大"
-              disabled={zoom >= 4}
-              onClick={() => navigation.current?.zoom(zoom + 0.15)}
-            >
-              <CirclePlus />
-            </button>
+            <ZoomControls
+              zoom={zoom}
+              change={(next) => navigation.current?.zoom(next)}
+            />
             <i />
             <button
-              className={"tool " + (pan ? "active" : "")}
-              aria-label="拖动页面"
-              title="拖动页面"
-              onClick={() => {
-                markApi.current?.stopDrawing();
-                setPan(true);
-              }}
-            >
-              <Hand />
-            </button>
-            <button
-              className={"tool " + (!pan ? "active" : "")}
+              className={"tool " + (tool === "select" ? "active" : "")}
               aria-label="选择文本"
               title="选择文本"
-              onClick={() => {
-                markApi.current?.stopDrawing();
-                setPan(false);
-              }}
+              aria-pressed={tool === "select"}
+              onClick={() => setTool("select")}
             >
               <TextCursor />
             </button>
+            <button
+              className={"tool " + (tool === "pan" ? "active" : "")}
+              aria-label="拖动页面"
+              title="拖动页面"
+              aria-pressed={tool === "pan"}
+              onClick={() => setTool("pan")}
+            >
+              <Hand />
+            </button>
+            <i />
+            <PaperMarks
+              ink={tool === "draw"}
+              onDraw={(ink) => setTool(ink ? "draw" : "select")}
+              pid={paper.id}
+              page={page}
+              ready={!!doc}
+              api={markApi}
+              go={go}
+              showFolder={showFolder}
+              notify={notify}
+            />
+            <div className="grow" />
             <button
               className="tool"
               aria-label="全屏阅读"
@@ -396,20 +342,10 @@ function PdfReader({
             >
               <Scan />
             </button>
-            <PaperMarks
-              onDraw={() => setPan(false)}
-              pid={paper.id}
-              page={page}
-              ready={!!doc}
-              api={markApi}
-              go={go}
-              showFolder={showFolder}
-              notify={notify}
-            />
-            <div className="grow" />
             <button
               className={"tool smart " + (smart ? "active" : "")}
               title="自动识别左右栏并合并断行"
+              aria-label="双栏优化"
               aria-pressed={smart}
               onClick={() => setSmart((active) => !active)}
             >
@@ -419,19 +355,19 @@ function PdfReader({
             <button
               className={"icon-btn star " + (starred ? "on" : "")}
               aria-label={starred ? "取消星标" : "添加星标"}
+              title={starred ? "取消星标" : "添加星标"}
+              aria-pressed={starred}
               onClick={toggleStar}
             >
               <Star />
             </button>
             <button
               className="icon-btn desktop-panel-toggle"
-              title="切换阅读助手"
+              title={aside ? "收起阅读助手" : "展开阅读助手"}
               aria-label="切换阅读助手"
-              onClick={() => {
-                if (window.innerWidth <= 800) {
-                  showPanel();
-                } else setAside((active) => !active);
-              }}
+              aria-expanded={aside}
+              aria-controls="reader-panel"
+              onClick={() => setPanel(aside ? "closed" : "open")}
             >
               <PanelRight />
             </button>
@@ -443,13 +379,13 @@ function PdfReader({
               pdfUrl={paper.pdfUrl}
               start={page}
               smart={smart}
-              pan={pan}
+              pan={tool === "pan"}
               navigation={navigation}
               onZoom={setZoom}
               onSelection={onSelection}
+              onPendingPage={setPendingPage}
               onPage={(n) => {
                 setPage(n);
-                setPageField(String(n));
                 savePage(n);
               }}
               onLayout={setLayout}
@@ -479,42 +415,13 @@ function PdfReader({
               )}
             </div>
           )}
-          <div className="page-jump">
-            <button
-              aria-label="上一页"
-              disabled={!doc || page <= 1}
-              onClick={() => go(page - 1)}
-            >
-              <ChevronLeft />
-            </button>
-            <input
-              aria-label="跳转页码"
-              value={pageField}
-              onFocus={(e) => e.target.select()}
-              onChange={(e) => setPageField(e.target.value)}
-              inputMode="numeric"
-              onBlur={() => {
-                if (/^\d+$/.test(pageField.trim())) go(Number(pageField));
-                else setPageField(String(page));
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-              }}
-            />
-            <span>/ {doc?.numPages || paper.pages}</span>
-            <button
-              aria-label="下一页"
-              disabled={!doc || page >= doc.numPages}
-              onClick={() => go(page + 1)}
-            >
-              <ChevronRight />
-            </button>
-          </div>
           <footer className="doc-foot">
-            <span>
-              <FileText />
-              {page} / {doc?.numPages || paper.pages} 页
-            </span>
+            <PageNavigation
+              page={page}
+              total={doc?.numPages || paper.pages}
+              ready={!!doc}
+              go={go}
+            />
             {roadmapContext && (
               <div className="reader-roadmap-nav">
                 <button
@@ -570,427 +477,206 @@ function PdfReader({
                 )}
               </div>
             )}
-            <span>
-              {layout?.recognized && "本地 OCR · "}
-              {layout ? pageLabels[layout.mode] : "正在解析页面…"}
-            </span>
+            {pendingPage ? (
+              <span className="layout-status" role="status">
+                正在读取第 {pendingPage} 页 · Esc 取消
+              </span>
+            ) : layout?.mode === "details" ? (
+              <button
+                className="layout-status"
+                title={pageLabels.details}
+                onClick={() => setSmart(false)}
+              >
+                按原始顺序划词
+                <ChevronRight size={14} />
+              </button>
+            ) : (
+              <span
+                className="layout-status"
+                title={layout ? pageLabels[layout.mode] : undefined}
+              >
+                {layout?.recognized && "本地 OCR · "}
+                {layout ? pageLabels[layout.mode] : "正在解析页面…"}
+              </span>
+            )}
           </footer>
         </section>
-        {aside && (
-          <aside
-            style={
-              panelWidth
-                ? ({ "--panel-size": panelWidth + "px" } as React.CSSProperties)
-                : undefined
-            }
-            className={"assistant-panel " + (mobilePanel ? "mobile-open" : "")}
-          >
-            <div
-              role="separator"
-              tabIndex={0}
-              aria-orientation="vertical"
-              aria-label="调整阅读助手宽度"
-              className="panel-grip"
-              onKeyDown={(e) => {
-                if (e.key === "ArrowLeft" || e.key === "ArrowRight")
-                  setPanelWidth((w) =>
-                    Math.min(
-                      window.innerWidth * 0.55,
-                      Math.max(
-                        245,
-                        (w || 300) + (e.key === "ArrowLeft" ? 20 : -20),
-                      ),
-                    ),
-                  );
-              }}
-              onPointerDown={(e) =>
-                e.currentTarget.setPointerCapture(e.pointerId)
-              }
-              onPointerMove={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                  const panel =
-                    e.currentTarget.parentElement!.getBoundingClientRect();
-                  setPanelWidth(
-                    Math.max(
-                      245,
-                      Math.min(
-                        window.innerWidth * 0.55,
-                        panel.right - e.clientX,
-                      ),
-                    ),
-                  );
-                }
-              }}
-            />
-            <div className="panel-mobile-nav">
+        <aside
+          className="assistant-panel"
+          id="reader-panel"
+          aria-label="阅读助手"
+          hidden={!aside}
+        >
+          <PanelGrip />
+          <nav className="tool-rail" aria-label="阅读工具">
+            {(
+              [
+                {
+                  id: "ask",
+                  name: "阅读助手",
+                  label: "问答",
+                  icon: <MessagesSquare />,
+                },
+                {
+                  id: "translate",
+                  name: "划词翻译",
+                  label: "翻译",
+                  icon: <Languages />,
+                },
+                {
+                  id: "info",
+                  name: "文献信息",
+                  label: "信息",
+                  icon: <FileText />,
+                },
+              ] as const
+            ).map((t) => (
               <button
-                className={tab === "translate" ? "active" : ""}
-                onClick={() => setTab("translate")}
+                key={t.id}
+                title={t.name}
+                aria-label={t.name}
+                aria-pressed={tab === t.id}
+                onClick={() => setTab(t.id)}
               >
-                <Languages />
-                划词翻译
+                {t.icon}
+                <span>{t.label}</span>
               </button>
-              <button
-                className={tab === "ask" ? "active" : ""}
-                onClick={() => setTab("ask")}
-              >
-                <MessagesSquare />
-                智能问答
-              </button>
-              <button
-                className={tab === "info" ? "active" : ""}
-                onClick={() => setTab("info")}
-              >
-                <FileText /> 文献信息
-              </button>
-              <button
-                aria-label="收起助手"
-                onClick={() => setMobilePanel(false)}
-              >
+            ))}
+            {narrow && (
+              <button aria-label="收起助手" onClick={() => setPanel("auto")}>
                 <X />
               </button>
-            </div>
-            {tab === "translate" ? (
-              <>
-                <div className="translate-modes">
-                  <button
-                    className={academic ? "" : "current"}
-                    onClick={() => setAcademic(false)}
-                  >
-                    <strong>通用翻译</strong>
-                    <small>{engineName(source)}</small>
-                  </button>
-                  <button
-                    className={academic ? "academic current" : "academic"}
-                    onClick={() => setAcademic(true)}
-                  >
-                    <strong>学科翻译</strong>
-                    <small>学术术语优先</small>
-                  </button>
-                </div>
-                <div className="translation-options">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={locked}
-                      onChange={(e) => setLocked(e.target.checked)}
-                    />
-                    锁定
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={append}
-                      onChange={(e) => setAppend(e.target.checked)}
-                    />
-                    连翻
-                  </label>
-                  <select
-                    title="译文字号"
-                    aria-label="译文字号"
-                    value={fontSize}
-                    onChange={(e) => setFontSize(Number(e.target.value))}
-                  >
-                    {[14, 16, 18, 20].map((n) => (
-                      <option key={n} value={n}>
-                        {n} 号
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="译文语言"
-                    value={lang}
-                    onChange={(e) => setLang(e.target.value)}
-                  >
-                    {["简体中文", "繁體中文", "English", "日本語"].map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </div>
-                <div
-                  ref={translationPanel}
-                  className="translation-body native-translation split-translation"
-                >
-                  <section className="translation-section" aria-label="译文">
-                    <div className="selection-label output-label">
-                      <strong>译文</strong>
-                      {transBusy && <LoaderCircle className="spin" />}
-                      {picked && (
-                        <>
-                          <button
-                            className="interpret"
-                            onClick={() => {
-                              setTab("ask");
-                              setAttach(true);
-                              setTimeout(
-                                () =>
-                                  document
-                                    .querySelector<HTMLTextAreaElement>(
-                                      ".composer textarea",
-                                    )
-                                    ?.focus(),
-                                20,
-                              );
-                            }}
-                          >
-                            <MessagesSquare />
-                            解读
-                          </button>
-                          <button
-                            disabled={!translation}
-                            aria-label="复制译文"
-                            onClick={() => copy(translation)}
-                          >
-                            <Copy />
-                            复制
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    <div
-                      className="translation-scroll"
-                      onPointerUp={readTranslationSelection}
-                      onKeyUp={readTranslationSelection}
-                    >
-                      {picked ? (
-                        <div
-                          className="translated"
-                          aria-live="polite"
-                          style={{ fontSize }}
-                        >
-                          {translation ? (
-                            <Markdown text={translation} pending={transBusy} />
-                          ) : !transErr ? (
-                            "正在翻译…"
-                          ) : (
-                            ""
-                          )}
-                        </div>
-                      ) : (
-                        <p className="await-selection">
-                          在左侧论文中选中单词或段落，译文将显示在这里。
-                        </p>
-                      )}
-                      {transErr && (
-                        <div className="error">
-                          {transErr}
-                          <button onClick={() => setRetry((n) => n + 1)}>
-                            重试
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    {fragment.text &&
-                      fragment.key === translationKey &&
-                      !transBusy &&
-                      !transErr && (
-                        <button
-                          className="align-selection"
-                          onPointerDown={(e) => e.preventDefault()}
-                          onClick={() =>
-                            markApi.current?.align(
-                              fragment.text,
-                              translation,
-                              picked,
-                              anchors,
-                              fragment.offset,
-                            )
-                          }
-                        >
-                          定位原文并批注
-                        </button>
-                      )}
-                  </section>
-                  <section className="original-section" aria-label="原文">
-                    <div className="selection-label original-label">
-                      <strong>原文</strong>
-                      {picked && (
-                        <>
-                          <small>第 {selectionPage} 页</small>
-                          <button
-                            aria-label="复制原文"
-                            onClick={() => copy(picked)}
-                          >
-                            <Copy />
-                            复制
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    {picked && (
-                      <div className="selection-actions">
-                        <button
-                          disabled={transBusy || !!transErr || !translation}
-                          onClick={() =>
-                            markApi.current?.note(
-                              translation,
-                              picked,
-                              selectedParts,
-                            )
-                          }
-                        >
-                          译文批注
-                        </button>
-                        <button
-                          onClick={() =>
-                            markApi.current?.note("", picked, selectedParts)
-                          }
-                        >
-                          写批注
-                        </button>
-                        <button
-                          onClick={() => {
-                            markApi.current?.startDrawing(picked);
-                            setMobilePanel(false);
-                          }}
-                        >
-                          手写
-                        </button>
-                        <button
-                          onClick={() => {
-                            setAttach(true);
-                            setTab("ask");
-                          }}
-                        >
-                          向助手提问
-                        </button>
+            )}
+          </nav>
+          <TranslationPane
+            active={aside && tab === "translate"}
+            visible={tab === "translate"}
+            source={source}
+            excerpt={excerpt}
+            parts={selectedParts}
+            mode={capture}
+            changeMode={setCapture}
+            markApi={markApi}
+            copy={copy}
+            settings={settings}
+            clear={clearExcerpt}
+            locate={() => go(selectionPage, anchors[0]?.rect[1])}
+            draw={() => {
+              markApi.current?.startDrawing(picked);
+              if (narrow) setPanel("auto");
+            }}
+            ask={() => {
+              setAttach(true);
+              setTab("ask");
+              requestAnimationFrame(() =>
+                document
+                  .querySelector<HTMLTextAreaElement>(".composer textarea")
+                  ?.focus(),
+              );
+            }}
+          />
+          {tab === "info" ? (
+            <div className="info-panel">
+              <h3>{paper.title}</h3>
+              <dl>
+                <dt>作者</dt>
+                <dd>{paper.authors || "未注明"}</dd>
+                <dt>出版信息</dt>
+                <dd>
+                  {[paper.venue, paper.year || ""]
+                    .filter(Boolean)
+                    .join(" · ") || "未注明"}
+                </dd>
+                <dt>页数</dt>
+                <dd>{doc?.numPages || paper.pages}</dd>
+                <dt>文件夹</dt>
+                <dd>{paper.folder || "未分类"}</dd>
+                {roadmapContext && (
+                  <>
+                    <dt>研究路线图</dt>
+                    <dd className="info-roadmap-box">
+                      <div className="info-roadmap-head">
+                        <strong>
+                          #{String(roadmapContext.index + 1).padStart(2, "0")}{" "}
+                          {roadmapContext.stage.title}
+                        </strong>
+                        <span>
+                          {ROLE_LABELS[roadmapContext.node.role]} ·{" "}
+                          {PRIORITY_LABELS[roadmapContext.node.priority]}
+                        </span>
                       </div>
-                    )}
-                    <div className="original-scroll">
-                      <OriginalExcerpt
-                        runs={pickedRuns}
-                        text={picked}
-                        size={fontSize}
-                      />
-                    </div>
-                  </section>
-                </div>
-              </>
-            ) : tab === "info" ? (
-              <div className="info-panel">
-                <h2>文献信息</h2>
-                <h3>{paper.title}</h3>
-                <dl>
-                  <dt>作者</dt>
-                  <dd>{paper.authors || "未注明"}</dd>
-                  <dt>出版信息</dt>
-                  <dd>
-                    {[paper.venue, paper.year || ""]
-                      .filter(Boolean)
-                      .join(" · ") || "未注明"}
-                  </dd>
-                  <dt>页数</dt>
-                  <dd>{paper.pages}</dd>
-                  <dt>文件夹</dt>
-                  <dd>{paper.folder || "未分类"}</dd>
-                  {roadmapContext && (
-                    <>
-                      <dt>研究路线图</dt>
-                      <dd className="info-roadmap-box">
-                        <div className="info-roadmap-head">
-                          <strong>
-                            #{String(roadmapContext.index + 1).padStart(2, "0")}{" "}
-                            {roadmapContext.stage.title}
-                          </strong>
-                          <span>
-                            {ROLE_LABELS[roadmapContext.node.role]} ·{" "}
-                            {PRIORITY_LABELS[roadmapContext.node.priority]}
-                          </span>
-                        </div>
-                        {roadmapContext.node.takeaway && (
-                          <p>{roadmapContext.node.takeaway}</p>
-                        )}
-                        {onOpenRoadmap && (
-                          <button
-                            type="button"
-                            className="info-roadmap-link"
-                            onClick={() =>
-                              onOpenRoadmap(
-                                roadmapContext.roadmap.folder,
-                                paper.id,
-                              )
-                            }
-                          >
-                            <Compass size={13} />
-                            在路线图中定位
-                          </button>
-                        )}
-                      </dd>
-                    </>
-                  )}
-                  {paper.license && (
-                    <>
-                      <dt>许可</dt>
-                      <dd>
-                        <a
-                          href={paper.licenseUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                      {roadmapContext.node.takeaway && (
+                        <p>{roadmapContext.node.takeaway}</p>
+                      )}
+                      {onOpenRoadmap && (
+                        <button
+                          type="button"
+                          className="info-roadmap-link"
+                          onClick={() =>
+                            onOpenRoadmap(
+                              roadmapContext.roadmap.folder,
+                              paper.id,
+                            )
+                          }
                         >
-                          {paper.license}
-                        </a>
-                      </dd>
-                    </>
-                  )}
-                </dl>
-                {paper.sourceUrl && (
-                  <a href={paper.sourceUrl} target="_blank" rel="noreferrer">
-                    查看论文来源 <ExternalLink size={14} />
-                  </a>
+                          <Compass size={13} />
+                          在路线图中定位
+                        </button>
+                      )}
+                    </dd>
+                  </>
                 )}
-              </div>
-            ) : null}
-            <div className="chat-slot" hidden={tab !== "ask"}>
-              <AssistantChat
-                pid={paper.id}
-                page={attach ? selectionPage : page}
-                ready={!!doc}
-                quote={picked}
-                parts={selectedParts}
-                attach={attach}
-                detach={() => setAttach(false)}
-                go={go}
-                note={(t, q, s) => markApi.current?.note(t, q, s)}
-                refresh={() => markApi.current?.refresh()}
-                notify={notify}
-              />
+                {paper.license && (
+                  <>
+                    <dt>许可</dt>
+                    <dd>
+                      <a
+                        href={paper.licenseUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {paper.license}
+                      </a>
+                    </dd>
+                  </>
+                )}
+              </dl>
+              {paper.sourceUrl && (
+                <a href={paper.sourceUrl} target="_blank" rel="noreferrer">
+                  查看论文来源 <ExternalLink size={14} />
+                </a>
+              )}
             </div>
-            <button className="panel-engine" onClick={settings}>
-              <Zap />
-              <span>
-                {tab === "ask" ? "Folio · " : ""}
-                {engineName(source)}
-              </span>
+          ) : null}
+          <div className="chat-slot" hidden={tab !== "ask"}>
+            <AssistantChat
+              pid={paper.id}
+              page={attach ? selectionPage : page}
+              ready={!!doc}
+              quote={picked}
+              parts={selectedParts}
+              attach={attach}
+              detach={() => setAttach(false)}
+              go={go}
+              note={(t, q, s) => markApi.current?.note(t, q, s)}
+              refresh={() => markApi.current?.refresh()}
+              notify={notify}
+            />
+          </div>
+          {tab !== "info" && (
+            <button
+              className="panel-engine"
+              onClick={settings}
+              title="模型设置"
+              aria-label={"模型设置，当前 " + engineName(source)}
+            >
+              <span>模型</span>
+              <strong>{engineName(source) || "未配置"}</strong>
               <Settings2 />
             </button>
-          </aside>
-        )}
-        <nav className="tool-rail" aria-label="阅读工具">
-          {(
-            [
-              { id: "ask", name: "阅读助手", icon: <MessagesSquare /> },
-              { id: "translate", name: "划词翻译", icon: <Languages /> },
-              { id: "info", name: "文献信息", icon: <FileText /> },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              className={aside && tab === t.id ? "current" : ""}
-              onClick={() => {
-                setTab(t.id);
-                showPanel();
-              }}
-            >
-              {t.icon}
-              <span>{t.name}</span>
-            </button>
-          ))}
-        </nav>
+          )}
+        </aside>
       </div>
-      <button className="mobile-assistant primary" onClick={showPanel}>
-        <Languages />
-        阅读助手
-      </button>
     </div>
   );
 }

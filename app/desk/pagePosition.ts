@@ -24,6 +24,19 @@ export function trackPagePosition(
   let lastZoom: Point | undefined;
   const pageAt = (n: number) => viewer.getPageView(n - 1)?.div;
   const top = () => host.getBoundingClientRect().top + host.clientTop;
+  const readingInset = () => Math.min(72, host.clientHeight * 0.12);
+  // Widening the page about the viewport center can push the first line of
+  // a quote under the toolbar. Keep the visible selection, or the same line
+  // used by "return to excerpt", steady while changing the surrounding UI.
+  function resizeOrigin() {
+    const box = host.getBoundingClientRect();
+    const y = box.top + host.clientTop;
+    const line = host
+      .querySelector(".selection-bands rect")
+      ?.getBoundingClientRect();
+    const keep = line && line.top >= y && line.bottom <= y + host.clientHeight;
+    return [box.left + box.width / 2, keep ? line.top : y + readingInset()];
+  }
   function cancel() {
     lastZoom = undefined;
     if (!target) return;
@@ -47,17 +60,21 @@ export function trackPagePosition(
       watch(false);
     }
   }
-  function go(number: number) {
+  function go(number: number, fraction = 0) {
+    if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return;
     if (!Number.isInteger(number) || number < 1 || number > viewer.pagesCount)
       return;
     // Nothing above the first page can change its position.
-    if (number === 1) {
+    if (number === 1 && !fraction) {
       cancel();
       viewer.currentPageNumber = 1;
       return;
     }
     lastZoom = undefined;
-    target = { number, fraction: 0, offset: 0, jump: true };
+    // A quote can begin at the foot of a page. Keep some context above
+    // its first line even if the paper is still being fitted to the view.
+    const offset = fraction ? readingInset() : 0;
+    target = { number, fraction, offset, jump: true };
     watch(true);
     viewer.currentPageNumber = number;
     align();
@@ -99,6 +116,7 @@ export function trackPagePosition(
   }
   return {
     go,
+    resizeOrigin,
     beforeZoom,
     align,
     cancel,

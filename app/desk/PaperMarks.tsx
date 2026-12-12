@@ -10,10 +10,12 @@ import {
 import { createPortal } from "react-dom";
 import { Tag, PenLine, NotebookPen, FolderOpen, Trash2 } from "lucide-react";
 import FileActions from "./FileActions";
+import Popover from "./Popover";
 import { Modal } from "./Dialogs";
 import { action } from "./libraryApi";
 import {
   matches,
+  pageLabel,
   type LibraryInfo,
   type Mark,
   type Point,
@@ -24,7 +26,6 @@ import { highlightBox, highlightViewBox } from "./selectionGeometry";
 
 export type MarkApi = {
   startDrawing: (quote: string) => void;
-  stopDrawing: () => void;
   note: (initial: string, quote: string, segments: Segment[]) => void;
   align: (
     fragment: string,
@@ -36,12 +37,13 @@ export type MarkApi = {
   refresh: () => void;
 };
 type Props = {
-  onDraw: () => void;
+  ink: boolean;
+  onDraw: (ink: boolean) => void;
   pid: string;
   page: number;
   ready: boolean;
   api: Ref<MarkApi>;
-  go: (p: number) => void;
+  go: (p: number, fraction?: number) => void;
   showFolder: () => void;
   notify: (s: string) => void;
 };
@@ -352,6 +354,7 @@ function PageLayer({
   );
 }
 export default function PaperMarks({
+  ink,
   onDraw,
   pid,
   page,
@@ -373,7 +376,6 @@ export default function PaperMarks({
     "edit" | "list" | "files" | "align" | null
   >(null);
   const [draft, setDraft] = useState<Mark | null>(null),
-    [ink, setInk] = useState(false),
     [inkQuote, setInkQuote] = useState(""),
     [color, setColor] = useState(palette[0]);
   const [saving, setSaving] = useState(false),
@@ -383,7 +385,7 @@ export default function PaperMarks({
     [selected, setSelected] = useState(0),
     [fragment, setFragment] = useState("");
   const lookup = useRef<AbortController | null>(null);
-  const toolbar = useRef<HTMLSpanElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const latestRead = useRef(0);
   const changes = useRef<BroadcastChannel | null>(null);
   const refresh = useCallback(() => {
@@ -606,10 +608,8 @@ export default function PaperMarks({
     },
     startDrawing: (quote) => {
       setInkQuote(quote);
-      onDraw();
-      setInk(true);
+      onDraw(true);
     },
-    stopDrawing: () => setInk(false),
   }));
   const preview =
     dialog === "align" && options[selected]
@@ -624,63 +624,74 @@ export default function PaperMarks({
         }
       : null;
   return (
-    <span className="paper-mark-tools" ref={toolbar}>
-      <button
-        className="tool"
-        aria-label="创建标签"
-        title="创建标签"
-        disabled={!ready}
-        onClick={() =>
-          edit({
-            id: crypto.randomUUID(),
-            kind: "label",
-            text: "",
-            quote: "",
-            color,
-            segments: [{ page, rects: [labelBox()] }],
-            revision: 0,
-          })
-        }
+    <div className="paper-mark-tools" ref={toolbar}>
+      <Popover
+        inline
+        label="批注与文件"
+        className="mark-actions"
+        triggerClass={ink ? "tool active" : "tool"}
+        trigger={<NotebookPen />}
       >
-        <Tag />
-      </button>
-      <button
-        className={"tool " + (ink ? "active" : "")}
-        aria-label="手写批注"
-        title="手写批注"
-        aria-pressed={ink}
-        disabled={!ready}
-        onClick={() => {
-          setInkQuote("");
-          if (!ink) onDraw();
-          setInk(!ink);
-        }}
-      >
-        <PenLine />
-      </button>
-      <button
-        className="tool"
-        aria-label="文档批注"
-        title="文档批注"
-        onClick={() => {
-          setNoteIds(null);
-          void refresh();
-          setDialog("list");
-        }}
-      >
-        <NotebookPen />
-      </button>
-      <button
-        className="tool"
-        aria-label="文件位置"
-        title="文件位置"
-        onClick={() => {
-          setErr("");
-          setDialog("files");
-        }}
-      >
-        <FolderOpen />
-      </button>
+        <button
+          className="tool"
+          aria-label="创建标签"
+          title="创建标签"
+          disabled={!ready}
+          onClick={() =>
+            edit({
+              id: crypto.randomUUID(),
+              kind: "label",
+              text: "",
+              quote: "",
+              color,
+              segments: [{ page, rects: [labelBox()] }],
+              revision: 0,
+            })
+          }
+        >
+          <Tag />
+          <span>创建标签</span>
+        </button>
+        <button
+          className={"tool " + (ink ? "active" : "")}
+          aria-label="手写批注"
+          title="手写批注"
+          aria-pressed={ink}
+          disabled={!ready}
+          onClick={() => {
+            setInkQuote("");
+            onDraw(!ink);
+          }}
+        >
+          <PenLine />
+          <span>手写批注</span>
+        </button>
+        <button
+          className="tool"
+          aria-label="文档批注"
+          title="文档批注"
+          onClick={() => {
+            setNoteIds(null);
+            void refresh();
+            setDialog("list");
+          }}
+        >
+          <NotebookPen />
+          <span>文档批注</span>
+        </button>
+        <button
+          className="tool"
+          aria-label="文件位置"
+          title="文件位置"
+          onClick={() => {
+            setErr("");
+            setDialog("files");
+          }}
+        >
+          <FolderOpen />
+          <span>文件位置</span>
+        </button>
+      </Popover>
       {hosts.map((el) =>
         createPortal(
           <PageLayer
@@ -828,11 +839,11 @@ export default function PaperMarks({
                     <div className="mark-row" key={m.id}>
                       <button
                         onClick={() => {
-                          go(m.segments[0].page);
+                          go(m.segments[0].page, m.segments[0].rects[0]?.[1]);
                           edit(m);
                         }}
                       >
-                        <small>第 {m.segments[0].page} 页</small> {m.text}
+                        <small>{pageLabel(m.segments)}</small> {m.text}
                       </button>
                       <button
                         aria-label="删除批注"
@@ -856,10 +867,10 @@ export default function PaperMarks({
                       checked={i === selected}
                       onChange={() => {
                         setSelected(i);
-                        go(o.segments[0].page);
+                        go(o.segments[0].page, o.segments[0].rects[0]?.[1]);
                       }}
                     />{" "}
-                    第 {o.segments[0].page} 页 · {o.quote}
+                    {pageLabel(o.segments)} · {o.quote}
                   </label>
                 ))}
                 {options.length > 0 && (
@@ -893,6 +904,6 @@ export default function PaperMarks({
           </div>
         </Modal>
       )}
-    </span>
+    </div>
   );
 }

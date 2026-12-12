@@ -4,7 +4,7 @@ import type { createPageLayouts, PageLayout } from "./pageLayout";
 import { lineKey, printedLines, spanCarets } from "./selectionGeometry.ts";
 
 export type PageStatus = {
-  mode: "empty" | "original" | "columns" | "body";
+  mode: "empty" | "details" | "original" | "columns" | "body";
   recognized: boolean;
 };
 
@@ -198,14 +198,9 @@ function mountLayer(
       tl.textDivs[a.index].style.setProperty("--scale-x", String(scales[i]));
   });
 
-  return {
-    mode: !order.length
-      ? "empty"
-      : !smart
-        ? "original"
-        : order.some((a) => a.col === 2)
-          ? "columns"
-          : "body",
-    recognized: layout.recognized,
-  };
+  let mode: PageStatus["mode"];
+  if (!order.length) mode = details.length ? "details" : "empty";
+  else if (!smart) mode = "original";
+  else mode = order.some((a) => a.col === 2) ? "columns" : "body";
+  return { mode, recognized: layout.recognized };
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bodyOrder, detailOrder } from "../app/desk/bodyLayout.ts";
 import {
+  assignPrefixes,
   placeTextItems,
   orderNormalizedItems,
 } from "../app/desk/readingOrder.ts";
@@ -14,8 +15,22 @@ import {
   spanCarets,
 } from "../app/desk/selectionGeometry.ts";
 import { cleanText } from "../app/desk/pdfText.ts";
+import { pageLabel } from "../app/desk/marks.ts";
 import { visibleFormText } from "../app/desk/formClips.ts";
 import { glyphPositions } from "../app/desk/glyphPositions.ts";
+
+test("page labels cover the actual pages in a selection or saved note", () => {
+  const label = (...pages) =>
+    pageLabel(
+      pages.map((page) => ({ page })),
+      9,
+    );
+  assert.equal(label(), "第 9 页");
+  assert.equal(label(7, 7), "第 7 页");
+  assert.equal(label(2, 1), "第 1–2 页");
+  assert.equal(label(5, 8, 2, 4, 2, 3, 10, 9), "第 2–5、8–10 页");
+  assert.equal(label(1, 4), "第 1、4 页");
+});
 
 test("highlight painting keeps small glyphs above a WebKit SVG unit without changing stored coordinates", () => {
   const [left, top, width, height] = highlightViewBox.split(" ").map(Number);
@@ -481,6 +496,20 @@ test("an explicit space survives tight justification but never follows a differe
   assert.equal(
     cleanText("co-\ndesigned for ef-\nficiency and co-\noperation"),
     "co-designed for efficiency and cooperation",
+  );
+});
+test("zero-width PDF spaces around linked references do not leak into copies", () => {
+  const order = ["of [", "56", ",", "93", "],", "also [", "1", "]"].map(
+    (str, i) => ({
+      ...span(i, str, [20, 30, 40, 52, 62, 75, 86, 97][i], 20, 10),
+      spaceAfter: i - 1,
+      line: 0,
+    }),
+  );
+  assignPrefixes(order);
+  assert.equal(
+    order.map((a) => a.prefix + a.item.str).join(""),
+    "of [56, 93], also [ 1 ]",
   );
 });
 test("blank space after a short line or before an indent stays on its row while direct hits win", () => {

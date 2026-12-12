@@ -14,6 +14,9 @@ const all = (window.results = {
   raw: [],
   ocr: [],
   reflows: 0,
+  inkChecks: 0,
+  lifecycleChecks: 0,
+  gapChecks: 0,
   done: false,
 });
 function update() {
@@ -52,19 +55,7 @@ function endpoint(layer, from) {
     ) || list.find((e) => e.getBoundingClientRect().width > 2)
   );
 }
-function drag(host, l1, l2, reverse) {
-  const a = endpoint(l1, true),
-    b = endpoint(l2, false);
-  if (!a || !b) throw Error("no endpoints");
-  const from = point(a, 0.23),
-    to = point(b, 0.79);
-  const bounds = host.getBoundingClientRect();
-  const before = host.scrollTop;
-  host.scrollTop += (from[1] + to[1] - bounds.top - bounds.bottom) / 2;
-  const shift = before - host.scrollTop;
-  from[1] += shift;
-  to[1] += shift;
-  const [start, end] = reverse ? [to, from] : [from, to];
+function pointerFor(host) {
   const fire = (name, [x, y]) => {
     const el = document.elementFromPoint(x, y);
     if (!el || !host.contains(el))
@@ -89,6 +80,23 @@ function drag(host, l1, l2, reverse) {
       }),
     );
   };
+
+  return fire;
+}
+function drag(host, l1, l2, reverse) {
+  const a = endpoint(l1, true),
+    b = endpoint(l2, false);
+  if (!a || !b) throw Error("no endpoints");
+  const from = point(a, 0.23),
+    to = point(b, 0.79);
+  const bounds = host.getBoundingClientRect();
+  const before = host.scrollTop;
+  host.scrollTop += (from[1] + to[1] - bounds.top - bounds.bottom) / 2;
+  const shift = before - host.scrollTop;
+  from[1] += shift;
+  to[1] += shift;
+  const [start, end] = reverse ? [to, from] : [from, to];
+  const fire = pointerFor(host);
   host.picked = null;
   const center = () => (bounds.top + bounds.bottom) / 2;
   const scroll = (coords) => {
@@ -97,11 +105,42 @@ function drag(host, l1, l2, reverse) {
       host.scrollTop += coords[1] - center();
       start[1] += t - host.scrollTop;
       end[1] += t - host.scrollTop;
+      if (coords !== start && coords !== end) coords[1] += t - host.scrollTop;
     }
   };
   scroll(start);
   fire("pointerdown", start);
-  fire("pointermove", [start[0], center()]);
+  // A pointer over the page break must neither omit the last line nor
+  // select the next column. Probe both sides even for different widths.
+  const boundary = [
+    start[0],
+    (l1.getBoundingClientRect().bottom + l2.getBoundingClientRect().top) / 2,
+  ];
+  scroll(boundary);
+  for (const x of [0.24, 0.76]) {
+    fire("pointermove", [bounds.left + bounds.width * x, boundary[1]]);
+    const sel = window.getSelection();
+    const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+    const node = reverse ? range?.startContainer : range?.endContainer;
+    const offset = reverse ? range?.startOffset : range?.endOffset;
+    const tail = l1.lastElementChild?.firstChild;
+    const head = l2.firstElementChild?.firstChild;
+    if (
+      !node ||
+      !(
+        (node === tail && offset === tail.length) ||
+        (node === head && offset === 0)
+      )
+    )
+      throw Error(
+        "jump at page break (" +
+          (reverse ? "reverse" : "forward") +
+          ", " +
+          x +
+          ")",
+      );
+    all.gapChecks++;
+  }
   scroll(end);
   fire("pointermove", end);
   fire("pointerup", end);
@@ -191,6 +230,223 @@ async function reflow(host, nav, pair, text) {
     all.reflows++;
   }
 }
+// A real WebKit selection can tint an entire canvas even though the SVG,
+// clipboard and anchors are correct. Compare the same unselected pixels
+// with and without the native Range, keeping the scroll position fixed.
+async function checkInk(host, pair, reverse) {
+  const frame = () => new Promise(requestAnimationFrame);
+  const second = pair[1].getBoundingClientRect();
+  const bounds = host.getBoundingClientRect();
+  host.scrollTop += second.top - bounds.top - bounds.height / 2;
+  await frame();
+  await frame();
+  const box = pair[1].getBoundingClientRect();
+  const gap = (pair[0].getBoundingClientRect().bottom + box.top) / 2;
+  const sel = window.getSelection();
+  const canvas = pair[1].querySelector(".canvasWrapper canvas");
+  if (
+    !canvas ||
+    sel.isCollapsed ||
+    !sel.getRangeAt(0).intersectsNode(canvas) ||
+    pair.some((page) => !page.querySelector(".selection-bands rect"))
+  )
+    throw Error("cross-page selection not present during pixel comparison");
+  const sample = () =>
+    new Promise((resume) => {
+      window.boundaryProbe = {
+        points: [gap, box.top + 8].flatMap((y) =>
+          [0.2, 0.5, 0.8].map((x) => [box.left + box.width * x, y]),
+        ),
+        finish(colors) {
+          delete window.boundaryProbe;
+          resume(colors);
+        },
+      };
+    });
+  const selected = await sample();
+  window.getSelection().removeAllRanges();
+  await frame();
+  await frame();
+  const clear = await sample();
+  if (pair[1].getBoundingClientRect().top !== box.top)
+    throw Error("page moved during pixel comparison");
+  const changed = selected.findIndex((c, i) =>
+    c.some((channel, j) => Math.abs(channel - clear[i][j]) > 0.035),
+  );
+  if (changed !== -1)
+    throw Error(
+      `native tint on ${changed < 3 ? "gap" : "canvas"} (${reverse ? "reverse" : "forward"})`,
+    );
+  all.inkChecks++;
+}
+// On the public sample only, hold a page's text analysis while
+// leaving the actual canvas and viewport available for a quick release.
+async function delayLayer(doc, number) {
+  const page = await doc.getPage(number);
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const read = page.getOperatorList.bind(page);
+  page.getOperatorList = async (...args) => {
+    await gate;
+    return read(...args);
+  };
+  return release;
+}
+
+async function checkMiddlePage(host, pages, release) {
+  const [first, middle, last] = pages;
+  const layer = (p) => p.querySelector(".paper-selection");
+  const fire = pointerFor(host);
+  const center = (page, part) => {
+    const r = page.getBoundingClientRect();
+    host.scrollTop +=
+      r.top +
+      r.height * part -
+      host.getBoundingClientRect().top -
+      host.clientHeight / 2;
+  };
+  const gesture = async (reverse = false) => {
+    host.picked = null;
+    const order = reverse ? [last, first] : [first, last];
+    for (const page of order) {
+      const tail = page === first;
+      center(page, tail ? 0.85 : 0.15);
+      await wait(() => layer(page), host);
+      fire(
+        page === order[0] ? "pointerdown" : "pointerup",
+        point(endpoint(layer(page), tail), tail ? 0.35 : 0.6),
+      );
+    }
+  };
+  await gesture();
+  if (layer(middle)) throw Error("middle page gate was not held");
+  if (host.picked || host.pendingPage !== 5)
+    throw Error("partial excerpt skipped a loading middle page");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  if (host.pendingPage || host.picked)
+    throw Error("pending selection was not cancelled");
+  await gesture(true);
+  if (host.picked || host.pendingPage !== 5)
+    throw Error("partial reverse excerpt skipped a loading middle page");
+  release();
+  await wait(() => layer(middle), host);
+  const text = host.picked?.text;
+  if (
+    host.pendingPage ||
+    !text ||
+    new Set(host.picked.anchors.map((a) => a.page)).size !== 3
+  )
+    throw Error("middle page missing from released selection");
+  await gesture();
+  if (host.picked?.text !== text)
+    throw Error("late middle page changed the excerpt");
+  all.lifecycleChecks++;
+}
+
+async function checkLifecycle(host, nav, pages, release) {
+  const [first, second, third] = pages;
+  const layer = (p) => p.querySelector(".paper-selection");
+  const fire = pointerFor(host);
+  const mid =
+    (host.getBoundingClientRect().top + host.getBoundingClientRect().bottom) /
+    2;
+  const rect = (p) => p.getBoundingClientRect();
+  const center = (y) => (host.scrollTop += y - mid);
+  const start = () => {
+    host.picked = null;
+    const a = endpoint(layer(first), true);
+    center(point(a, 0.28)[1]);
+    const xy = point(a, 0.28);
+    fire("pointerdown", xy);
+    return xy;
+  };
+  const copy = () => {
+    const data = new DataTransfer();
+    host.dispatchEvent(
+      new ClipboardEvent("copy", { bubbles: true, clipboardData: data }),
+    );
+    return data.getData("text/plain");
+  };
+  // A stationary pointer over scrolling paper still describes a drag.
+  const xy = start();
+  center((rect(first).bottom + rect(second).top) / 2);
+  fire("pointerup", xy);
+  if (!host.picked || !copy() || host.picked.anchors.some((a) => a.page !== 1))
+    throw Error("stationary scroll lost page tail");
+  all.lifecycleChecks++;
+
+  start();
+  center(rect(third).top + rect(third).height * 0.42);
+  const drop = () => [
+    rect(third).left + rect(third).width * 0.34,
+    rect(third).top + rect(third).height * 0.42,
+  ];
+  if (layer(third)) throw Error("late target already mounted");
+  fire("pointerup", drop());
+  if (host.picked) throw Error("partial excerpt before target loaded");
+  release();
+  await wait(() => layer(third), host);
+  if (
+    !host.picked ||
+    !pages.every((_, i) => host.picked.anchors.some((a) => a.page === i + 1))
+  )
+    throw Error("missing page on late release");
+  const late = copy();
+  if (!late || host.picked.text !== late) throw Error("late release copy");
+  start();
+  center(rect(third).top + rect(third).height * 0.42);
+  fire("pointerup", drop());
+  if (host.picked?.text !== late || copy() !== late)
+    throw Error("cold and warm selection differ");
+  all.lifecycleChecks++;
+
+  const picked = host.picked;
+  nav.current.zoom(1.15);
+  const zoomed = (p) => layer(p)?.dataset.zoom === "115";
+  await wait(() => zoomed(third), host);
+  const validate = (page) => {
+    if (
+      copy() !== late ||
+      host.picked !== picked ||
+      !page.querySelector(".selection-bands rect")
+    )
+      throw Error("incomplete copy or ink while first page offscreen");
+  };
+  validate(third);
+  center(rect(second).top);
+  await wait(() => zoomed(first) && zoomed(second), host);
+  validate(first);
+  center(rect(third).top);
+  await wait(() => zoomed(third) && zoomed(second), host);
+  validate(third);
+  all.lifecycleChecks++;
+  window.getSelection().removeAllRanges();
+  nav.current.zoom(1);
+  await wait(() => layer(third)?.dataset.zoom === "100", host);
+
+  // Return to the selected sentence and close the sidebar. A center-based
+  // resize used to push the line back under the toolbar.
+  host.style.right = "28%";
+  const fraction = picked.anchors[0].rect[1];
+  nav.current.go(1, fraction);
+  const offset = () =>
+    rect(first).top + rect(first).height * fraction - rect(host).top;
+  await wait(
+    () =>
+      layer(first)?.dataset.zoom === "100" &&
+      rect(first).width < host.parentElement.clientWidth * 0.8,
+    host,
+  );
+  const before = layer(first);
+  if (Math.abs(offset() - 72) > 2) throw Error("missed quote on return");
+  host.style.right = "";
+  await wait(() => layer(first) && layer(first) !== before, host);
+  if (Math.abs(offset() - 72) > 2) throw Error("quote moved above toolbar");
+  all.lifecycleChecks++;
+}
+
 async function run(queue) {
   const slot = document.createElement("section");
   slot.className = "native";
@@ -208,6 +464,8 @@ async function run(queue) {
       const response = await fetch(pdfUrl);
       if (!response.ok) throw Error("Missing PDF " + id);
       doc = await parsePdf(await response.blob());
+      const release = params.has("lifecycle") ? await delayLayer(doc, 3) : null;
+      const middle = params.has("lifecycle") ? await delayLayer(doc, 5) : null;
       const render = (smart) =>
         flushSync(() =>
           root.render(
@@ -221,6 +479,8 @@ async function run(queue) {
               smart,
               onSelection: (e) =>
                 (slot.querySelector(".continuous").picked = e),
+              onPendingPage: (n) =>
+                (slot.querySelector(".continuous").pendingPage = n),
               onPage: () => {},
               onZoom: () => {},
               onLayout: () => {},
@@ -274,14 +534,42 @@ async function run(queue) {
             render(false);
             await wait(() => pair.every((page) => layer(page, false)), slot);
           }
+          const ink =
+            params.has("checkInk") &&
+            (p === 1 || params.get("checkInk") === "all");
+          if (ink && p === 1) {
+            nav.current.zoom(0.79);
+            await wait(
+              () =>
+                pair.every((page) => layer(page, !raw)?.dataset.zoom === "79"),
+              slot,
+            );
+          }
           const [l1, l2] = pair.map((page) => layer(page, !raw));
-          const forward = drag(host, l1, l2, false),
-            backward = drag(host, l1, l2, true);
+          const forward = drag(host, l1, l2, false);
+          if (ink) await checkInk(host, pair, false);
+          const backward = drag(host, l1, l2, true);
           if (forward !== backward) throw Error("direction changed");
           if (params.has("reflow") && p === 1)
             await reflow(host, nav, pair, backward);
+          if (ink) await checkInk(host, pair, true);
+          if (release && p === 1)
+            await checkLifecycle(
+              host,
+              nav,
+              [...pair, pageAt(3)],
+              release,
+            ).finally(release);
+          if (middle && p === 1)
+            await checkMiddlePage(
+              host,
+              [pageAt(4), pageAt(5), pageAt(6)],
+              middle,
+            ).finally(middle);
           all.passed++;
         } catch (err) {
+          release?.();
+          middle?.();
           all.errors.push({ id, p, error: err.message });
           if (err.message.includes("timeout")) break;
         } finally {
@@ -309,9 +597,10 @@ all.expectedDocs = active.length;
 await Promise.all(
   Array.from(
     {
-      length: params.has("reflow")
-        ? 1
-        : Math.min(3, Math.max(1, Number(params.get("lanes")) || 1)),
+      length:
+        params.has("reflow") || params.has("checkInk")
+          ? 1
+          : Math.min(3, Math.max(1, Number(params.get("lanes")) || 1)),
     },
     () => run(active),
   ),

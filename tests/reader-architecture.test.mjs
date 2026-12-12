@@ -68,6 +68,38 @@ test("saved page survives late layout until its text layer is ready", () => {
   assert.equal(host.scrollTop, saved + 2694);
 });
 
+test("return to a quote on the first or an intermediate page after layout changes", () => {
+  const { position, host, layout } = scrollingReader();
+  position.go(1, 0.75);
+  assert.equal(host.scrollTop, Math.round(1122 * 0.75 - 72));
+  layout.height = 1344;
+  layout.ready = true;
+  position.align();
+  assert.equal(host.scrollTop, 1344 * 0.75 - 72);
+  position.go(4, 0.4);
+  assert.equal(host.scrollTop, Math.round(3 * 1354 + 1344 * 0.4 - 72));
+  position.go(1);
+  assert.equal(host.scrollTop, 0);
+});
+
+test("resizing a sidebar preserves a visible quote and the return-to-excerpt position", () => {
+  const { position, host, layout } = scrollingReader();
+  host.getBoundingClientRect = () => ({ top: 40, left: 12, width: 986 });
+  let line;
+  host.querySelector = () => line;
+  layout.ready = true;
+  position.go(1, 0.82);
+  assert.deepEqual(position.resizeOrigin(), [505, 114]);
+  position.beforeZoom(position.resizeOrigin()[1]);
+  layout.height = 1570;
+  position.align();
+  assert.ok(Math.abs(1570 * 0.82 - host.scrollTop - 72) < 1);
+  line = { getBoundingClientRect: () => ({ top: 235, bottom: 248 }) };
+  assert.deepEqual(position.resizeOrigin(), [505, 235]);
+  line = { getBoundingClientRect: () => ({ top: -15, bottom: -2 }) };
+  assert.deepEqual(position.resizeOrigin(), [505, 114]);
+});
+
 test("manual navigation and a new jump release the old position", () => {
   const { position, host, layout } = scrollingReader();
   position.go(15);

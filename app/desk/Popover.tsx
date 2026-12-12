@@ -1,0 +1,98 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+// The panel follows the trigger in keyboard order. A click outside should
+// keep focus on its target (especially the PDF), Escape restores the trigger.
+export default function Popover({
+  label,
+  trigger,
+  triggerClass = "icon-btn",
+  className = "",
+  children,
+  inline = false,
+}: {
+  label: string;
+  trigger: ReactNode;
+  triggerClass?: string;
+  className?: string;
+  children: ReactNode;
+  /** Keep toolbar actions inline wherever there is enough room. */
+  inline?: boolean;
+}) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    function outside(e: Event) {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setOpen(false);
+      button.current?.focus({ preventScroll: true });
+    }
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  return (
+    <div ref={root} className={"desk-popover " + className} data-open={open}>
+      <button
+        ref={button}
+        type="button"
+        className={triggerClass}
+        title={label}
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {trigger}
+      </button>
+      {(open || inline) && (
+        <div
+          id={id}
+          className="popover-content"
+          role="group"
+          aria-label={label}
+          onClick={(e) => {
+            if (!open || !(e.target as Element).closest("button")) return;
+            setOpen(false);
+            if (e.detail === 0) button.current?.focus({ preventScroll: true });
+          }}
+          onKeyDown={(e) => {
+            if (
+              !open ||
+              !(e.target instanceof HTMLButtonElement) ||
+              !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)
+            )
+              return;
+            const items = [
+              ...e.currentTarget.querySelectorAll("button:not(:disabled)"),
+            ] as HTMLButtonElement[];
+            const i = items.indexOf(e.target as HTMLButtonElement);
+            if (i < 0) return;
+            e.preventDefault();
+            const next =
+              e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? items.length - 1
+                  : (i + (e.key === "ArrowUp" ? -1 : 1) + items.length) %
+                    items.length;
+            items[next]?.focus();
+          }}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
