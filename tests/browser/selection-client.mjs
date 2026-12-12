@@ -450,36 +450,49 @@ async function checkLifecycle(host, nav, pages, release) {
     if (!Number.isFinite(actual) || Math.abs(actual - expected) > 2)
       throw Error("quote position " + JSON.stringify(sample));
   };
-  const wide = layer(first);
+  // PDF.js can replace a text layer again at the previous fit width.
+  // Snapshot both nodes immediately before each resize and require a new
+  // canvas and layer at the requested width before measuring the quote.
+  const surface = () => ({
+    text: layer(first),
+    canvas: first.querySelector(".canvasWrapper canvas"),
+  });
+  const refitted = (previous, narrow) =>
+    wait(() => {
+      const { text, canvas } = surface();
+      const isNarrow = rect(first).width < host.parentElement.clientWidth * 0.8;
+      return (
+        text?.dataset.zoom === "100" &&
+        text !== previous.text &&
+        canvas &&
+        canvas !== previous.canvas &&
+        isNarrow === narrow
+      );
+    }, host);
+  const wide = surface();
   host.style.right = "28%";
   // A horizontal scrollbar can temporarily reduce the height at the jump.
   // Use the original viewport for both checks, even after refitting the page.
   const height = host.clientHeight;
   nav.current.go(1, fraction);
-  await wait(
-    () =>
-      layer(first)?.dataset.zoom === "100" &&
-      layer(first) !== wide &&
-      rect(first).width < host.parentElement.clientWidth * 0.8,
-    host,
-  );
-  const before = layer(first);
+  await refitted(wide, true);
   await checkReturn("return", height);
+  const before = surface();
   host.style.right = "";
-  await wait(() => layer(first) && layer(first) !== before, host);
+  await refitted(before, false);
   await checkReturn("widen", height);
   all.lifecycleChecks++;
 
   // Reproduce a delayed CSS height even on WebKit builds where the page
   // normally fits before the replacement text layer finishes.
-  const original = layer(first);
+  const original = surface();
   const previousHeight = rect(first).height;
   first.style.minHeight = previousHeight + "px";
   host.style.right = "28%";
   const narrowHeight = host.clientHeight;
   try {
     nav.current.go(1, fraction);
-    await wait(() => layer(first) && layer(first) !== original, host);
+    await refitted(original, true);
     if (rect(first).height !== previousHeight)
       throw Error("page height was not held through layer readiness");
   } finally {
@@ -487,9 +500,9 @@ async function checkLifecycle(host, nav, pages, release) {
   }
   await wait(() => rect(first).height < previousHeight * 0.8, host);
   await checkReturn("delayed fit", narrowHeight);
-  const narrow = layer(first);
+  const narrow = surface();
   host.style.right = "";
-  await wait(() => layer(first) && layer(first) !== narrow, host);
+  await refitted(narrow, false);
   await checkReturn("delayed widen", narrowHeight);
   all.lifecycleChecks++;
 
