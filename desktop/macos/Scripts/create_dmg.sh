@@ -3,7 +3,7 @@
 #   - Custom CoreGraphics 1x + 2x Retina TIFF background (660x420 logical pt)
 #   - Custom DMG Volume Icon (.VolumeIcon.icns)
 #   - Pre-positioned Folio.app and /Applications symlink with Finder .DS_Store layout
-#   - Compressed UDZO (zlib-level=9) distributable disk image
+#   - Compressed ULMO distributable disk image
 #
 # Usage:
 #   create_dmg.sh <app-bundle-path> <output-dmg-path> [version]
@@ -18,7 +18,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_BUNDLE="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 DMG_PATH="$2"
-VERSION="${3:-0.4.5}"
+VERSION="${3:-0.4.6}"
 
 APP_FILE="$(basename "${APP_BUNDLE}")"
 APP_NAME="${APP_FILE%.app}"
@@ -78,7 +78,8 @@ hdiutil create \
   "${RW_DMG}" >/dev/null
 
 echo "==> Mounting read-write disk image for Finder layout..."
-ATTACH_OUT="$(hdiutil attach -readwrite -noverify -noautoopen "${RW_DMG}")"
+# Keep Finder from opening the staging volume and holding it busy on CI.
+ATTACH_OUT="$(hdiutil attach -readwrite -noverify -nobrowse -noautoopen "${RW_DMG}")"
 ATTACHED_DEV="$(echo "${ATTACH_OUT}" | awk '/\/Volumes\// {print $1; exit}')"
 MOUNT_DIR="$(echo "${ATTACH_OUT}" | sed -n 's/^.*\t\(\/Volumes\/.*\)$/\1/p' | head -n 1)"
 
@@ -115,15 +116,16 @@ rm -rf "${MOUNT_DIR}/.Trashes" "${MOUNT_DIR}/.fseventsd" 2>/dev/null || true
 sync
 
 DETACHED=false
-for attempt in 1 2 3 4 5; do
+for delay in 1 1 2 3 5 8; do
   if hdiutil detach "${ATTACHED_DEV}" -quiet 2>/dev/null; then
     DETACHED=true
     break
   fi
-  sleep 1
+  echo "==> Staging volume busy, retrying detach in ${delay}s..."
+  sleep "${delay}"
 done
 if [[ "${DETACHED}" != "true" ]]; then
-  hdiutil detach "${ATTACHED_DEV}" -force -quiet
+  hdiutil detach "${ATTACHED_DEV}" -force
 fi
 ATTACHED_DEV=""
 MOUNT_DIR=""

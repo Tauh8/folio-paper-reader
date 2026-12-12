@@ -89,12 +89,17 @@ export function eraserGesture(
         if (!parts) segments.push(s);
         else {
           changed = true;
+          // A partial cut leaves independent strokes under the same mark.
+          if (mode === "mark") break;
           if (mode === "partial")
             for (const points of parts) segments.push({ ...s, points });
         }
       }
       if (changed)
-        updated.set(m.id, segments.length ? { ...m, segments } : null);
+        updated.set(
+          m.id,
+          mode !== "mark" && segments.length ? { ...m, segments } : null,
+        );
     }
   }
   return (point: Point): Gesture => {

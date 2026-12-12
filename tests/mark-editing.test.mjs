@@ -76,6 +76,21 @@ test("stroke and whole mark erasers hit only their page and chosen kinds", () =>
   assert.deepEqual(eraserGesture(marks, 1, size, 7, "mark")([0.5, 0.75]), []);
 });
 
+test("a split pen mark can be erased as one mark or as separate strokes", () => {
+  const cut = eraserGesture([pen("a", 0.5)], 1, size, 10, "partial");
+  const split = cut([0.5, 0.5])[0].after;
+  assert.equal(split.segments.length, 2);
+  for (const x of [0.2, 0.8]) {
+    const point = [x, 0.5];
+    const stroke = eraserGesture([split], 1, size, 7, "stroke")(point);
+    assert.equal(stroke[0].after.segments.length, 1);
+    const whole = eraserGesture([split], 1, size, 7, "mark")(point);
+    assert.deepEqual(replaceMarks([split], whole), []);
+    const undo = replay([], whole, false);
+    assert.deepEqual(undo[0].after.segments, split.segments);
+  }
+});
+
 test("a pen dot is erasable and a partial cut keeps untouched segments", () => {
   const m = pen("a", 0.5);
   m.segments[0].points = [

@@ -22,6 +22,13 @@ import type { Segment } from "./marks";
 
 import { followAnswer, RequestError } from "./chatStream";
 import { mergeTurn, type Entry } from "./chatHistory";
+
+function fitQuestion(area: HTMLTextAreaElement) {
+  if (!area.clientWidth) return;
+  area.style.height = "auto";
+  area.style.height = area.scrollHeight + "px";
+}
+
 type ChatProps = {
   pid: string;
   page: number;
@@ -74,23 +81,27 @@ export default function AssistantChat({
   );
   const input = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
+    if (input.current) fitQuestion(input.current);
+  }, [draft]);
+  useLayoutEffect(() => {
     const area = input.current;
     if (!area) return;
-    function resize() {
-      if (!area?.clientWidth) return;
-      area.style.height = "auto";
-      area.style.height = area.scrollHeight + "px";
-    }
-    resize();
     let width = area.clientWidth;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
       if (width === area.clientWidth) return;
       width = area.clientWidth;
-      resize();
+      // A height write here would resize the observed composer and chat
+      // log during the same WebKit delivery, especially on first reveal.
+      cancelAnimationFrame(frame);
+      if (width) frame = requestAnimationFrame(() => fitQuestion(area));
     });
     observer.observe(area.parentElement!);
-    return () => observer.disconnect();
-  }, [draft]);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, []);
   const currentRun = useRef("");
   const ctrl = useRef<AbortController | null>(null),
     scroll = useRef<HTMLDivElement>(null),
