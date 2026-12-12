@@ -466,13 +466,18 @@ async function run(queue) {
       if (spec.wordProbe) {
         record.wordIssues = checkWord(host, getLayer(), spec);
         if (record.wordIssues.length) record.problems.push("word");
-        if (params.has("hold")) drag(host, getLayer(), spec, true);
       }
       if (params.has("hold")) {
+        // Zoom replaces the original layer and may scroll an endpoint away.
+        // Restore the full drag before native input and pixel measurements.
+        if (spec.wordProbe || params.has("stress"))
+          drag(host, getLayer(), spec, true);
         window.probe = {
           spec,
           host,
-          layer,
+          get layer() {
+            return getLayer();
+          },
           nav,
           drag,
           replayGesture: (turn) =>

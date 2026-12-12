@@ -2,7 +2,7 @@ import type { PDFOperatorList } from "pdfjs-dist/types/src/display/api";
 import type { Placed } from "./readingOrder.ts";
 
 // TextContent includes strings outside the crop of an embedded figure.
-// Only pay for a second pass on pages with genuinely overlapping text.
+// Only crop extracted text when overlapping strings suggest invisible ink.
 export function overlapsText(items: Placed[]) {
   const sorted = items
     .filter((a) => !a.rotated && a.w > a.h)
@@ -38,6 +38,7 @@ export function visibleFormText(
   viewport: number[],
   ops: PDFOperatorList,
   { OPS, Util }: Operators,
+  crop = true,
 ) {
   const bounds = new Map<string, Set<number[]> | null>();
   const stack: State[] = [];
@@ -47,9 +48,16 @@ export function visibleFormText(
     const args = argsArray[i];
     switch (fnArray[i]) {
       case OPS.beginAnnotation:
+        // Keep the original raw text on pages with separate coordinate
+        // spaces. We only use their form bounds as evidence in smart mode.
+        crop = false;
+        i = fnArray.indexOf(OPS.endAnnotation, i + 1);
+        if (i < 0) return items;
+        break;
       case OPS.beginGroup:
-        // Separate coordinate spaces. Absence of proof must retain text.
-        return items;
+        crop = false;
+        if (fnArray[i + 1] !== OPS.paintFormXObjectBegin) return items;
+        break;
       case OPS.save:
         stack.push({ ...state });
         break;
@@ -64,9 +72,14 @@ export function visibleFormText(
       case OPS.paintFormXObjectBegin: {
         stack.push({ ...state });
         if (args[0]) state.matrix = Util.transform(state.matrix, args[0]);
-        if (args[1]) {
+        // For a transparency group PDF.js puts BBox on beginGroup and
+        // keeps the transform on the following form. Apply it exactly once.
+        const bbox =
+          args[1] ??
+          (fnArray[i - 1] === OPS.beginGroup && argsArray[i - 1][0]?.bbox);
+        if (bbox) {
           const box = [Infinity, Infinity, -Infinity, -Infinity];
-          Util.axialAlignedBoundingBox(args[1], state.matrix, box);
+          Util.axialAlignedBoundingBox(bbox, state.matrix, box);
           if (box.length !== 4 || !box.every(Number.isFinite)) return items;
           state.clip = box;
         }
@@ -90,17 +103,34 @@ export function visibleFormText(
     }
   }
   if (stack.length) return items;
-  return items.filter((a) => {
+  const visible: Placed[] = [];
+  for (const a of items) {
     const boxes = bounds.get(a.item.fontName);
-    if (!boxes || a.rotated) return true;
-    for (const [l, t, r, b] of boxes)
+    if (!boxes || a.rotated) {
+      visible.push(a);
+      continue;
+    }
+    let intersects = false;
+    let form: number[] | undefined;
+    for (const box of boxes) {
+      const [l, t, r, b] = box;
       if (
-        a.x + a.w + a.h >= l &&
-        a.x - a.h <= r &&
-        a.y + a.h >= t &&
-        a.y - 1.5 * a.h <= b
+        a.x + a.w + a.h < l ||
+        a.x - a.h > r ||
+        a.y + a.h < t ||
+        a.y - 1.5 * a.h > b
       )
-        return true;
-    return false;
-  });
+        continue;
+      intersects = true;
+      if (a.x >= l - 1 && a.x + a.w <= r + 1 && a.y >= t && a.y <= b + 1) {
+        if (form) {
+          form = undefined; // several possible owners
+          break;
+        }
+        form = box;
+      }
+    }
+    if (!crop || intersects) visible.push(form ? { ...a, form } : a);
+  }
+  return visible;
 }

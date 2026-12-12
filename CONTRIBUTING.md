@@ -53,7 +53,7 @@ uv pip compile --python-version 3.12 --universal --generate-hashes --no-emit-ind
 
 ## 跨页划词批测
 
-在 macOS 上运行 `npm run test:selection:macos`，可用仓库自带的示例 PDF 在独立 WKWebView 中检查每个相邻页面的正反向拖选和四次缩放及宽度变化。测试只使用临时目录。macOS 发布流程会在两种处理器架构上执行此检查。
+在 macOS 上运行 `npm run test:selection:macos`，可用仓库自带的 BERT 论文在独立 WKWebView 中检查每个跨页边界的正反向拖选和四次缩放及宽度变化。测试还会在第 15 页跨栏选取正文，再单独选取图中标签，验证缩放后原生鼠标拖选、复制内容与实际高亮。测试只使用临时目录。macOS 发布流程会在两种处理器架构上执行这些检查。
 
 准备一个包含 `papers/数字编号.pdf` 的本地文献库。可选的 `layout-v1/数字编号.json` 用于复用版面检测结果。以下命令在本机启动只读测试页，默认额外包含仓库里的 BERT 样本。
 

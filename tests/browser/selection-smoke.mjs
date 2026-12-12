@@ -1,41 +1,52 @@
-// Cross-page acceptance on the bundled public sample, using desktop WebKit.
+// Selection acceptance on the bundled public sample, using desktop WebKit.
 // The temporary library is deliberately empty. No local library or model needed.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import "../../scripts/pdf-assets.mjs";
 
 const dir = await mkdtemp(path.join(os.tmpdir(), "folio-webkit-"));
-const file = path.join(dir, "summary.json");
-let server;
-try {
-  await mkdir(path.join(dir, "papers"));
-  server = spawn(
+async function run(name, query, manifest) {
+  const file = path.join(dir, name + ".json");
+  const server = spawn(
     process.execPath,
-    ["tests/browser/selection-corpus.mjs", dir],
+    [
+      "tests/browser/selection-corpus.mjs",
+      dir,
+      ...(manifest ? [manifest] : []),
+    ],
     {
       stdio: ["ignore", "pipe", "inherit"],
     },
   );
-  const stream = createInterface({ input: server.stdout });
-  let url;
-  for await (const line of stream) {
-    url = /^Open (http:\/\/127\.0\.0\.1:\d+\/) /.exec(line)?.[1];
-    if (url) break;
+  try {
+    const stream = createInterface({ input: server.stdout });
+    let url;
+    for await (const line of stream) {
+      url = /^Open (http:\/\/127\.0\.0\.1:\d+\/) /.exec(line)?.[1];
+      if (url) break;
+    }
+    assert(url, "The test server did not start");
+    const check = spawn(
+      "swift",
+      ["tests/selection-webkit.swift", url + query, file],
+      { stdio: "inherit" },
+    );
+    const [code] = await once(check, "exit");
+    assert.equal(code, 0);
+    return JSON.parse(await readFile(file, "utf8"));
+  } finally {
+    server.kill();
   }
-  assert(url, "The test server did not start");
-  const run = spawn(
-    "swift",
-    ["tests/selection-webkit.swift", url + "?ids=0&reflow=1", file],
-    { stdio: "inherit" },
-  );
-  const [code] = await once(run, "exit");
-  assert.equal(code, 0);
-  const summary = JSON.parse(await readFile(file, "utf8"));
+}
+
+try {
+  await mkdir(path.join(dir, "papers"));
+  const summary = await run("pages", "?ids=0&reflow=1");
   assert(summary.done);
   assert.equal(summary.docs.length, 1);
   assert.equal(summary.docs[0][0], "0");
@@ -43,7 +54,53 @@ try {
   assert(summary.passed > 0);
   assert.equal(summary.reflows, 4);
   assert.deepEqual(summary.errors, []);
+
+  // BERT, physical page 15. Independent PDFium glyph positions, in points.
+  // Figure 4 sits above BOTH columns and contains a repeated text label.
+  // A body drag must skip it, while starting inside the label must select it.
+  const paper = {
+    id: "xlj-0",
+    sha256: "987545ffb087f1ece898142c403a516baeabeb70ce19089397fac6f7db12c3d4",
+    page: 15,
+    width: 595.276,
+    height: 841.89,
+    margin: [-0.02, -0.02],
+  };
+  const cases = [
+    {
+      ...paper,
+      kind: "cross-column",
+      lines: [
+        [143.564, 762.966, 266.16, 10.909, "(Dolan and Brockett, 2005)."],
+        [
+          307.276,
+          495.463,
+          485.89,
+          10.909,
+          "RTE Recognizing Textual Entailment",
+        ],
+      ],
+    },
+    {
+      ...paper,
+      kind: "figure-label",
+      lines: [[376.171, 214.217, 423.269, 6.471, "Single Sentence"]],
+    },
+  ];
+  const manifest = path.join(dir, "cases.json");
+  await writeFile(manifest, JSON.stringify({ cases }));
+  const result = await run("columns", "?hold=1&mouse=1&stress=1", manifest);
+  assert(result.done);
+  assert.equal(result.failures, 0);
+  assert.deepEqual(
+    result.reports.map((r) => [r.kind, r.bands]),
+    cases.map((s) => [s.kind, s.lines.length]),
+  );
+  assert.equal(result.physical.length, cases.length);
+  for (const row of result.physical) {
+    assert.deepEqual(row.mouse, [[], []]);
+    assert.deepEqual(row.missing, []);
+  }
 } finally {
-  server?.kill();
   await rm(dir, { recursive: true, force: true });
 }

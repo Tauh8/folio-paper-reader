@@ -29,6 +29,8 @@ export type Placed = {
   spaceAfter?: number;
   rotated?: boolean;
   rotatedMargin?: boolean;
+  // Viewport bounds shared by text painted exclusively by an embedded form.
+  form?: readonly number[];
 };
 
 type Segment = {

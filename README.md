@@ -3,7 +3,7 @@
 > 面向双栏学术论文的自托管桌面 & Web 论文工作台 —— 跨栏划词翻译、原生 PDF 批注、多 Agent 研究路线图、macOS 原生桌面端，以及开放给外部 AI 工具的 Agent Skill。
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-0f6b54.svg)
-![Version](https://img.shields.io/badge/Version-0.4.0-111827.svg)
+![Version](https://img.shields.io/badge/Version-0.4.1-111827.svg)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows%20(preview)-475569.svg)
 
 ## 快速了解 Folio

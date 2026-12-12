@@ -68,9 +68,11 @@ let points = #"""
 """#
 
 @MainActor func inspect(_ lines: [[Double]], cropped: Bool, completion: @escaping ([Int]) -> Void) {
+    // Across columns the last line is often physically above the first.
     guard let left = lines.map({ $0[0] }).min(), let right = lines.map({ $0[2] }).max(),
-          let first = lines.first, let last = lines.last else { fail("No selection to sample") }
-    let clip = CGRect(x: left, y: first[3], width: right-left, height: last[4]-first[3])
+          let top = lines.map({ $0[3] }).min(), let bottom = lines.map({ $0[4] }).max()
+    else { fail("No selection to sample") }
+    let clip = CGRect(x: left, y: top, width: right-left, height: bottom-top)
         .insetBy(dx: -10, dy: -3).integral
     let region = cropped ? clip.intersection(size) : size
     guard !region.isEmpty else { fail("Offscreen selection") }
@@ -121,7 +123,17 @@ let points = #"""
 // Exercise WKWebView's native event delivery. These events go only to the
 // private test window. They do not move the cursor or post to the desktop.
 let mouseBatch = url.queryItems?.contains(where: { $0.name == "mouse" }) == true
-@MainActor func dragMouse(_ reverse: Bool, completion: @escaping () -> Void) {
+@MainActor func dragMouse(_ reverse: Bool, started: Date = Date(), completion: @escaping () -> Void) {
+    // WebKit also consults the system button mask. Do not start a test
+    // drag while a real button is held, even in another window. Once
+    // dispatched, every event must still arrive within the original limit.
+    if NSEvent.pressedMouseButtons != 0 {
+        if Date().timeIntervalSince(started) > 15 { fail("Mouse is busy") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            dragMouse(reverse, started: started, completion: completion)
+        }
+        return
+    }
     let prepare = #"""
         const p=window.probe, {spec,host,layer,endpoints}=p;
         p.expectedAnchors ??= JSON.stringify(host.picked?.anchors);
@@ -133,7 +145,7 @@ let mouseBatch = url.queryItems?.contains(where: { $0.name == "mouse" }) == true
             host.addEventListener(name, e=>{
                 if (!e.isTrusted || e.pointerType!=="mouse") return;
                 seen.add(e.type);
-                trace.push([name, Math.round(performance.now()-started), e.buttons]);
+                trace.push([name, Math.round(performance.now()-started), e.buttons, e.button]);
             },{capture:true,signal:handler.signal});
         }
         p.checkMouse=async()=>{

@@ -81,8 +81,14 @@ export async function pageLayout(
   if (drawing) {
     const [lib, ops] = drawing;
     try {
-      if (overlapsText(entries))
-        visible = visibleFormText(entries, v.transform, ops, lib);
+      if (ops.fnArray.includes(lib.OPS.paintFormXObjectBegin))
+        visible = visibleFormText(
+          entries,
+          v.transform,
+          ops,
+          lib,
+          overlapsText(entries),
+        );
       carets = glyphPositions(visible, ops, lib);
     } catch {
       // Unknown rendering operators must leave the ordinary text layer usable.

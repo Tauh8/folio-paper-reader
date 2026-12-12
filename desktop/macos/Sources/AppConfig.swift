@@ -25,7 +25,7 @@ struct FolioEnvConfig {
 final class AppConfig {
     static let appName = "Folio"
     static let bundleIdentifier = Bundle.main.bundleIdentifier ?? "app.folio.reader"
-    static let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.0"
+    static let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.1"
     static let titlebarHeight: CGFloat = 49.0
 
     let homeDirectory: URL

@@ -338,6 +338,67 @@ function continuesParagraph(
   );
 }
 
+const captionStart =
+  /^(?:fig(?:ure)?\.?|table|图|表)\s*[\dIVX]+(?:[\s]*[.:：]|\s+[-–—])/i;
+
+// A diagram may be detected as several smaller images, leaving its labels
+// between their edges. Only trust the PDF form when it has its own fonts,
+// several compact labels, and a separate caption just below the drawing.
+function captionedFigures(lines: Map<string, Placed[]>, bodyH: number) {
+  const forms = new Map<readonly number[], Placed[]>();
+  const captions: Placed[] = [];
+  for (const row of lines.values()) {
+    for (const a of row) {
+      if (!a.form) continue;
+      if (!forms.has(a.form)) forms.set(a.form, []);
+      forms.get(a.form)!.push(a);
+    }
+    const first = row[0];
+    if (
+      /^(?:fig|图)/i.test(first.item.str.trim()) &&
+      captionStart.test(
+        row
+          .map((a) => a.item.str)
+          .join(" ")
+          .trim(),
+      )
+    )
+      captions.push(first);
+  }
+  const labels = new Set<Placed>();
+  for (const [box, members] of forms) {
+    const [l, t, r, b] = box;
+    if (members.length < 3 || b - t < 3 * bodyH || r - l < 5 * bodyH) continue;
+    if (
+      !captions.some(
+        (a) =>
+          a.form !== box &&
+          a.y > b &&
+          a.y - b <= 3.5 * a.h &&
+          a.x >= l - a.h &&
+          a.x < (l + r) / 2,
+      )
+    )
+      continue;
+    // Full-page wrappers and paragraph-sized text must stay in reading order.
+    if (
+      members.some(
+        (a) =>
+          a.h >= bodyH * 0.9 &&
+          a.w > (r - l) * 0.6 &&
+          a.item.str.trim().length > 28,
+      )
+    )
+      continue;
+    const compact = members.filter(
+      (a) => a.h < bodyH * 0.9 && a.w < (r - l) * 0.5,
+    );
+    if (compact.length < 3 || compact.length < members.length / 2) continue;
+    for (const a of members) labels.add(a);
+  }
+  return labels;
+}
+
 // Precision-guarded body layout filter: excludes figures, charts, tables,
 // headers/footers, rotated margin stamps, line numbers, and bounded captions
 // WITHOUT deleting body prose misclassified by low-confidence layout boxes.
@@ -395,6 +456,7 @@ export function bodyOrder(
     if (!lineMap.has(key)) lineMap.set(key, []);
     lineMap.get(key)!.push(a);
   }
+  for (const label of captionedFigures(lineMap, bodyH)) rejected.add(label);
   const proseProtectedLines = new Set<string>();
   for (const [key, line] of lineMap) {
     // OCR already groups adjacent words into runs. A row of scattered
@@ -622,9 +684,7 @@ export function bodyOrder(
         license = true;
 
       if (
-        /^(?:fig(?:ure)?\.?|table|图|表)\s*[\dIVX]+(?:[\s]*[.:：]|\s+[-–—])/i.test(
-          s,
-        ) &&
+        captionStart.test(s) &&
         !continuesParagraph(lines[i - 1], line, width, rejected)
       ) {
         captionFont = first.item.fontName;

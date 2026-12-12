@@ -291,6 +291,78 @@ test("clipped figure strings cannot leak into prose and a shared font remains se
   ops.argsArray.push(["figure", 10], []);
   assert.deepEqual(visible(), entries);
 });
+test("a captioned PDF form keeps its labels selectable outside the body, including transparent groups", async () => {
+  const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { OPS } = lib;
+  const rows = [
+    span(0, "Sentence one", 320, 116, 53, 7, "panel"),
+    span(1, "Sentence two", 414, 116, 52, 7, "panel"),
+    span(2, "Single sentence", 365, 178, 63, 7, "panel"),
+    span(3, "Figure 4: Two inputs.", 326, 210, 118, 9),
+    span(4, "The paragraph resumes in this column.", 310, 237, 187),
+  ];
+  const matrix = [0.5, 0, 0, 0.5, 300, 600];
+  const bbox = [0, 0, 400, 200];
+  for (const grouped of [true, false]) {
+    const ops = {
+      fnArray: [
+        OPS.paintFormXObjectBegin,
+        OPS.setFont,
+        OPS.showText,
+        OPS.paintFormXObjectEnd,
+      ],
+      argsArray: [[matrix, grouped ? null : bbox], ["panel", 7], [], []],
+    };
+    if (grouped) {
+      ops.fnArray.unshift(OPS.beginGroup);
+      ops.argsArray.unshift([{ matrix, bbox }]);
+      ops.fnArray.push(OPS.endGroup);
+      ops.argsArray.push([]);
+    }
+    const placed = () =>
+      visibleFormText(rows, [1, 0, 0, -1, 0, 792], ops, lib, false);
+    const items = placed();
+    assert.equal(items.length, rows.length);
+    assert.equal(rows[0].form, undefined);
+    assert.deepEqual(items[0].form, [300, 92, 500, 192]);
+    const body = bodyOrder(items, [], 612, 792);
+    assert.deepEqual(
+      body.map((a) => a.index),
+      [4],
+    );
+    assert.deepEqual(
+      detailOrder(items, body).map((a) => a.index),
+      [0, 1, 2, 3],
+    );
+    const noCaption = items.filter((a) => a.index !== 3);
+    assert.equal(bodyOrder(noCaption, [], 612, 792).length, 4);
+    ops.fnArray.push(OPS.setFont, OPS.showText);
+    ops.argsArray.push(["panel", 10], []);
+    assert.equal(bodyOrder(placed(), [], 612, 792).length, 4);
+  }
+});
+test("ordinary text in a wrapper or under a separate figure caption is not a diagram label", () => {
+  for (const bounds of [
+    [50, 140, 270, 250],
+    [0, 0, 612, 792],
+  ]) {
+    const items = [
+      span(0, "small", 54, 154, 21, 7),
+      span(1, "typeset", 54, 167, 35, 7),
+      span(2, "formula", 54, 180, 35, 7),
+      span(3, "A complete paragraph in the normal text font.", 54, 217, 212),
+    ].map((a) => ({ ...a, form: bounds }));
+    const caption = span(4, "Fig. 2: Printed output.", 61, 265, 129, 9);
+    const selected = (input) =>
+      bodyOrder(input, [], 612, 792).map((a) => a.index);
+    assert.deepEqual(selected([...items, caption]), [0, 1, 2, 3]);
+    const short = items.slice(0, 3);
+    assert.deepEqual(selected([...short, { ...caption, x: 318 }]), [0, 1, 2]);
+    assert.deepEqual(selected([...short, { ...caption, y: 380 }]), [0, 1, 2]);
+    if (bounds[0] === 0)
+      assert.deepEqual(selected([...short, caption]), [0, 1, 2]);
+  }
+});
 test("a narrow superscript precedes its wider subscript when their origins overlap", () => {
   const items = [
     span(0, "bins S", 172, 547.1, 42, 9),
