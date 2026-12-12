@@ -428,22 +428,56 @@ async function checkLifecycle(host, nav, pages, release) {
 
   // Return to the selected sentence and close the sidebar. A center-based
   // resize used to push the line back under the toolbar.
-  host.style.right = "28%";
   const fraction = picked.anchors[0].rect[1];
+  const checkReturn = (stage, height) => {
+    const expected = Math.min(72, height * 0.12);
+    const actual =
+      rect(first).top +
+      rect(first).height * fraction -
+      rect(host).top -
+      host.clientTop;
+    const sample = {
+      stage,
+      height,
+      expected,
+      actual,
+      pageHeight: rect(first).height,
+    };
+    (all.quoteOffsets ??= []).push(sample);
+    if (!Number.isFinite(actual) || Math.abs(actual - expected) > 2)
+      throw Error("quote position " + JSON.stringify(sample));
+  };
+  const wide = layer(first);
+  host.style.right = "28%";
+  // A horizontal scrollbar can temporarily reduce the height at the jump.
+  // Use the original viewport for both checks, even after refitting the page.
+  const height = host.clientHeight;
   nav.current.go(1, fraction);
-  const offset = () =>
-    rect(first).top + rect(first).height * fraction - rect(host).top;
   await wait(
     () =>
       layer(first)?.dataset.zoom === "100" &&
+      layer(first) !== wide &&
       rect(first).width < host.parentElement.clientWidth * 0.8,
     host,
   );
   const before = layer(first);
-  if (Math.abs(offset() - 72) > 2) throw Error("missed quote on return");
+  checkReturn("return", height);
   host.style.right = "";
   await wait(() => layer(first) && layer(first) !== before, host);
-  if (Math.abs(offset() - 72) > 2) throw Error("quote moved above toolbar");
+  checkReturn("widen", height);
+  all.lifecycleChecks++;
+
+  // Exercise the proportional inset even on a large desktop.
+  host.style.height = "min(520px, 90%)";
+  try {
+    const compact = host.clientHeight;
+    if (compact <= 0 || compact >= 600) throw Error("invalid compact viewport");
+    nav.current.go(1, fraction);
+    await new Promise(requestAnimationFrame);
+    checkReturn("compact", compact);
+  } finally {
+    host.style.height = "";
+  }
   all.lifecycleChecks++;
 }
 
