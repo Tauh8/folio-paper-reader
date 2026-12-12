@@ -53,6 +53,33 @@ function endpoints(spec, layer) {
     box.top + (box.height * (y - 0.34 * h)) / height,
   ]);
 }
+// Keep the preceding page boxes at their old heights for one frame. This
+// reproduces delayed WebKit layout even on machines that fit immediately.
+function deferPrecedingPages(page, previousHeight, changed) {
+  const previous = [...page.parentElement.children].slice(
+    0,
+    Number(page.dataset.pageNumber) - 1,
+  );
+  const heights = previous.map((el) => previousHeight ?? el.offsetHeight);
+  previous.forEach((el, i) => (el.style.maxHeight = heights[i] + "px"));
+  requestAnimationFrame(() => {
+    const before = page.offsetTop;
+    for (const el of previous) el.style.removeProperty("max-height");
+    changed(page.offsetTop - before);
+  });
+}
+function deferPageFit(slot, spec, record) {
+  let started = false;
+  return (n) => {
+    if (started || n !== spec.page) return;
+    started = true;
+    deferPrecedingPages(
+      slot.querySelector('.page[data-page-number="' + n + '"]'),
+      Math.floor((spec.height * 96) / 72),
+      (delta) => (record.fitShift = delta),
+    );
+  };
+}
 function pointer(host, type, [x, y], pointerId = 1, buttons = 1) {
   const target = document.elementFromPoint(x, y);
   if (!target || !host.contains(target)) {
@@ -342,6 +369,12 @@ async function stress(host, getLayer, nav, spec, original, record) {
   }
   const picked = host.picked;
   for (const percent of [115, 85, 130, 70, 100]) {
+    if (params.has("deferFit") && percent === 130)
+      deferPrecedingPages(
+        getLayer().closest(".page"),
+        null,
+        (delta) => (record.zoomShift = delta),
+      );
     nav.current.zoom(percent / 100);
     await wait(
       () => Number(getLayer()?.dataset.zoom) === percent,
@@ -414,7 +447,9 @@ async function run(queue) {
             pan: false,
             smart: true,
             onSelection: (e) => (slot.querySelector(".continuous").picked = e),
-            onPage: () => {},
+            onPage: params.has("deferFit")
+              ? deferPageFit(slot, spec, record)
+              : () => {},
             onZoom: () => {},
             onLayout: () => {},
           }),
@@ -430,6 +465,10 @@ async function run(queue) {
       stage = "text layer";
       await wait(getLayer, slot);
       const layer = getLayer();
+      if (params.has("deferFit"))
+        record.openOffset =
+          layer.closest(".page").getBoundingClientRect().top -
+          host.getBoundingClientRect().top;
       stage = "forward";
       const forward = drag(host, layer, spec, false);
       stage = "reverse";

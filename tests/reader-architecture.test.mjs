@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createPageLayouts, pageLayout } from "../app/desk/pageLayout.ts";
+import { trackPagePosition } from "../app/desk/pagePosition.ts";
 import { createSelectionLayers } from "../app/desk/selectionLayer.ts";
 import { detectRegions } from "../app/desk/layoutRegions.ts";
 import { uploadPdf } from "../app/desk/libraryApi.ts";
@@ -11,6 +12,94 @@ import {
   removePaper,
 } from "../app/desk/data.ts";
 import { documentPages, importPdfs } from "../app/desk/pdfDocument.ts";
+
+function scrollingReader() {
+  const host = {
+    clientTop: 2,
+    clientHeight: 818,
+    scrollTop: 0,
+    getBoundingClientRect: () => ({ top: 40 }),
+  };
+  const layout = { height: 1122, ready: false, watching: false, updates: 0 };
+  const pages = Array.from({ length: 16 }, (_, i) => ({
+    div: {
+      isConnected: true,
+      getBoundingClientRect() {
+        const { height } = layout;
+        const top = 42 + i * (height + 10) - host.scrollTop;
+        return { top, height, bottom: top + height };
+      },
+    },
+  }));
+  const position = trackPagePosition(
+    {
+      pagesCount: pages.length,
+      getPageView: (i) => pages[i],
+      set currentPageNumber(n) {
+        host.scrollTop = (n - 1) * (layout.height + 10);
+      },
+      update: () => layout.updates++,
+    },
+    host,
+    () => layout.ready,
+    (enabled) => (layout.watching = enabled),
+  );
+  return { position, host, layout };
+}
+
+test("saved page survives late layout until its text layer is ready", () => {
+  const { position, host, layout } = scrollingReader();
+  position.go(15);
+  const saved = host.scrollTop;
+  assert.equal(position.accepts(13), false);
+  assert.equal(position.accepts(15), true);
+  position.beforeZoom(451);
+  layout.height = 1343;
+  position.align();
+  assert.equal(host.scrollTop, saved + 3094);
+  assert.equal(layout.watching, true);
+  layout.ready = true;
+  position.align();
+  assert.equal(layout.updates, 1);
+  assert.equal(layout.watching, false);
+  assert.equal(position.accepts(13), true);
+  host.scrollTop -= 400;
+  position.align();
+  assert.equal(host.scrollTop, saved + 2694);
+});
+
+test("manual navigation and a new jump release the old position", () => {
+  const { position, host, layout } = scrollingReader();
+  position.go(15);
+  position.cancel();
+  host.scrollTop = 92;
+  layout.height = 1343;
+  position.align();
+  assert.equal(host.scrollTop, 92);
+  position.go(10);
+  position.go(1);
+  position.align();
+  assert.equal(layout.watching, false);
+  assert.equal(host.scrollTop, 0);
+  assert.equal(layout.updates, 0);
+});
+
+test("zoom preserves the origin within a page and the spacing in a gap", () => {
+  const { position, host, layout } = scrollingReader();
+  host.scrollTop = 14 * (1122 + 10) + 561 - 200;
+  position.beforeZoom(42 + 200);
+  layout.height = 1680;
+  position.align();
+  assert.equal(host.scrollTop, 14 * (1680 + 10) + 840 - 200);
+  position.cancel();
+  host.scrollTop = 14 * (1680 + 10) - 5 - 100;
+  position.beforeZoom(42 + 100);
+  layout.height = 1122;
+  layout.ready = true;
+  position.align();
+  assert.equal(host.scrollTop, 14 * (1122 + 10) - 5 - 100);
+  assert.equal(layout.watching, false);
+});
 
 function page(n) {
   const line = (str, y) => ({

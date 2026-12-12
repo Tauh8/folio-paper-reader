@@ -119,6 +119,20 @@ try {
     assert.deepEqual(row.mouse, [[], []]);
     assert.deepEqual(row.missing, []);
   }
+
+  const delayed = await run("opening", "?deferFit=1&stress=1&end=1", manifest);
+  assert.equal(delayed.failures, 0);
+  assert.equal(delayed.reports.length, 1);
+  const [opened] = delayed.reports;
+  assert(
+    opened.fitShift > 860,
+    "Previous pages must move the target offscreen",
+  );
+  assert(Math.abs(opened.openOffset) <= 1, "Saved page must open in view");
+  assert(opened.zoomShift > 860, "Zoom must also move the preceding pages");
+  assert.deepEqual(opened.transitions, result.reports[0].transitions);
+  assert.equal(opened.characters, result.reports[0].characters);
+  assert.equal(opened.anchors, result.reports[0].anchors);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

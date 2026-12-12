@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import type { PDFViewer } from "pdfjs-dist/types/web/pdf_viewer";
+import { trackPagePosition } from "./pagePosition";
 import { pdfLib } from "./pdfDocument";
 import { createPageLayouts } from "./pageLayout";
 import { createSelectionLayers, type PageStatus } from "./selectionLayer";
@@ -96,12 +97,14 @@ export default function PdfPage(props: Props) {
           const b = host.getBoundingClientRect();
           origin = [b.left + b.width / 2, b.top + b.height / 2];
         }
+        position.beforeZoom(origin[1]);
         selection.remember();
         v.updateScale({
           scaleFactor: scale / v.currentScale,
           origin,
           drawingDelay: 160,
         });
+        position.align();
         latest.current.onZoom(factor);
       }
       const layers = createSelectionLayers(pdf, layouts, ac.signal);
@@ -115,6 +118,11 @@ export default function PdfPage(props: Props) {
           !!layers.status(view, latest.current.smart)
         );
       }
+      const position = trackPagePosition(v, host, pageReady, (enabled) => {
+        if (enabled) observer?.observe(pages);
+        else observer?.unobserve(pages);
+      });
+      ac.signal.addEventListener("abort", position.cancel, { once: true });
       function report(n: number) {
         if (!ac.signal.aborted && v.currentPageNumber === n)
           latest.current.onLayout(
@@ -131,6 +139,7 @@ export default function PdfPage(props: Props) {
             ? Math.round(factor * 100)
             : Math.round((renderedScale / fit) * 100);
         await layers.render(pv, latest.current.smart, renderedZoom);
+        position.align();
         if (!ac.signal.aborted) selection.restore(pageReady);
         report(n);
       }
@@ -149,7 +158,6 @@ export default function PdfPage(props: Props) {
       bus.on("pagesinit", () => {
         fit = fitWidth();
         v.currentScale = fit;
-        v.currentPageNumber = Math.min(doc.numPages, Math.max(1, start));
         initial = true;
         observer = new ResizeObserver(() => {
           if (!initial || ac.signal.aborted) return;
@@ -158,19 +166,20 @@ export default function PdfPage(props: Props) {
             fit = next;
             zoomTo(factor);
           }
+          position.align();
         });
         observer.observe(host);
+        position.go(Math.min(doc.numPages, Math.max(1, start)));
       });
       bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
+        if (!position.accepts(pageNumber)) return;
         latest.current.onPage(pageNumber);
         report(pageNumber);
       });
-      navigation.current = {
-        go(n) {
-          v.currentPageNumber = n;
-        },
-        zoom: zoomTo,
-      };
+      navigation.current = { go: position.go, zoom: zoomTo };
+      const interrupt = { ...options, capture: true };
+      host.addEventListener("pointerdown", position.cancel, interrupt);
+      document.addEventListener("keydown", position.cancel, interrupt);
       let pending = 1,
         ox = 0,
         oy = 0;
@@ -190,7 +199,7 @@ export default function PdfPage(props: Props) {
       host.addEventListener(
         "wheel",
         (e) => {
-          if (!e.ctrlKey || !initial) return;
+          if (!e.ctrlKey || !initial) return position.cancel();
           e.preventDefault();
           if (pinch) return;
           queue(
@@ -214,6 +223,7 @@ export default function PdfPage(props: Props) {
       host.addEventListener(
         "gesturestart",
         (e) => {
+          position.cancel();
           e.preventDefault();
           pinch = (e as Gesture).scale || 1;
         },
