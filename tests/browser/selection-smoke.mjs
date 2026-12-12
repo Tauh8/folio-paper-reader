@@ -37,6 +37,24 @@ async function run(name, query, manifest) {
       { stdio: "inherit" },
     );
     const [code] = await once(check, "exit");
+    if (code !== 0) {
+      // The Swift runner writes its measurements before checking their
+      // counts. Print the first failing stage before the temp dir goes away.
+      const raw = await readFile(file, "utf8").catch(() => null);
+      if (raw) {
+        const data = JSON.parse(raw);
+        for (const row of data.reports ?? []) {
+          if (row.problems.length)
+            console.error("WebKit case failed", JSON.stringify(row));
+        }
+        for (const row of data.physical ?? []) {
+          if (row.missing.length || row.mouse?.some((issues) => issues.length))
+            console.error("WebKit input failed", JSON.stringify(row));
+        }
+        for (const issue of data.errors ?? [])
+          console.error("WebKit page failed", JSON.stringify(issue));
+      }
+    }
     assert.equal(code, 0);
     return JSON.parse(await readFile(file, "utf8"));
   } finally {

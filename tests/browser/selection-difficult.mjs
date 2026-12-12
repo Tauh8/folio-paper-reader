@@ -55,7 +55,12 @@ function endpoints(spec, layer) {
 }
 function pointer(host, type, [x, y], pointerId = 1, buttons = 1) {
   const target = document.elementFromPoint(x, y);
-  if (!target || !host.contains(target)) throw Error("offscreen " + type);
+  if (!target || !host.contains(target)) {
+    const { left, top, width, height } = host.getBoundingClientRect();
+    throw Object.assign(Error("offscreen " + type), {
+      hit: { x, y, left, top, width, height, target: target?.tagName },
+    });
+  }
   target.dispatchEvent(
     new PointerEvent(type, {
       bubbles: true,
@@ -378,12 +383,14 @@ async function run(queue) {
     const pdfUrl = id.startsWith("xlj-")
       ? "/local-library/papers/" + id.slice(4) + ".pdf"
       : "/api/library/papers/" + id + "/file";
-    let doc;
+    let doc,
+      stage = "fetch";
     try {
       const response = await fetch(pdfUrl);
       if (!response.ok) throw Error("missing file");
       const file = await response.blob();
       if (spec.sha256) {
+        stage = "digest";
         const digest = await crypto.subtle.digest(
           "SHA-256",
           await file.arrayBuffer(),
@@ -393,7 +400,9 @@ async function run(queue) {
         ).join("");
         if (actual !== spec.sha256) throw Error("PDF changed since discovery");
       }
+      stage = "parse";
       doc = await parsePdf(file);
+      stage = "render";
       flushSync(() =>
         root.render(
           createElement(PdfPage, {
@@ -418,9 +427,12 @@ async function run(queue) {
             page +
             '"] .paper-selection[data-smart="true"]',
         );
+      stage = "text layer";
       await wait(getLayer, slot);
       const layer = getLayer();
+      stage = "forward";
       const forward = drag(host, layer, spec, false);
+      stage = "reverse";
       const backward = drag(host, layer, spec, true);
       const problems = new Set([...forward.problems, ...backward.problems]);
       const differences = [];
@@ -461,13 +473,16 @@ async function run(queue) {
             reverseIssues: backward.problems,
           }),
         };
+      stage = "stress";
       if (!problems.size && params.has("stress"))
         await stress(host, getLayer, nav, spec, forward, record);
       if (spec.wordProbe) {
+        stage = "word";
         record.wordIssues = checkWord(host, getLayer(), spec);
         if (record.wordIssues.length) record.problems.push("word");
       }
       if (params.has("hold")) {
+        stage = "native";
         // Zoom replaces the original layer and may scroll an endpoint away.
         // Restore the full drag before native input and pixel measurements.
         if (spec.wordProbe || params.has("stress"))
@@ -490,6 +505,20 @@ async function run(queue) {
       }
     } catch (e) {
       record.problems.push(e.message);
+      const at = slot.querySelector('.page[data-page-number="' + page + '"]');
+      const layer = at?.querySelector(".paper-selection");
+      // Keep failure evidence even if the test failed before its first
+      // native snapshot. Never store PDF content or copied text here.
+      record.failure = {
+        stage,
+        hit: e.hit,
+        viewport: [innerWidth, innerHeight, devicePixelRatio],
+        visible: document.visibilityState,
+        pageTop: at?.getBoundingClientRect().top,
+        canvas: !!at?.querySelector("canvas"),
+        zoom: layer?.dataset.zoom,
+        smart: layer?.dataset.smart,
+      };
     } finally {
       window.getSelection()?.removeAllRanges();
       flushSync(() => root.render(null));

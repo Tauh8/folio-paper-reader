@@ -7,6 +7,25 @@ on:
 permissions:
   contents: read
 jobs:
+  # Exercise the same WebKit engines on main before cutting an immutable
+  # release tag. Tag builds run the test in their own macOS jobs.
+  selection:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run desktop:client
+      - run: npm run test:selection:macos
   reader:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
