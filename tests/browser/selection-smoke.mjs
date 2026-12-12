@@ -124,6 +124,7 @@ try {
   assert.equal(delayed.failures, 0);
   assert.equal(delayed.reports.length, 1);
   const [opened] = delayed.reports;
+  console.log("Delayed layout", JSON.stringify(opened));
   assert(
     opened.fitShift > 860,
     "Previous pages must move the target offscreen",

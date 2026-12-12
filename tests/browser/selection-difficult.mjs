@@ -55,28 +55,29 @@ function endpoints(spec, layer) {
 }
 // Keep the preceding page boxes at their old heights for one frame. This
 // reproduces delayed WebKit layout even on machines that fit immediately.
-function deferPrecedingPages(page, previousHeight, changed) {
+function deferPrecedingPages(page, previousHeight) {
   const previous = [...page.parentElement.children].slice(
     0,
     Number(page.dataset.pageNumber) - 1,
   );
   const heights = previous.map((el) => previousHeight ?? el.offsetHeight);
   previous.forEach((el, i) => (el.style.maxHeight = heights[i] + "px"));
+  // Safari can take another frame to apply PDF.js's fitted dimensions.
+  // Measure through layer readiness, not just the instant we remove the cap.
+  const before = page.offsetTop;
   requestAnimationFrame(() => {
-    const before = page.offsetTop;
     for (const el of previous) el.style.removeProperty("max-height");
-    changed(page.offsetTop - before);
   });
+  return before;
 }
 function deferPageFit(slot, spec, record) {
   let started = false;
   return (n) => {
     if (started || n !== spec.page) return;
     started = true;
-    deferPrecedingPages(
+    record.unfittedTop = deferPrecedingPages(
       slot.querySelector('.page[data-page-number="' + n + '"]'),
-      Math.floor((spec.height * 96) / 72),
-      (delta) => (record.fitShift = delta),
+      Math.floor(spec.height),
     );
   };
 }
@@ -369,18 +370,18 @@ async function stress(host, getLayer, nav, spec, original, record) {
   }
   const picked = host.picked;
   for (const percent of [115, 85, 130, 70, 100]) {
-    if (params.has("deferFit") && percent === 130)
-      deferPrecedingPages(
-        getLayer().closest(".page"),
-        null,
-        (delta) => (record.zoomShift = delta),
-      );
+    const before =
+      params.has("deferFit") && percent === 130
+        ? deferPrecedingPages(getLayer().closest(".page"))
+        : undefined;
     nav.current.zoom(percent / 100);
     await wait(
       () => Number(getLayer()?.dataset.zoom) === percent,
       host.parentElement,
     );
     const layer = getLayer();
+    if (before !== undefined)
+      record.zoomShift = layer.closest(".page").offsetTop - before;
     if (picked !== host.picked) throw Error("zoom triggered another selection");
     if (copy(host) !== original.text || window.getSelection().isCollapsed)
       throw Error("zoom lost text at " + percent);
@@ -465,10 +466,12 @@ async function run(queue) {
       stage = "text layer";
       await wait(getLayer, slot);
       const layer = getLayer();
-      if (params.has("deferFit"))
+      if (params.has("deferFit")) {
+        const target = layer.closest(".page");
+        record.fitShift = target.offsetTop - record.unfittedTop;
         record.openOffset =
-          layer.closest(".page").getBoundingClientRect().top -
-          host.getBoundingClientRect().top;
+          target.getBoundingClientRect().top - host.getBoundingClientRect().top;
+      }
       stage = "forward";
       const forward = drag(host, layer, spec, false);
       stage = "reverse";
