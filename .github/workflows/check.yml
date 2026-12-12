@@ -1,5 +1,9 @@
 name: Folio checks
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -20,16 +24,30 @@ jobs:
       - run: npm ci
       - run: python -m pip install --require-hashes -r service/requirements.txt
       - run: python -m pip install ruff==0.17.6
-      - run: ruff check service scripts/folio.py tests/browser/fixture.py
-      - run: ruff format --check service scripts/folio.py tests/browser/fixture.py
+      - run: ruff check service scripts/folio.py scripts/build-runtime.py tests/browser/*.py tests/rust_*.py
+      - run: ruff format --check service scripts/folio.py scripts/build-runtime.py tests/browser/*.py tests/rust_*.py
       - run: npm run check
       - run: python -m unittest discover -s service -q
       - run: npm run build
-      - run: npx playwright install --with-deps chromium webkit
-      - run: npm run test:browser
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.91.1 --profile minimal --component rustfmt,clippy
+          echo "RUSTUP_TOOLCHAIN=1.91.1" >> "$GITHUB_ENV"
+      - run: cargo fmt --manifest-path backend/Cargo.toml --check
+      - run: cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo test --manifest-path backend/Cargo.toml --locked
+      - run: npm run desktop:build
+      - run: python tests/rust_backend.py
+      # Preserve the existing web demo checks for pull requests. Desktop
+      # releases exercise native WKWebView in the macOS matrix instead.
+      - if: github.event_name == 'pull_request'
+        run: npx playwright install --with-deps chromium webkit
+      - if: github.event_name == 'pull_request'
+        run: npm run test:browser
         env:
           FOLIO_PYTHON: python
-      - run: npm run test:browser
+      - if: github.event_name == 'pull_request'
+        run: npm run test:browser
         env:
           FOLIO_PYTHON: python
           FOLIO_BROWSER: webkit

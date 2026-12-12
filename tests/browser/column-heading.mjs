@@ -45,7 +45,9 @@ export async function checkColumnHeading(page) {
       (rects) =>
         rects.length === 3 &&
         rects.every(
-          (r) => +r.getAttribute("x") + +r.getAttribute("width") < 0.51,
+          (r) =>
+            +r.getAttribute("x") + +r.getAttribute("width") <
+            0.51 * r.ownerSVGElement.viewBox.baseVal.width,
         ),
     ),
   );

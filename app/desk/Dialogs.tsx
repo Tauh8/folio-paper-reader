@@ -1,21 +1,14 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  X,
-  UploadCloud,
-  FileText,
-  LoaderCircle,
-  ShieldCheck,
-  Check,
-  Zap,
-} from "lucide-react";
-import { defaultSource, type Source } from "./data";
-export function Modal({
+import { X, UploadCloud, FileText, LoaderCircle } from "lucide-react";
+export function Dialog({
   title,
+  className,
   onClose,
   children,
 }: {
   title: string;
+  className: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -28,7 +21,8 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={className}
+      aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -46,6 +40,21 @@ export function Modal({
         }
       }}
     >
+      {children}
+    </dialog>
+  );
+}
+export function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog title={title} className="modal" onClose={onClose}>
       <div className="modal-head">
         <h2>{title}</h2>
         <button aria-label="关闭" className="icon-btn" onClick={onClose}>
@@ -53,139 +62,7 @@ export function Modal({
         </button>
       </div>
       {children}
-    </dialog>
-  );
-}
-export function SourceDialog({
-  source,
-  onSave,
-  close,
-}: {
-  source: Source;
-  onSave: (s: Source) => void;
-  close: () => void;
-}) {
-  const [kind, setKind] = useState(source.kind),
-    [base, setBase] = useState(source.kind === "custom" ? source.base : ""),
-    [model, setModel] = useState(source.kind === "custom" ? source.model : ""),
-    [key, setKey] = useState(""),
-    [busy, setBusy] = useState(false),
-    [err, setErr] = useState("");
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setErr("");
-    try {
-      const r = await fetch("/api/reader/source", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind,
-          base: base.trim(),
-          model: model.trim(),
-          key,
-        }),
-      });
-      const v = (await r.json()) as Source & { error?: string };
-      if (!r.ok) throw Error(v.error);
-      onSave(v);
-      close();
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  const retained = source.kind === "custom" && source.base === base.trim();
-  return (
-    <Modal title="翻译源设置" onClose={close}>
-      <form onSubmit={save} className="dialog-body">
-        <div className="source-options">
-          <button
-            type="button"
-            className={kind === "deepseek" ? "chosen" : ""}
-            onClick={() => setKind("deepseek")}
-          >
-            <Zap />
-            DeepSeek 官方
-          </button>
-          <button
-            type="button"
-            className={kind === "custom" ? "chosen" : ""}
-            onClick={() => setKind("custom")}
-          >
-            自定义接口
-          </button>
-        </div>
-        {kind === "deepseek" ? (
-          <div className="engine-info">
-            <span className="engine-logo">
-              <Zap />
-            </span>
-            <div>
-              <strong>DeepSeek V4.1 Flash</strong>
-              <p>{defaultSource.model} · 深度思考已关闭</p>
-            </div>
-            <Check className="green" />
-          </div>
-        ) : (
-          <>
-            <label>
-              接口地址
-              <input
-                required
-                type="url"
-                value={base}
-                onChange={(e) => setBase(e.target.value)}
-                placeholder="https://example.com/v1"
-              />
-            </label>
-            <p className="help">
-              支持 OpenAI 兼容的 Chat Completions 流式接口。
-            </p>
-            <label>
-              模型名称
-              <input
-                required
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="输入服务商提供的模型 ID"
-              />
-            </label>
-            <label>
-              API Key
-              <input
-                type="password"
-                autoComplete="new-password"
-                required={!retained}
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-                placeholder={
-                  retained ? "已保存，留空可继续使用" : "输入该服务商的 API Key"
-                }
-              />
-            </label>
-          </>
-        )}
-        <p className="safe-note">
-          <ShieldCheck size={16} />
-          划词翻译和智能问答共用此翻译源。
-        </p>
-        {err && (
-          <p role="alert" className="error">
-            {err}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="quiet-btn" onClick={close}>
-            取消
-          </button>
-          <button disabled={busy} className="primary">
-            {busy ? "保存中…" : "保存设置"}
-          </button>
-        </div>
-      </form>
-    </Modal>
+    </Dialog>
   );
 }
 export function ImportDialog({

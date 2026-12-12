@@ -1,0 +1,300 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createPageLayouts, pageLayout } from "../app/desk/pageLayout.ts";
+import { createSelectionLayers } from "../app/desk/selectionLayer.ts";
+import { detectRegions } from "../app/desk/layoutRegions.ts";
+import { uploadPdf } from "../app/desk/libraryApi.ts";
+import {
+  blank,
+  libraryPapers,
+  recordVisit,
+  removePaper,
+} from "../app/desk/data.ts";
+import { documentPages, importPdfs } from "../app/desk/pdfDocument.ts";
+
+function page(n) {
+  const line = (str, y) => ({
+    str,
+    width: 210,
+    height: 10,
+    fontName: "body",
+    transform: [10, 0, 0, 10, 50, 792 - y],
+  });
+  return {
+    pageNumber: n,
+    reads: 0,
+    getViewport: () => ({
+      width: 612,
+      height: 792,
+      transform: [1, 0, 0, -1, 0, 792],
+    }),
+    async getTextContent() {
+      this.reads++;
+      return {
+        items: [
+          line("Second line of body text", 160),
+          line("Journal " + n, 36),
+          line("First line of body text", 140),
+        ],
+        styles: {},
+      };
+    },
+  };
+}
+
+function layouts(t, count, signal = new AbortController().signal) {
+  const pages = Array.from({ length: count }, (_, i) => page(i + 1));
+  const doc = { numPages: count, getPage: async (n) => pages[n - 1] };
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(pages.map(() => [])),
+  );
+  return {
+    pages,
+    read: createPageLayouts(
+      doc,
+      "sample",
+      "/local-library/papers/1.pdf",
+      signal,
+    ),
+  };
+}
+
+test("header sampling, simultaneous renders and mode changes share one immutable page read", async (t) => {
+  const { pages, read } = layouts(t, 2);
+  const [raw, smart, again] = await Promise.all([
+    read(pages[0], {}, false),
+    read(pages[0], {}, true),
+    read(pages[0], {}, true),
+  ]);
+  const second = await read(pages[1], {}, true);
+  assert.deepEqual(
+    pages.map((p) => p.reads),
+    [1, 1],
+  );
+  assert.equal(smart.order, again.order);
+  assert.deepEqual(
+    smart.order.map((a) => a.item.str),
+    ["First line of body text", "Second line of body text"],
+  );
+  assert.deepEqual(
+    second.order.map((a) => a.item.str),
+    smart.order.map((a) => a.item.str),
+  );
+  assert.deepEqual(
+    raw.order.map((a) => a.index),
+    [0, 1, 2],
+  );
+  assert.deepEqual(
+    (await read(pages[0], {}, false)).order.map((a) => a.index),
+    [0, 1, 2],
+  );
+});
+
+test("subset repair never mutates the embedded text used by other consumers", async () => {
+  const p = page(1),
+    text = await p.getTextContent();
+  const original = Object.freeze({ ...text.items[0], str: "!ndings" });
+  p.getTextContent = async () => ({
+    items: Object.freeze([original]),
+    styles: {},
+  });
+  p.commonObjs = {
+    has: () => true,
+    get: () => ({ differences: Object.assign([], { 33: "f_i" }) }),
+  };
+  const result = await pageLayout(p);
+  assert.equal(result.order[0].item.str, "findings");
+  assert.equal(original.str, "!ndings");
+});
+
+test("a rejected page can be retried, recent pages survive eviction, closing stops new reads", async (t) => {
+  const ctrl = new AbortController();
+  const { pages, read } = layouts(t, 20, ctrl.signal);
+  const p = pages[0];
+  const original = p.getTextContent;
+  p.getTextContent = async () => {
+    throw Error("read failed");
+  };
+  await assert.rejects(read(p, {}, false), /read failed/);
+  p.getTextContent = original;
+  for (const item of pages) await read(item, {}, false);
+  await read(pages.at(-1), {}, false);
+  await read(p, {}, false);
+  assert.equal(p.reads, 2);
+  assert.equal(pages.at(-1).reads, 1);
+  ctrl.abort();
+  await assert.rejects(read(p, {}, true), { name: "AbortError" });
+  assert.equal(p.reads, 2);
+});
+
+test("old text layers cannot replace a restored mode or survive a zoom or unmount", async (t) => {
+  const ctrl = new AbortController();
+  let canvas = { isConnected: true };
+  let visible = null;
+  const slot = {
+    contains: (el) => el === canvas,
+    querySelector: (selector) =>
+      selector === ".paper-selection"
+        ? visible
+        : selector === ".canvasWrapper canvas"
+          ? canvas
+          : null,
+    appendChild: (el) => {
+      visible = el;
+    },
+  };
+  const view = { div: slot, pdfPage: page(1), scale: 1 };
+  const doc = {
+    createElement: () => ({
+      dataset: {},
+      replaceChildren() {},
+      remove() {
+        visible = null;
+      },
+      getBoundingClientRect: () => ({ width: 612 }),
+    }),
+    createDocumentFragment: () => ({}),
+  };
+  globalThis.document = doc;
+  t.after(() => {
+    delete globalThis.document;
+  });
+  let wait;
+  class TextLayer {
+    textDivs = [];
+    render() {
+      return wait?.promise;
+    }
+  }
+  const read = async () => ({
+    width: 612,
+    height: 792,
+    regions: [],
+    order: [],
+    recognized: false,
+  });
+  const layers = createSelectionLayers({ TextLayer }, read, ctrl.signal);
+  await layers.render(view, true, 100);
+  const original = visible;
+  assert.equal(original.dataset.smart, "true");
+  assert.equal(layers.status(view, false), null);
+  // The toolbar percentage stays fixed when the reader panel changes width.
+  // A surviving DOM layer is still stale until its exact scale and canvas match.
+  assert.equal(layers.status(view, true).mode, "empty");
+  view.scale = 0.83;
+  assert.equal(layers.status(view, true), null);
+  view.scale = 1;
+  const initialCanvas = canvas;
+  canvas = { isConnected: true };
+  assert.equal(layers.status(view, true), null);
+  canvas = initialCanvas;
+  canvas.isConnected = false;
+  assert.equal(layers.status(view, true), null);
+  canvas.isConnected = true;
+  assert.equal(layers.status(view, true).mode, "empty");
+  for (const invalidate of [
+    () => layers.render(view, true, 100),
+    () => {
+      view.scale = 1.25;
+    },
+    () => ctrl.abort(),
+  ]) {
+    wait = Promise.withResolvers();
+    const pending = layers.render(view, false, 100);
+    await Promise.resolve();
+    await invalidate();
+    wait.resolve();
+    await pending;
+    assert.equal(visible, original);
+  }
+});
+
+test("optional layout worker failure does not prevent selecting embedded text", async (t) => {
+  globalThis.Worker = class {
+    constructor() {
+      throw Error("unavailable");
+    }
+  };
+  t.after(() => {
+    delete globalThis.Worker;
+  });
+  assert.deepEqual(await detectRegions({}, new AbortController().signal), []);
+});
+
+test("imports preserve the binary PDF, encoded library identifier and cancellation signal", async (t) => {
+  const file = new File(["%PDF"], "paper.pdf");
+  const signal = new AbortController().signal;
+  const send = t.mock.method(globalThis, "fetch", async () => new Response());
+  await uploadPdf("a/b #", file, signal);
+  const [path, options] = send.mock.calls[0].arguments;
+  assert.equal(path, "/api/library/papers/a%2Fb%20%23/import");
+  assert.equal(options.method, "POST");
+  assert.equal(options.headers["X-Reader-Action"], "1");
+  assert.equal(options.headers["Content-Type"], "application/pdf");
+  assert.equal(options.body, file);
+  assert.equal(options.signal, signal);
+  const tooLarge = { size: 256 * 1024 ** 2 + 1 };
+  const { items, failed } = await importPdfs([tooLarge], "", true);
+  assert.deepEqual(items, []);
+  assert.deepEqual(failed, [{ file: tooLarge, reason: "文件超过 256 MB" }]);
+  assert.equal(send.mock.callCount(), 1);
+});
+
+test("interleaved PDFs validate against their own length and restore the shared PDF.js count synchronously", async () => {
+  const mapper = { pagesNumber: 4, hasBeenAltered: () => false };
+  const makeDoc = (numPages) =>
+    documentPages(
+      {
+        numPages,
+        getPage(n) {
+          if (n < 1 || n > mapper.pagesNumber)
+            throw Error("Invalid page request");
+          return Promise.resolve(n);
+        },
+      },
+      mapper,
+    );
+  const long = makeDoc(16),
+    short = makeDoc(4);
+  const last = long.getPage(16);
+  assert.equal(mapper.pagesNumber, 4);
+  assert.equal(await last, 16);
+  mapper.pagesNumber = 16;
+  assert.throws(() => short.getPage(5), /Invalid page/);
+  assert.equal(mapper.pagesNumber, 16);
+  mapper.pagesNumber = 0;
+  assert.deepEqual(
+    await Promise.all([long.getPage(16), short.getPage(4)]),
+    [16, 4],
+  );
+  assert.equal(mapper.pagesNumber, 0);
+});
+
+test("catalog refresh does not duplicate local imports or restore removed records", () => {
+  const added = { id: "a", title: "Local title", folder: "Inbox" };
+  const catalog = [
+    { ...added, title: "Server title" },
+    { id: "b", folder: "Library" },
+  ];
+  const before = {
+    ...blank,
+    added: [added],
+    moved: { a: "Research" },
+    stars: ["a"],
+  };
+  const visited = recordVisit(recordVisit(before, "a", 12), "a");
+  assert.equal(visited.visits.a.page, 12);
+  assert.deepEqual(libraryPapers(visited, catalog), [
+    { ...added, folder: "Research" },
+    catalog[1],
+  ]);
+  const removed = removePaper(visited, "a");
+  assert.deepEqual(libraryPapers(removed, catalog), [catalog[1]]);
+  assert.deepEqual(removed.visits, {});
+  assert.deepEqual(removed.stars, []);
+  assert.deepEqual(removed.moved, {});
+  assert.equal(recordVisit(removed, "a", 13), removed);
+  assert.deepEqual(removePaper(removed, "a"), removed);
+  assert.equal(added.folder, "Inbox");
+  assert.equal(visited.visits.a.page, 12);
+});

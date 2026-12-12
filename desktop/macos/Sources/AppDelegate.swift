@@ -153,14 +153,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
         config.ensureDataDirectories()
         if !FileManager.default.fileExists(atPath: config.envFileURL.path) {
             let fallback = """
-            READER_SERVICE_TOKEN=
+            READER_SERVICE_TOKEN=\(UUID().uuidString)
             READER_SERVICE_URL=http://127.0.0.1:17322
             FOLIO_PORT=17321
             DEEPSEEK_API_KEY=
             READER_ASSISTANT_MODEL=deepseek-flash
             READER_DESKTOP=1
             """
-            try? fallback.write(to: config.envFileURL, atomically: true, encoding: .utf8)
+            _ = FileManager.default.createFile(atPath: config.envFileURL.path,
+                                               contents: Data(fallback.utf8),
+                                               attributes: [.posixPermissions: 0o600])
         }
         if !NSWorkspace.shared.open(config.envFileURL) {
             NSWorkspace.shared.activateFileViewerSelecting([config.envFileURL])

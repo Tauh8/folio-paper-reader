@@ -1,6 +1,6 @@
 {
   "name": "folio-paper-reader",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
@@ -17,12 +17,16 @@
     "predev": "node scripts/pdf-assets.mjs",
     "typecheck": "tsc --noEmit",
     "test:browser": "node tests/browser/run.mjs",
+    "test:selection:macos": "node tests/browser/selection-smoke.mjs",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test",
-    "format": "prettier --write app/desk app/api/reader tests/browser/*.mjs tests/*.test.mjs",
-    "format:check": "prettier --check app/desk app/api/reader tests/browser/*.mjs tests/*.test.mjs",
-    "desktop:macos": "bash desktop/macos/Scripts/build.sh",
-    "desktop:macos:install": "bash desktop/macos/Scripts/build.sh --install",
-    "desktop:macos:dmg": "bash desktop/macos/Scripts/build.sh --dmg",
+    "format": "prettier --write app/desk app/api/reader desktop/web scripts/build-desktop.mjs tests/browser/*.mjs tests/*.test.mjs",
+    "format:check": "prettier --check app/desk app/api/reader desktop/web scripts/build-desktop.mjs tests/browser/*.mjs tests/*.test.mjs",
+    "desktop:client": "node scripts/build-desktop.mjs",
+    "desktop:build": "npm run desktop:client && python3 scripts/build-runtime.py",
+    "desktop:start": "desktop/build/runtime/bin/folio",
+    "desktop:macos": "bash desktop/macos/Scripts/build.sh --build-web --bundle-runtime",
+    "desktop:macos:install": "bash desktop/macos/Scripts/build.sh --build-web --bundle-runtime --install",
+    "desktop:macos:dmg": "bash desktop/macos/Scripts/build.sh --build-web --bundle-runtime --dmg",
     "desktop:macos:release": "bash desktop/macos/Scripts/build.sh --build-web --release --bundle-runtime --dmg",
     "desktop:windows": "pwsh -File desktop/windows/scripts/build.ps1"
   },

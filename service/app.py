@@ -15,7 +15,6 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from starlette.concurrency import run_in_threadpool
 
-from assistant import router
 from library import (
     LIB,
     STATE,
@@ -25,6 +24,7 @@ from library import (
     paper_path,
     write_mark,
 )
+from page_ocr import recognize_page
 from roadmap_agents import router as roadmap_router
 from skill_api import router as skill_router
 
@@ -37,9 +37,7 @@ DESKTOP = os.getenv("READER_DESKTOP", "0") == "1"
 
 @app.middleware("http")
 async def auth(req: Request, next):
-    if not req.url.path.startswith(("/mcp/", "/inference/")) and not compare_digest(
-        req.headers.get("x-reader-token", ""), TOKEN
-    ):
+    if not compare_digest(req.headers.get("x-reader-token", ""), TOKEN):
         return JSONResponse({"error": "请通过文献库访问"}, status_code=403)
     return await next(req)
 
@@ -108,6 +106,11 @@ def file(pid: str, download: bool = False):
     )
 
 
+@app.post("/papers/{pid}/ocr/{number}")
+def ocr(pid: str, number: int):
+    return recognize_page(paper_path(pid), number)
+
+
 @app.post("/papers/{pid}/import")
 async def upload(pid: str, req: Request):
     p = paper_path(pid, False)
@@ -172,6 +175,5 @@ def desktop(pid: str, action: str):
     return {"ok": True}
 
 
-app.include_router(router)
 app.include_router(roadmap_router)
 app.include_router(skill_router)

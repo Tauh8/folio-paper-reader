@@ -11,8 +11,8 @@ import { createPortal } from "react-dom";
 import { Tag, PenLine, NotebookPen, FolderOpen, Trash2 } from "lucide-react";
 import FileActions from "./FileActions";
 import { Modal } from "./Dialogs";
+import { action } from "./libraryApi";
 import {
-  action,
   matches,
   type LibraryInfo,
   type Mark,
@@ -20,6 +20,7 @@ import {
   type Segment,
 } from "./marks";
 import type { Anchor, Rect } from "./selection";
+import { highlightBox, highlightViewBox } from "./selectionGeometry";
 
 export type MarkApi = {
   startDrawing: (quote: string) => void;
@@ -155,13 +156,13 @@ function PageLayer({
         <svg
           className="pdf-highlight-layer"
           aria-hidden="true"
-          viewBox="0 0 1 1"
+          viewBox={highlightViewBox}
           preserveAspectRatio="none"
         >
           {highlights.map(({ mark, segment }, i) => (
             <g key={mark.id + i} fill={mark.color}>
-              {segment.rects.map(([l, t, r, b], j) => (
-                <rect key={j} x={l} y={t} width={r - l} height={b - t} />
+              {segment.rects.map((bounds, j) => (
+                <rect key={j} {...highlightBox(bounds)} />
               ))}
             </g>
           ))}

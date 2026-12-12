@@ -58,3 +58,6 @@ __pycache__/
 # Native desktop build outputs
 /desktop/build/
 /desktop/windows/Resources/Folio.ico
+
+# Rust desktop service
+/backend/target/

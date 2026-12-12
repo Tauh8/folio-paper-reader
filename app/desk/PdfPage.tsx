@@ -8,10 +8,9 @@ import {
 } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import type { PDFViewer } from "pdfjs-dist/types/web/pdf_viewer";
-import { pageLayout, pdfLib } from "./data";
-import { bodyOrder } from "./bodyLayout";
-import { detectRegions, loadRegionIndex, type Region } from "./layoutRegions";
-import { printedLines } from "./selectionGeometry";
+import { pdfLib } from "./pdfDocument";
+import { createPageLayouts } from "./pageLayout";
+import { createSelectionLayers, type PageStatus } from "./selectionLayer";
 import { enableSelection, type Excerpt } from "./selection";
 
 export type ReaderNavigation = {
@@ -20,6 +19,7 @@ export type ReaderNavigation = {
 };
 type Props = {
   doc: PDFDocumentProxy;
+  pid: string;
   pdfUrl: string;
   start: number;
   smart: boolean;
@@ -28,7 +28,7 @@ type Props = {
   onSelection: (e: Excerpt) => void;
   onPage: (page: number) => void;
   onZoom: (zoom: number) => void;
-  onLayout: (columns: boolean, text: boolean) => void;
+  onLayout: (status: PageStatus | null) => void;
 };
 
 export default function PdfPage(props: Props) {
@@ -41,24 +41,16 @@ export default function PdfPage(props: Props) {
   const repaint = useRef<() => void>(() => {});
   const [error, setError] = useState("");
   useEffect(() => {
-    const { doc, pdfUrl, navigation, start } = latest.current;
+    const { doc, pid, pdfUrl, navigation, start } = latest.current;
     const host = hostRef.current!,
       pages = pagesRef.current!;
     const ac = new AbortController(),
       options = { signal: ac.signal };
     let viewer: PDFViewer | undefined, observer: ResizeObserver | undefined;
-    const removeSelection = enableSelection(host, (e) =>
+    const selection = enableSelection(host, (e) =>
       latest.current.onSelection(e),
     );
-    const index = loadRegionIndex(pdfUrl);
-    const cache = new Map<
-      number,
-      Promise<{
-        layout: Awaited<ReturnType<typeof pageLayout>>;
-        regions: Region[];
-      }>
-    >();
-    const summary = new Map<number, [boolean, boolean]>();
+    const layouts = createPageLayouts(doc, pid, pdfUrl, ac.signal);
     let fit = 1,
       factor = 1,
       initial = false,
@@ -76,7 +68,8 @@ export default function PdfPage(props: Props) {
       if (ac.signal.aborted) return;
       const bus = new EventBus(),
         links = new PDFLinkService({ eventBus: bus });
-      const v = new PDFViewer({
+      const viewerOptions = {
+        abortSignal: ac.signal,
         container: host,
         viewer: pages,
         eventBus: bus,
@@ -86,7 +79,8 @@ export default function PdfPage(props: Props) {
         removePageBorders: true,
         enableDetailCanvas: false,
         maxCanvasPixels: 16000000,
-      });
+      };
+      const v = new PDFViewer(viewerOptions);
       viewer = v;
       links.setViewer(v);
       links.setDocument(doc);
@@ -102,6 +96,7 @@ export default function PdfPage(props: Props) {
           const b = host.getBoundingClientRect();
           origin = [b.left + b.width / 2, b.top + b.height / 2];
         }
+        selection.remember();
         v.updateScale({
           scaleFactor: scale / v.currentScale,
           origin,
@@ -109,176 +104,43 @@ export default function PdfPage(props: Props) {
         });
         latest.current.onZoom(factor);
       }
-      const jobs = new WeakMap<HTMLElement, number>();
+      const layers = createSelectionLayers(pdf, layouts, ac.signal);
+      function pageReady(page: HTMLElement) {
+        const view = v.getPageView(Number(page.dataset.pageNumber) - 1);
+        // The same toolbar percentage can span several fit widths. An
+        // unrelated page can also finish before either selection endpoint.
+        return (
+          view?.div === page &&
+          view.scale === v.currentScale &&
+          !!layers.status(view, latest.current.smart)
+        );
+      }
+      function report(n: number) {
+        if (!ac.signal.aborted && v.currentPageNumber === n)
+          latest.current.onLayout(
+            layers.status(v.getPageView(n - 1), latest.current.smart),
+          );
+      }
       async function layer(n: number) {
         const pv = v.getPageView(n - 1);
-        const page = pv?.pdfPage,
-          canvas = pv?.div.querySelector(
-            ".canvasWrapper canvas",
-          ) as HTMLCanvasElement | null;
-        if (!page || !canvas || !pv.div.isConnected) return;
+        if (!pv || ac.signal.aborted) return;
         const renderedScale = pv.scale;
         const expectedScale = Math.round(fit * factor * 100) / 100;
         const renderedZoom =
           Math.abs(renderedScale - expectedScale) <= 0.02
             ? Math.round(factor * 100)
             : Math.round((renderedScale / fit) * 100);
-        const slot = pv.div as HTMLDivElement;
-        const smart = latest.current.smart;
-        const old = slot.querySelector<HTMLElement>(".paper-selection");
-        if (
-          old &&
-          old.dataset.smart === String(smart) &&
-          old.dataset.zoom === String(renderedZoom)
-        )
-          return;
-        const job = (jobs.get(slot) ?? 0) + 1;
-        jobs.set(slot, job);
-        let data = cache.get(n);
-        if (!data) {
-          data = Promise.all([
-            pageLayout(page),
-            index.then((list) => list?.[n - 1] ?? detectRegions(canvas)),
-          ]).then(([layout, regions]) => ({ layout, regions }));
-          cache.set(n, data);
-        }
-        const { layout, regions } = await data;
-        if (
-          ac.signal.aborted ||
-          jobs.get(slot) !== job ||
-          !canvas.isConnected ||
-          Math.abs(pv.scale - renderedScale) > 0.001
-        )
-          return;
-        const base = page.getViewport({ scale: 1 });
-        const order = smart
-          ? bodyOrder(layout.order, regions, base.width, base.height)
-          : [...layout.order].sort((a, b) => a.index - b.index);
-        const el = document.createElement("div");
-        el.className = "textLayer paper-selection";
-        el.dataset.smart = String(smart);
-        el.dataset.pdfWidth = String(base.width);
-        const sizes = order
-          .flatMap(
-            (a) =>
-              Array(Math.max(1, Math.ceil(a.item.str.length / 8))).fill(
-                a.h,
-              ) as number[],
-          )
-          .sort((a, b) => a - b);
-        const bodySize = sizes[Math.floor(sizes.length / 2)] || 10;
-        el.dataset.bodySize = String(bodySize);
-        const tl = new pdf.TextLayer({
-          textContentSource: layout.content,
-          container: el,
-          viewport: pv.viewport,
-        });
-        await tl.render();
-        if (
-          ac.signal.aborted ||
-          jobs.get(slot) !== job ||
-          !canvas.isConnected ||
-          Math.abs(pv.scale - renderedScale) > 0.001
-        )
-          return;
-        const frag = document.createDocumentFragment();
-        const equations = regions.filter(
-          ([label, score]) => label === 7 && score >= 0.4,
-        );
-        let previous: (typeof order)[number] | undefined;
-        const lines = printedLines(order, base.width, base.height);
-        for (const a of order) {
-          const span = tl.textDivs[a.index];
-          span.dataset.col = String(a.col);
-          // PDF.js registers its embedded faces with the document FontFaceSet.
-          // Their Unicode cmap lets the browser wrap and select the actual text.
-          const face = a.item.fontName;
-          const family = layout.content.styles[face]?.fontFamily;
-          const fallback =
-            family === "monospace" || family === "sans-serif"
-              ? family
-              : "serif";
-          const displayFace = layout.excerptFace(a.item);
-          span.dataset.excerptFont = displayFace
-            ? CSS.escape(displayFace) + ", " + fallback
-            : fallback;
-          span.dataset.excerptScale = String(a.h / bodySize);
-          span.dataset.pdfLeft = String(a.x / base.width);
-          span.dataset.pdfRight = String((a.x + a.w) / base.width);
-          span.dataset.baseline = String(a.y / base.height);
-          span.dataset.fontHeight = String(a.h / base.height);
-          if (
-            previous &&
-            previous.line === a.line &&
-            previous.col === a.col &&
-            a.h < previous.h * 0.88 &&
-            a.x - previous.x - previous.w < previous.h * 0.35 &&
-            Math.abs(a.y - previous.y) > previous.h * 0.08
-          ) {
-            span.dataset.script = a.y > previous.y ? "_" : "^";
-          }
-          span.dataset.line = a.col + "-" + a.line;
-          const line = lines.get(span.dataset.line)!;
-          span.dataset.lineTop = String(line.top);
-          span.dataset.lineBottom = String(line.bottom);
-          span.dataset.lineRight = String(line.right);
-          span.dataset.lineEdge = String(line.edge);
-          if (parseFloat(span.style.getPropertyValue("--rotate")))
-            span.dataset.rotated = "1";
-          const x = (a.x + a.w / 2) / base.width,
-            y = (a.y - a.h * 0.35) / base.height;
-          const equation = equations.findIndex(
-            ([, , l, t, r, b]) => x >= l && x <= r && y >= t && y <= b,
-          );
-          if (equation >= 0) span.dataset.equation = String(equation);
-          span.dataset.prefix =
-            !previous || a.line !== previous.line || a.col !== previous.col
-              ? "\n"
-              : a.prefix;
-          frag.append(span);
-          previous = a;
-        }
-        el.replaceChildren(frag);
-        old?.remove();
-        slot.appendChild(el);
-        // Match hit testing to the same PDF advances as the visible page.
-        // PDF.js measures with its canvas font, browser fallback spans may be wider.
-        const pageWidth = el.getBoundingClientRect().width;
-        const scales = order.map((a) => {
-          const span = tl.textDivs[a.index];
-          if (span.dataset.rotated) return 0;
-          const measured = span.getBoundingClientRect().width;
-          const scale =
-            parseFloat(span.style.getPropertyValue("--scale-x")) || 1;
-          return measured > 0
-            ? (scale * (a.w / base.width) * pageWidth) / measured
-            : 0;
-        });
-        order.forEach((a, i) => {
-          if (scales[i] > 0)
-            tl.textDivs[a.index].style.setProperty(
-              "--scale-x",
-              String(scales[i]),
-            );
-        });
-        el.dataset.zoom = String(renderedZoom);
-        summary.set(n, [layout.columns, !!order.length]);
-        if (v.currentPageNumber === n)
-          latest.current.onLayout(layout.columns, !!order.length);
+        await layers.render(pv, latest.current.smart, renderedZoom);
+        if (!ac.signal.aborted) selection.restore(pageReady);
+        report(n);
       }
-      bus.on(
-        "pagerendered",
-        ({
-          pageNumber,
-          cssTransform,
-        }: {
-          pageNumber: number;
-          cssTransform: boolean;
-        }) => {
-          if (!cssTransform) void layer(pageNumber).catch(fail);
-        },
-      );
+      bus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) => {
+        // At PDF.js's canvas size limit the final render is CSS-only.
+        void layer(pageNumber).catch(fail);
+      });
       repaint.current = () => {
+        selection.forget();
+        report(v.currentPageNumber);
         for (const page of pages.querySelectorAll<HTMLElement>(
           ".page[data-loaded]",
         ))
@@ -301,8 +163,7 @@ export default function PdfPage(props: Props) {
       });
       bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
         latest.current.onPage(pageNumber);
-        const state = summary.get(pageNumber);
-        if (state) latest.current.onLayout(...state);
+        report(pageNumber);
       });
       navigation.current = {
         go(n) {
@@ -382,7 +243,7 @@ export default function PdfPage(props: Props) {
     })().catch(fail);
     return () => {
       ac.abort();
-      removeSelection();
+      selection.dispose();
       observer?.disconnect();
       cancelAnimationFrame(frame);
       navigation.current = null;
@@ -393,7 +254,7 @@ export default function PdfPage(props: Props) {
       }
       pages.replaceChildren();
     };
-  }, [props.doc, props.pdfUrl, props.navigation]);
+  }, [props.doc, props.pid, props.pdfUrl, props.navigation]);
   useEffect(() => {
     repaint.current();
   }, [props.smart]);

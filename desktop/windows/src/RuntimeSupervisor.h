@@ -32,7 +32,7 @@ struct Status {
 
 // Cross-platform supervisor contract matching desktop/macos/Sources/RuntimeSupervisor.swift.
 // Windows implementation should bind child processes to a Win32 Job Object configured with
-// JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE so uvicorn + wrangler always exit cleanly with Folio.exe.
+// JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE so the Rust service and OCR helper always exit cleanly with Folio.exe.
 class RuntimeSupervisor {
  public:
   using Listener = std::function<void(const Status&)>;

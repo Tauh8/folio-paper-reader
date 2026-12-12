@@ -1,0 +1,592 @@
+"""End-to-end checks for a built Folio runtime. Only loopback HTTP is used."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+from pypdf import PdfReader, PdfWriter
+from pypdf.annotations import Text
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = Path(os.environ.get("FOLIO_TEST_RUNTIME", ROOT / "desktop/build/runtime"))
+BASE = "/api/library/papers/xlj-2"
+SEGMENTS = [
+    {"page": 1, "rects": [[0.05, 0.1, 0.44, 0.18]]},
+    {"page": 2, "rects": [[0.52, 0.35, 0.85, 0.38]]},
+]
+TOKEN = "mock-token-for-loopback-only"
+
+
+def encode(v):
+    return json.dumps(v, ensure_ascii=False).encode()
+
+
+class Model(BaseHTTPRequestHandler):
+    requests = []
+    started = threading.Event()
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if (
+            self.headers.get("Authorization") != "Bearer " + TOKEN
+            or self.path != "/v1/chat/completions"
+        ):
+            return self.send_error(401)
+        self.requests.append(body)
+        messages = body["messages"]
+        system = messages[0]["content"]
+        if "tools" in body:
+            query = json.loads(
+                next(m["content"] for m in reversed(messages) if m["role"] == "user")
+            )["本轮请求"]
+            if query == "reject":
+                return self.send_error(401)
+            if (
+                query == "retry"
+                and len([r for r in self.requests if "retry" in str(r)]) == 1
+            ):
+                return self.send_error(429)
+            if query == "slow":
+                self.started.set()
+                time.sleep(4)
+            parts = []
+            calls = []
+            count = sum(m["role"] == "tool" for m in messages)
+            if query == "sequence" and count == 0:
+                calls = [("search_paper", {"query": "Related Work"})]
+            elif query == "sequence" and count == 1:
+                calls = [
+                    (
+                        "read_page",
+                        {"page": json.loads(messages[-1]["content"])[0]["page"]},
+                    )
+                ]
+            elif messages[-1]["role"] == "tool":
+                parts = ["检索完成。", "见 [第 2 页](#page-2)。"]
+            elif query == "multi":
+                calls = [
+                    ("read_page", {"page": 2}),
+                    ("search_paper", {"query": "posting lists"}),
+                    ("annotate_selection", {"note": "中文选段笔记"}),
+                ]
+            elif query in ("quote", "ambiguous", "slow"):
+                calls = [
+                    (
+                        "annotate_quote",
+                        {
+                            "page": 2,
+                            "quote": "Related Work"
+                            if query != "ambiguous"
+                            else "column",
+                            "note": "已定位",
+                        },
+                    )
+                ]
+            elif query == "attack":
+                calls = [
+                    ("annotate_selection", {"note": "不允许"}),
+                    ("read_page", {"page": 1, "file": "other.pdf"}),
+                    ("unknown", {}),
+                ]
+            else:
+                parts = ["已读取论文。", "见 [第 1 页](#page-1)。"]
+            events = []
+            for i, (name, args) in enumerate(calls):
+                raw = json.dumps(args, ensure_ascii=False)
+                events.extend(
+                    [
+                        {
+                            "tool_calls": [
+                                {
+                                    "index": i,
+                                    "id": f"c{i}",
+                                    "type": "function",
+                                    "function": {
+                                        "name": name[:4],
+                                        "arguments": raw[:4],
+                                    },
+                                }
+                            ]
+                        },
+                        {
+                            "tool_calls": [
+                                {
+                                    "index": i,
+                                    "function": {
+                                        "name": name[4:],
+                                        "arguments": raw[4:],
+                                    },
+                                }
+                            ]
+                        },
+                    ]
+                )
+            events.extend({"content": part} for part in parts)
+            reason = "tool_calls" if calls else "stop"
+            if query != "truncated":
+                events.append({})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            try:
+                for i, event in enumerate(events):
+                    final = i == len(events) - 1 and query != "truncated"
+                    payload = (
+                        b"data: "
+                        + encode(
+                            {
+                                "choices": [
+                                    {
+                                        "delta": event,
+                                        "finish_reason": reason if final else None,
+                                    }
+                                ]
+                            }
+                        )
+                        + b"\r\n\r\n"
+                    )
+                    for offset in range(0, len(payload), 7):
+                        self.wfile.write(payload[offset : offset + 7])
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if "slow-card" in messages[-1]["content"]:
+            time.sleep(2)
+        if "阅读卡片" in system and "节选" in system:
+            content = {"headline": "读懂索引", "methodFamily": "检索"}
+        elif "两级" in system:
+            content = {
+                "title": "示例路线",
+                "stages": [{"id": "s1", "title": "入门"}],
+                "clusters": [],
+            }
+        elif "归类" in system:
+            cards = json.loads(messages[-1]["content"])["cards"]
+            content = {
+                "nodes": [{"paperId": i["paperId"], "stageId": "s1"} for i in cards],
+                "edges": [],
+            }
+        elif "Mermaid" in system:
+            content = {"diagram": "graph TD\nA-->B"}
+        elif "highlight" in system:
+            content = {"quotes": ["Related Work", "hallucination"]}
+        else:
+            content = "模拟译文"
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(
+            encode(
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": content
+                                if isinstance(content, str)
+                                else json.dumps(content, ensure_ascii=False)
+                            },
+                            "finish_reason": "stop",
+                        }
+                    ]
+                }
+            )
+        )
+
+
+@contextmanager
+def running(port=0):
+    with (
+        tempfile.TemporaryDirectory() as directory,
+        ThreadingHTTPServer(("127.0.0.1", 0), Model) as model,
+    ):
+        home = Path(directory)
+        subprocess.run(
+            [sys.executable, ROOT / "tests/browser/fixture.py", home], check=True
+        )
+        threading.Thread(target=model.serve_forever, daemon=True).start()
+        if not port:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+        url = f"http://127.0.0.1:{port}"
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": directory,
+            "FOLIO_HOME": directory,
+            "FOLIO_PORT": str(port),
+            "FOLIO_MODEL_BASE": f"http://127.0.0.1:{model.server_port}/v1",
+            "FOLIO_MODEL_KEY": TOKEN,
+            "FOLIO_MODEL": "test-model",
+        }
+        proc = subprocess.Popen([RUNTIME / "bin/folio"], env=env, cwd=directory)
+        try:
+            for _ in range(150):
+                if proc.poll() is not None:
+                    raise RuntimeError("Rust process exited")
+                try:
+                    with urlopen(url + "/api/health", timeout=1) as r:
+                        if json.load(r)["backend"] == "folio-rust":
+                            break
+                except OSError:
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError("Startup timed out")
+            yield url, home
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+            model.shutdown()
+
+
+def turn(question, **opts):
+    return {
+        "run_id": str(uuid4()),
+        "operation_id": str(uuid4()),
+        "page": 1,
+        "question": question,
+        "stream_version": 2,
+        **opts,
+    }
+
+
+class RustService(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.url, cls.home = cls.enterClassContext(running())
+
+    def request(
+        self, path, data=None, method=None, headers=None, status=200, action=True
+    ):
+        h = {"X-Reader-Action": "1"} if action else {}
+        if data is not None:
+            if isinstance(data, bytes):
+                h["Content-Type"] = "application/pdf"
+            else:
+                h["Content-Type"] = "application/json"
+                data = encode(data)
+        req = Request(
+            self.url + path, data=data, method=method, headers={**h, **(headers or {})}
+        )
+        try:
+            r = urlopen(req, timeout=12)
+        except HTTPError as error:
+            r = error
+        with r:
+            raw = r.read()
+            self.assertEqual(r.status, status, raw[:500])
+            mime = r.headers.get_content_type()
+            if mime == "application/x-ndjson":
+                return [json.loads(line) for line in raw.splitlines()]
+            if mime == "application/json":
+                return json.loads(raw)
+            return raw
+
+    def test_boundaries(self):
+        self.assertIn(b'<div id="root">', self.request("/"))
+        self.request(BASE + "/import", b"", action=False, status=403)
+        self.request(
+            BASE + "/import",
+            b"",
+            headers={"Origin": "https://other.invalid"},
+            status=403,
+        )
+        self.request(
+            "/api/library/catalog", headers={"Host": "invalid.example"}, status=403
+        )
+        self.request("/api/library/papers/%2e%2e/file", status=404)
+        self.request(
+            "/api/reader/source",
+            {"kind": "custom", "base": "https://other.example", "model": "other"},
+            status=422,
+        )
+        self.request(
+            "/api/reader/source",
+            {
+                "kind": "custom",
+                "base": "http://127.0.0.1:5000",
+                "key": "key",
+                "model": "test",
+            },
+            status=422,
+        )
+        current = self.request("/api/reader/source")
+        self.assertNotIn("key", current)
+        self.assertEqual(self.request("/api/reader/source", current), current)
+        self.assertEqual((self.home / "state/model.json").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(
+            self.request(BASE + "/file", headers={"Range": "bytes=0-3"}, status=206),
+            b"%PDF",
+        )
+        self.assertEqual(self.request(BASE + "/file", method="HEAD"), b"")
+        self.assertEqual(
+            self.request("/local-library/papers/2.pdf"), self.request(BASE + "/file")
+        )
+        self.assertIsInstance(self.request(BASE + "/ocr/1", {}), list)
+
+    def test_document_integrity(self):
+        path = "/api/library/papers/upload"
+        original = (self.home / "library/papers/1.pdf").read_bytes()
+        self.request(path + "/import", b"not a PDF", status=422)
+        writer = PdfWriter(clone_from=PdfReader(BytesIO(original)))
+        writer.add_annotation(0, Text(rect=(10, 10, 30, 30), text="第三方批注"))
+        out = BytesIO()
+        writer.write(out)
+        original = out.getvalue()
+        writer.encrypt("locked")
+        locked = BytesIO()
+        writer.write(locked)
+        self.request(path + "/import", locked.getvalue(), status=422)
+        self.request(path + "/import", original)
+        self.request(path + "/import", self.request(BASE + "/file"), status=409)
+        for kind in ("label", "ink", "highlight"):
+            mid = str(uuid4())
+            url = path + "/marks/" + mid
+            part = (
+                {"page": 1, "points": [[0.2, 0.2], [0.5, 0.5]]}
+                if kind == "ink"
+                else SEGMENTS[0]
+            )
+            payload = {"id": mid, "kind": kind, "text": "文中标签", "segments": [part]}
+            saved = self.request(url, payload, "PUT")
+            self.assertEqual(self.request(url, payload, "PUT"), saved)
+            self.request(url, {**payload, "text": "过期编辑"}, "PUT", status=409)
+            self.assertEqual(
+                self.request(url, {**saved, "text": "编辑后"}, "PUT")["revision"], 2
+            )
+            self.request(url + "?revision=1", method="DELETE", status=409)
+            raw = self.request(path + "/file")
+            self.assertTrue(raw.startswith(original))
+            annots = [
+                a.get_object() for a in PdfReader(BytesIO(raw)).pages[0].annotations
+            ]
+            self.assertTrue(any(a.get("/Contents") == "第三方批注" for a in annots))
+            self.assertTrue(
+                any(a.get("/Qingjing") and a["/AP"]["/N"].get_data() for a in annots)
+            )
+            self.request(url + "?revision=2", method="DELETE")
+            self.request(path + "/import", original)
+        self.assertEqual(
+            (self.home / "state/originals/upload.pdf").read_bytes(), original
+        )
+        self.assertEqual(self.request(path + "/marks")["marks"], [])
+
+    def test_legacy(self):
+        path = "/api/library/papers/old"
+        self.request(
+            path + "/import", (ROOT / "tests/fixtures/legacy-mark.pdf").read_bytes()
+        )
+        (old,) = self.request(path + "/marks")["marks"]
+        self.assertEqual(old["text"], "旧版批注")
+        url = path + "/marks/" + old["id"]
+        self.assertEqual(
+            self.request(url, {**old, "text": "新版本"}, "PUT")["revision"], 2
+        )
+        self.request(url + "?revision=2", method="DELETE")
+        self.assertEqual(self.request(path + "/marks")["marks"], [])
+
+    def test_agent_and_replay(self):
+        url = BASE + "/chat"
+        data = turn("multi", writable=True, segments=SEGMENTS, quote="My selection")
+        result = self.request(url, data)[-1]
+        self.assertEqual(result["type"], "done", result)
+        self.assertIn("检索完成", result["text"])
+        self.assertEqual(len(result["receipts"]), 1)
+        conversation = Model.requests[-1]["messages"]
+        self.assertEqual(
+            [m["tool_call_id"] for m in conversation[-3:]], ["c0", "c1", "c2"]
+        )
+        self.assertIn("Related Work", json.loads(conversation[-3]["content"])["text"])
+        self.assertEqual(json.loads(conversation[-2]["content"])[0]["page"], 1)
+        self.assertEqual(self.request(url + "/" + data["run_id"])[-1], result)
+        self.assertEqual(self.request(url, data)[-1], result)
+        self.request(url, {**data, "question": "other"}, status=409)
+        again = self.request(url, {**data, "run_id": str(uuid4())})[-1]
+        self.assertEqual(result["receipts"], again["receipts"])
+        saved = [
+            m
+            for m in self.request(BASE + "/marks")["marks"]
+            if m["id"] == result["receipts"][0]["id"]
+        ]
+        self.assertEqual(len(saved), 1)
+        self.assertEqual([s["page"] for s in saved[0]["segments"]], [1, 2])
+
+    def test_denied(self):
+        result = self.request(
+            BASE + "/chat", turn("attack", segments=SEGMENTS, writable=False)
+        )[-1]
+        self.assertEqual(result["receipts"], [])
+        self.assertEqual(
+            [t["function"]["name"] for t in Model.requests[-1]["tools"]],
+            ["read_page", "search_paper"],
+        )
+        for m in Model.requests[-1]["messages"][-3:]:
+            self.assertIn("error", json.loads(m["content"]))
+
+    def test_cancellation(self):
+        data = turn("slow", writable=True)
+        req = Request(
+            self.url + BASE + "/chat",
+            data=encode(data),
+            headers={"Content-Type": "application/json", "X-Reader-Action": "1"},
+        )
+        with urlopen(req, timeout=5) as r:
+            self.assertEqual(json.loads(r.readline())["type"], "running")
+        self.assertTrue(Model.started.wait(3))
+        path = BASE + "/chat/" + data["run_id"]
+        self.request(path + "/stop", {})
+        stopped = self.request(path)[-1]
+        self.assertEqual(stopped["type"], "stopped")
+        self.assertFalse(stopped["receipts"])
+
+    def test_quote_and_ambiguity(self):
+        for query, count in [("quote", 1), ("ambiguous", 0)]:
+            result = self.request(BASE + "/chat", turn(query, writable=True))[-1]
+            self.assertEqual(len(result["receipts"]), count, result)
+
+    def test_failures_and_retry(self):
+        for q, expected in [
+            ("truncated", "error"),
+            ("reject", "error"),
+            ("retry", "done"),
+        ]:
+            result = self.request(BASE + "/chat", turn(q))[-1]
+            self.assertEqual(result["type"], expected)
+            self.assertNotIn(TOKEN, str(result))
+        self.assertEqual(
+            self.request(BASE + "/chat", turn("legacy", stream_version=1))[-1]["type"],
+            "done",
+        )
+
+    def test_reader_and_roadmap(self):
+        self.assertIn(
+            "模拟译文",
+            self.request("/api/reader/translate", {"text": "example"}).decode(),
+        )
+        self.assertIn(
+            "模拟译文",
+            self.request(
+                "/api/reader/ask", {"text": "例子", "context": "evidence"}
+            ).decode(),
+        )
+        self.assertEqual(
+            self.request(
+                "/api/reader/locate",
+                {
+                    "text": "Related Work",
+                    "highlight": "工作",
+                    "translation": "相关工作",
+                },
+            )["quotes"],
+            ["Related Work"],
+        )
+        self.assertIn(
+            "graph TD",
+            self.request("/api/reader/repair-diagram", {"source": "graph"})["diagram"],
+        )
+        data = {
+            "papers": [{"id": "xlj-1", "title": "A"}, {"id": "xlj-2", "title": "B"}],
+            "folder": "Reading",
+        }
+        for expected in (0, 2):
+            feed = self.request("/api/library/roadmap", data)
+            self.assertEqual(feed[-1]["type"], "done", feed)
+            self.assertEqual(len(feed[-1]["roadmap"]["nodes"]), 2)
+            self.assertEqual(
+                sum(item.get("fromCache", False) for item in feed), expected
+            )
+
+    def test_sequential_tools_preserve_evidence(self):
+        feed = self.request(BASE + "/chat", turn("sequence"))
+        self.assertEqual(feed[-1]["type"], "done")
+        history = Model.requests[-1]["messages"]
+        self.assertEqual(
+            [m["role"] for m in history[-4:]],
+            ["assistant", "tool", "assistant", "tool"],
+        )
+        self.assertEqual(json.loads(history[-1]["content"])["page"], 2)
+        self.assertEqual(json.loads(history[-3]["content"])[0]["page"], 2)
+
+    def test_concurrent_annotation_retries(self):
+        data = turn("multi", writable=True, segments=SEGMENTS)
+
+        def submit(_):
+            result = self.request(BASE + "/chat", {**data, "run_id": str(uuid4())})[-1]
+            self.assertEqual(result["type"], "done", result)
+            return result["receipts"][0]["id"]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            ids = list(pool.map(submit, range(2)))
+        self.assertEqual(ids[0], ids[1])
+        rows = self.request(BASE + "/marks")["marks"]
+        self.assertEqual(sum(m["id"] == ids[0] for m in rows), 1)
+
+    def test_stop_roadmap(self):
+        path = "/api/library/roadmap"
+        data = {"folder": "stop", "papers": [{"id": "slow-card", "title": "B"}]}
+        request = Request(
+            self.url + path,
+            data=encode(data),
+            headers={"Content-Type": "application/json", "X-Reader-Action": "1"},
+        )
+        with urlopen(request, timeout=5) as r:
+            job = json.loads(r.readline())["jobId"]
+            self.request(path + "/" + job + "/stop", {})
+            self.assertEqual(json.loads(r.readline())["type"], "stopped")
+
+    def test_batch_roadmap(self):
+        papers = [{"id": f"paper-{i}", "title": "Batch"} for i in range(26)]
+        feed = self.request(
+            "/api/library/roadmap", {"folder": "Batch", "papers": papers}
+        )
+        self.assertEqual(sum(e["type"] == "batch_done" for e in feed), 2)
+        self.assertEqual(
+            [n["paperId"] for n in feed[-1]["roadmap"]["nodes"]],
+            [p["id"] for p in papers],
+        )
+
+    def test_skill(self):
+        path = "/api/library/skill"
+        self.assertIn("targets", self.request(path + "/info"))
+        self.request(path + "/install", {"target": "../bad"}, status=422)
+        self.request(
+            path + "/papers/import-url", {"url": "http://127.0.0.1/"}, status=422
+        )
+        data = {"path": str(self.home / "library/papers/1.pdf"), "folder": "A/B"}
+        result = self.request(path + "/papers/import-local", data)
+        self.assertEqual(result["paper"]["folder"], "A / B")
+        self.assertTrue(self.request(path + "/papers/import-local", data)["duplicate"])
+        self.assertEqual(self.request(path + "/papers?folder=A")["total"], 1)
+        pid = result["paper"]["id"]
+        self.request(path + "/papers/" + pid, {"title": "Paper"}, "PATCH")
+        self.assertEqual(
+            self.request(
+                path + "/papers/batch-organize",
+                {"updates": [{"id": pid, "folder": "C"}]},
+            )["updatedIds"],
+            [pid],
+        )
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--demo":
+        with running(int(sys.argv[2])):
+            threading.Event().wait()
+    else:
+        unittest.main(verbosity=2)

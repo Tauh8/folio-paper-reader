@@ -1,8 +1,24 @@
-import type { Placed } from "./data";
-import type { Rect } from "./selection";
+import type { Placed } from "./readingOrder";
+export type Rect = [number, number, number, number];
+
+// A 1×1 SVG loses visible rows during partial WebKit repaints. Keep document
+// coordinates normalized, but give even a narrow glyph several SVG units.
+const highlightUnits = 10_000;
+export const highlightViewBox = `0 0 ${highlightUnits} ${highlightUnits}`;
+export function highlightBox([l, t, r, b]: Rect) {
+  return {
+    x: l * highlightUnits,
+    y: t * highlightUnits,
+    width: (r - l) * highlightUnits,
+    height: (b - t) * highlightUnits,
+  };
+}
+
+// Each mounted span shares its page's immutable caret table across zooms.
+export const spanCarets = new WeakMap<HTMLElement, Float32Array>();
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
-const key = (a: Placed) => a.col + "-" + a.line;
+export const lineKey = (a: Placed) => a.col + "-" + a.line;
 type Line = { top: number; bottom: number; right: number; edge: number };
 
 // One vertical band per printed line, including superscripts and inline citations.
@@ -10,7 +26,7 @@ export function printedLines(order: Placed[], width: number, height: number) {
   const lines = new Map<string, Line>();
   const columns = new Map<number, Line[]>();
   for (const a of order) {
-    const id = key(a);
+    const id = lineKey(a);
     let line = lines.get(id);
     if (!line) {
       line = { top: 1, bottom: 0, right: 0, edge: 0 };
@@ -51,18 +67,184 @@ export function printedLines(order: Placed[], width: number, height: number) {
 
 type Piece = { el: HTMLElement; from: number; to: number };
 
+// All hit boxes use the same page coordinates as the ink, so scrolling,
+// zoom and a late font load cannot change which printed line owns a point.
+// Each text layer is immutable once mounted and owns its own index.
+type HitBox<T> = {
+  element: T;
+  column?: number;
+  rect: Rect;
+  baseline: number;
+  height: number;
+};
+const hitBoxes = new WeakMap<HTMLElement, HitBox<HTMLElement>[]>();
+// Dragging can start in an indent or in the whitespace after a short line.
+// Keep explicit pixel limits for precise actions such as double-clicking.
+export type SnapLimit = number | "drag";
+const rowAllowance = 2.5;
+export function nearestSpan<T>(
+  boxes: HitBox<T>[],
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  limit?: SnapLimit,
+  split = 0.5,
+) {
+  let best: T | undefined;
+  const column = x < width * split ? 1 : 2;
+  let bestDist = Infinity,
+    bestArea = Infinity;
+  for (const box of boxes) {
+    const [l, t, r, b] = box.rect;
+    const h = (b - t) * height;
+    if (h <= 0 || r <= l) continue;
+    const dx = Math.max(l * width - x, x - r * width, 0);
+    const dy = Math.max(t * height - y, y - b * height, 0);
+    if (limit !== undefined) {
+      // At higher zoom the same PDF offset can exceed the pixel floor.
+      // Cap the allowance by the font size for tall rotated bounding boxes.
+      const radius =
+        limit === "drag"
+          ? Math.max(44, rowAllowance * Math.min(h, box.height * height))
+          : limit;
+      const vertical =
+        limit === "drag" ? Math.max(h * 1.35, 14) : Math.max(2, limit);
+      if (dx > radius || dy > vertical) continue;
+    }
+    // A short paragraph end or first-line indent leaves whitespace on
+    // the correct row. Within a couple of em, vertical alignment dominates.
+    // A direct hit on another column still wins over this allowance.
+    const outside = Math.max(0, dx - h * rowAllowance);
+    const glyphDy = Math.max(
+      (box.baseline - box.height * 0.83) * height - y,
+      y - (box.baseline + box.height * 0.19) * height,
+      0,
+    );
+    // The median gutter may cut through a hanging indent by a few points.
+    const across =
+      dx > h * 0.45 && box.column && box.column !== column
+        ? Math.min(dx, h)
+        : 0;
+    const d =
+      outside * outside +
+      across * across +
+      6 * dy * dy +
+      0.02 * (dx * dx + glyphDy * glyphDy);
+    const area = (r - l) * box.height;
+    if (d < bestDist || (d === bestDist && area < bestArea)) {
+      best = box.element;
+      bestDist = d;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
+function boxesFor(layer: HTMLElement, bounds: DOMRect) {
+  let boxes = hitBoxes.get(layer);
+  if (!boxes) {
+    boxes = [];
+    for (const el of layer.querySelectorAll<HTMLElement>(
+      ":scope > [data-line]",
+    )) {
+      if (el.firstChild?.nodeType !== Node.TEXT_NODE) continue;
+      const d = el.dataset;
+      let rect: Rect = [
+        Number(d.pdfLeft),
+        Number(d.lineTop),
+        Number(d.pdfRight),
+        Number(d.lineBottom),
+      ];
+      if (d.rotated) {
+        const r = el.getBoundingClientRect();
+        rect = [
+          (r.left - bounds.left) / bounds.width,
+          (r.top - bounds.top) / bounds.height,
+          (r.right - bounds.left) / bounds.width,
+          (r.bottom - bounds.top) / bounds.height,
+        ];
+      }
+      boxes.push({
+        element: el,
+        column: Number(d.col),
+        rect,
+        baseline: Number(d.baseline),
+        height: Number(d.fontHeight),
+      });
+    }
+    hitBoxes.set(layer, boxes);
+  }
+  return boxes;
+}
+
+export function spanAtPoint(
+  layer: HTMLElement,
+  x: number,
+  y: number,
+  limit?: SnapLimit,
+) {
+  const bounds = layer.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  const boxes = boxesFor(layer, bounds);
+  const detail =
+    limit === undefined
+      ? null
+      : layer.parentElement?.querySelector<HTMLElement>(".paper-detail");
+  return nearestSpan(
+    detail ? boxes.concat(boxesFor(detail, bounds)) : boxes,
+    bounds.width,
+    bounds.height,
+    x - bounds.left,
+    y - bounds.top,
+    limit,
+    Number(layer.dataset.gutter) || 0.5,
+  );
+}
+
+export function selectedLayers(host: HTMLElement, range: Range) {
+  const detail =
+    range.startContainer.parentElement?.closest<HTMLElement>(".paper-detail");
+  if (detail) return detail.contains(range.endContainer) ? [detail] : [];
+  return host.querySelectorAll<HTMLElement>(".paper-selection");
+}
+
 export function selectedPieces(layer: HTMLElement, range: Range) {
   const pieces: Piece[] = [];
-  for (const el of layer.querySelectorAll<HTMLElement>(
-    ":scope > [data-line]",
-  )) {
+  // Every child between the two endpoints is selected. In particular, never
+  // ask the browser to rediscover the membership of each intermediate line
+  // while its native selection and the SVG are both being updated.
+  const spans = layer.children;
+  function boundary(node: Node, offset: number, end: boolean) {
+    if (node === layer) return offset;
+    const child = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    if (child?.parentElement === layer)
+      return Array.prototype.indexOf.call(spans, child) + Number(end);
+    return end ? spans.length : 0;
+  }
+  const start = boundary(range.startContainer, range.startOffset, false);
+  const end = boundary(range.endContainer, range.endOffset, true);
+  for (let i = start; i < end; i++) {
+    const el = spans[i] as HTMLElement;
     const node = el.firstChild;
-    if (!node || !range.intersectsNode(node)) continue;
-    const from = range.startContainer === node ? range.startOffset : 0;
+    if (!node || el.dataset.line === undefined) continue;
+    const len = node.textContent?.length ?? 0;
+    const from =
+      range.startContainer === node
+        ? range.startOffset
+        : range.startContainer === el
+          ? range.startOffset > 0
+            ? len
+            : 0
+          : 0;
     const to =
       range.endContainer === node
         ? range.endOffset
-        : (node.textContent?.length ?? 0);
+        : range.endContainer === el
+          ? range.endOffset > 0
+            ? len
+            : 0
+          : len;
     if (from < to) pieces.push({ el, from, to });
   }
   return pieces;
@@ -80,7 +262,12 @@ export function printedRect(
   let left = Number(d.pdfLeft),
     right = Number(d.pdfRight);
   const len = node.textContent!.length;
-  if (d.rotated || from > 0 || to < len) {
+  const carets = spanCarets.get(el);
+  if (carets && (from > 0 || to < len)) {
+    const width = right - left;
+    right = left + width * carets[to];
+    left += width * carets[from];
+  } else if (d.rotated || from > 0 || to < len) {
     clip.setStart(node, from);
     clip.setEnd(node, to);
     const b = clip.getBoundingClientRect();
@@ -116,9 +303,7 @@ export function paintSelection(host: HTMLElement) {
     host.contains(range.endContainer)
   ) {
     const clip = document.createRange();
-    for (const layer of host.querySelectorAll<HTMLElement>(
-      ".paper-selection",
-    )) {
+    for (const layer of selectedLayers(host, range)) {
       if (!range.intersectsNode(layer)) continue;
       const box = layer.getBoundingClientRect();
       const rects: Rect[] = [];
@@ -132,9 +317,10 @@ export function paintSelection(host: HTMLElement) {
           !el.dataset.rotated &&
           last &&
           line === id &&
-          r[0] >= last[0] &&
-          r[0] - last[2] < 0.02
+          r[0] <= last[2] + 0.02 &&
+          r[2] >= last[0] - 0.02
         ) {
+          last[0] = Math.min(last[0], r[0]);
           last[2] = Math.max(last[2], r[2]);
         } else rects.push(r);
         line = el.dataset.rotated ? undefined : id;
@@ -147,24 +333,21 @@ export function paintSelection(host: HTMLElement) {
         svg = document.createElementNS(ns, "svg");
         svg.classList.add("selection-bands");
         svg.setAttribute("aria-hidden", "true");
-        svg.setAttribute("viewBox", "0 0 1 1");
+        svg.setAttribute("viewBox", highlightViewBox);
         svg.setAttribute("preserveAspectRatio", "none");
         layer.parentElement!.insertBefore(svg, layer);
       }
       active.add(svg);
-      const frag = document.createDocumentFragment();
-      for (const [l, t, r, b] of rects) {
-        const rect = document.createElementNS(ns, "rect");
-        for (const [attr, value] of Object.entries({
-          x: l,
-          y: t,
-          width: r - l,
-          height: b - t,
-        }))
-          rect.setAttribute(attr, String(value));
-        frag.append(rect);
+      // A drag typically changes only the trailing edge. Leave the other
+      // painted lines mounted instead of invalidating the entire surface.
+      for (const [i, bounds] of rects.entries()) {
+        const rect = svg.children[i] ?? document.createElementNS(ns, "rect");
+        for (const [attr, value] of Object.entries(highlightBox(bounds)))
+          if (rect.getAttribute(attr) !== String(value))
+            rect.setAttribute(attr, String(value));
+        if (!rect.parentNode) svg.appendChild(rect);
       }
-      svg.replaceChildren(frag);
+      while (svg.children.length > rects.length) svg.lastElementChild!.remove();
     }
   }
   for (const svg of host.querySelectorAll<SVGSVGElement>(".selection-bands"))

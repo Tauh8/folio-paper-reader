@@ -1,6 +1,8 @@
 import { marginLineNumbers } from "./bodyLayout";
-import { fileGet, pageLayout, pdfLib, pdfOptions, type Paper } from "./data";
-import { libraryUrl } from "./marks";
+import type { Paper } from "./data";
+import { fileGet, loadPdf } from "./pdfDocument";
+import { pageLayout } from "./pageLayout";
+import { libraryUrl } from "./libraryApi";
 import { abstractSection } from "./pdfText";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 
@@ -52,10 +54,7 @@ async function fromPdf(paper: Paper) {
   const url = paper.pdfUrl.startsWith("https://arxiv.org/pdf/")
     ? "/api/papers/" + encodeURIComponent(paper.id)
     : paper.pdfUrl || libraryUrl(paper.id) + "/file";
-  const lib = await pdfLib();
-  const task = lib.getDocument({
-    ...pdfOptions,
-    ...(blob ? { data: await blob.arrayBuffer() } : { url }),
+  const task = await loadPdf(blob || url, {
     disableStream: true,
     disableAutoFetch: true,
   });

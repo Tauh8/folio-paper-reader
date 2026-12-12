@@ -2,6 +2,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -34,27 +35,26 @@ import {
 } from "lucide-react";
 import {
   blank,
-  samples,
+  libraryPapers,
+  recordVisit,
+  removePaper,
   type Paper,
   type Catalog,
-  type State,
   type Source,
   defaultSource,
   authorLabel,
   readLocal,
   saveLocal,
-  fileSave,
-  fileRemove,
-  parsePdf,
-  loadOutline,
-  streamAI,
 } from "./data";
+import samples from "./papers.json";
+import { useStoredRecord } from "./useStoredRecord";
+import { streamAI } from "./translationStream";
+import { fileRemove, importPdfs } from "./pdfDocument";
 import { Modal, ImportDialog } from "./Dialogs";
 import SettingsModal, { type SettingsTab } from "./SettingsModal";
 import Image from "next/image";
 import Reader from "./Reader";
 import FileActions from "./FileActions";
-import { libraryUrl } from "./marks";
 import { paperAbstract } from "./paperAbstract";
 import FolderTree from "./FolderTree";
 import RoadmapView, { RoadmapGeneratorDialog } from "./RoadmapView";
@@ -62,11 +62,8 @@ import {
   PRIORITY_LABELS,
   ROLE_LABELS,
   findRoadmapForFolder,
-  findRoadmapForPaper,
-  orderedNodes,
+  indexRoadmapPapers,
   orderedStages,
-  readRoadmaps,
-  saveRoadmaps,
   stageFolderPath,
   type FolderRoadmap,
   type RoadmapStore,
@@ -76,8 +73,10 @@ import {
   handleTitlebarDoubleClick,
   handleTitlebarMouseDown,
   subscribeDesktopEvents,
+  type DesktopEvent,
 } from "../../lib/desktop-bridge";
 type View = "all" | "recent" | "stars" | string;
+const noRoadmaps: RoadmapStore = {};
 const coverNames: Record<string, string> = {
   attention: "Transformer",
   bert: "BERT",
@@ -138,20 +137,12 @@ function Workspace({
     () => (catalog ? { ...blank, folders: catalog.folders } : blank),
     [catalog],
   );
-  const [state, showState] = useState<State>(() =>
-      ready
-        ? { ...defaultState, ...readLocal("library", defaultState) }
-        : defaultState,
-    ),
-    [view, setView] = useState<View>("all"),
+  const [view, setView] = useState<View>("all"),
     [active, setActive] = useState(ready ? readRoute : ""),
     [initialTab, setInitialTab] = useState<"translate" | "ask">("translate"),
     [query, setQuery] = useState(""),
     [sort, setSort] = useState("default"),
     [viewMode, setViewMode] = useState<"table" | "grid" | "roadmap">("table"),
-    [roadmaps, setRoadmaps] = useState<RoadmapStore>(() =>
-      ready ? readRoadmaps() : {},
-    ),
     [draftRoadmap, setDraftRoadmap] = useState<FolderRoadmap | null>(null),
     [focusPaperId, setFocusPaperId] = useState(""),
     [menu, setMenu] = useState(""),
@@ -189,18 +180,28 @@ function Workspace({
   });
   const search = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const folders = catalog
-    ? Array.from(new Set([...catalog.folders, ...state.folders]))
-    : state.folders;
-  const papers = [...state.added, ...(catalog?.papers ?? samples)]
-    .filter((p) => !state.removed.includes(p.id))
-    .map((p) => ({ ...p, folder: state.moved[p.id] ?? p.folder }));
-  const paper = papers.find((p) => p.id === active);
   const notify = useCallback((msg: string) => {
     setToast(msg);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(""), 3200);
   }, []);
+  const [state, updateLibrary] = useStoredRecord(
+    "library",
+    defaultState,
+    ready,
+    notify,
+  );
+  const [roadmaps, persistRoadmaps] = useStoredRecord(
+    "roadmaps",
+    noRoadmaps,
+    ready,
+    notify,
+  );
+  const folders = catalog
+    ? Array.from(new Set([...catalog.folders, ...state.folders]))
+    : state.folders;
+  const papers = libraryPapers(state, catalog?.papers ?? samples);
+  const paper = papers.find((p) => p.id === active);
   useEffect(() => {
     if (!ready) return;
     fetch("/api/reader/source")
@@ -217,45 +218,6 @@ function Workspace({
     window.addEventListener("hashchange", hash);
     return () => window.removeEventListener("hashchange", hash);
   }, [ready]);
-  const memoryState = useRef(state);
-  const unsaved = useRef(false);
-  useEffect(() => {
-    if (!ready) return;
-    function sync() {
-      if (unsaved.current) return;
-      const latest = { ...defaultState, ...readLocal("library", defaultState) };
-      memoryState.current = latest;
-      showState(latest);
-    }
-    const change = (event: StorageEvent) => {
-      if (event.key === "whale.library" || event.key === null) sync();
-      if (event.key === "whale.roadmaps" || event.key === null) {
-        setRoadmaps(readRoadmaps());
-      }
-    };
-    window.addEventListener("storage", change);
-    sync();
-    return () => window.removeEventListener("storage", change);
-  }, [ready, defaultState]);
-  function setState(change: (previous: State) => State) {
-    function commit() {
-      const previous = unsaved.current
-        ? memoryState.current
-        : { ...defaultState, ...readLocal("library", defaultState) };
-      const next = change(previous);
-      memoryState.current = next;
-      try {
-        saveLocal("library", next);
-        unsaved.current = false;
-      } catch {
-        unsaved.current = true;
-        notify("浏览器存储已满，文献状态暂存于当前窗口。");
-      }
-      showState(next);
-    }
-    if (navigator.locks) void navigator.locks.request("whale.library", commit);
-    else commit();
-  }
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
@@ -300,24 +262,7 @@ function Workspace({
     setMobileNav(false);
     setActive(p.id);
     setRoute("read/" + encodeURIComponent(p.id));
-    setState((s) => ({
-      ...s,
-      visits: {
-        ...s.visits,
-        [p.id]: { page: s.visits[p.id]?.page || 1, time: Date.now() },
-      },
-    }));
-  }
-  function persistRoadmaps(change: (old: RoadmapStore) => RoadmapStore) {
-    setRoadmaps((old) => {
-      const next = change(old);
-      try {
-        saveRoadmaps(next);
-      } catch {
-        notify("浏览器存储已满，路线图暂存于当前窗口。");
-      }
-      return next;
-    });
+    updateLibrary((s) => recordVisit(s, p.id));
   }
   function library(v: View) {
     resetList();
@@ -333,18 +278,12 @@ function Workspace({
     }
   }
   function openRoadmapNode(folder: string, pid: string) {
-    resetList();
-    setView("folder:" + folder);
-    setQuery("");
-    setActive("");
-    if (location.hash) setRoute("");
-    setMenu("");
-    setMobileNav(false);
+    library("folder:" + folder);
     setViewMode("roadmap");
     setFocusPaperId(pid);
   }
   function star(p: Paper) {
-    setState((s) => ({
+    updateLibrary((s) => ({
       ...s,
       stars: s.stars.includes(p.id)
         ? s.stars.filter((x) => x !== p.id)
@@ -439,36 +378,10 @@ function Workspace({
       : viewMode === "grid"
         ? "grid"
         : "table";
-  const paperRoadmapMap = useMemo(() => {
-    const map = new Map<
-      string,
-      NonNullable<ReturnType<typeof findRoadmapForPaper>>
-    >();
-    for (const rm of Object.values(roadmaps)) {
-      if (rm.status !== "approved") continue;
-      const ordered = orderedNodes(rm);
-      const stageMap = new Map(rm.stages.map((s) => [s.id, s]));
-      const clusterMap = new Map((rm.clusters ?? []).map((c) => [c.id, c]));
-      ordered.forEach((node, index) => {
-        if (map.has(node.paperId)) return;
-        const stage = stageMap.get(node.stageId) ?? rm.stages[0];
-        if (!stage) return;
-        const cluster = node.clusterId
-          ? clusterMap.get(node.clusterId)
-          : undefined;
-        map.set(node.paperId, {
-          roadmap: rm,
-          node,
-          stage,
-          cluster,
-          index,
-          previous: index > 0 ? ordered[index - 1] : undefined,
-          next: index < ordered.length - 1 ? ordered[index + 1] : undefined,
-        });
-      });
-    }
-    return map;
-  }, [roadmaps]);
+  const paperRoadmapMap = useMemo(
+    () => indexRoadmapPapers(roadmaps),
+    [roadmaps],
+  );
   function approveRoadmap(next: FolderRoadmap) {
     // Non-destructive binding: NEVER mutate existing user folders or paper locations
     persistRoadmaps((old) => {
@@ -494,15 +407,16 @@ function Workspace({
   function restoreRoadmapFolders(rm: FolderRoadmap) {
     const backup = rm.reorganizationBackup;
     if (!backup) return;
-    setState((s) => {
+    updateLibrary((s) => {
       const moved = { ...s.moved };
       for (const [pid, prev] of Object.entries(backup.moved)) {
         if (prev === null) delete moved[pid];
         else moved[pid] = prev;
       }
-      const restoredPapers = [...s.added, ...(catalog?.papers ?? samples)]
-        .filter((p) => !s.removed.includes(p.id))
-        .map((p) => ({ ...p, folder: moved[p.id] ?? p.folder }));
+      const restoredPapers = libraryPapers(
+        { ...s, moved },
+        catalog?.papers ?? samples,
+      );
       const occupied = new Set(restoredPapers.map((p) => p.folder));
       const addedSet = new Set(backup.addedFolders);
       const nextFolders = s.folders.filter(
@@ -571,62 +485,9 @@ function Workspace({
     setMobileNav(false);
   }
   async function addFiles(files: File[], folder: string, openFirst = false) {
-    const items: Paper[] = [],
-      failed: { file: File; reason: string }[] = [];
-    for (const f of files) {
-      let d;
-      try {
-        if (f.size > 256 * 1024 ** 2) throw Error("文件超过 256 MB");
-        d = await parsePdf(f);
-        const metadata = await d.getMetadata().catch(() => null);
-        const info = metadata?.info as
-          { Title?: string; Author?: string } | undefined;
-        const id = crypto.randomUUID(),
-          outline = await loadOutline(d).catch(() => []);
-        const p = {
-          id,
-          title: info?.Title?.trim() || f.name.replace(/\.pdf$/i, ""),
-          authors: info?.Author?.trim() || "",
-          pages: d.numPages,
-          year: 0,
-          venue: "",
-          sourceUrl: "",
-          pdfUrl: "",
-          folder,
-          outline,
-        };
-
-        const copied = await fetch(libraryUrl(id) + "/import", {
-          method: "POST",
-          headers: {
-            "X-Reader-Action": "1",
-            "Content-Type": "application/pdf",
-          },
-          body: f,
-        });
-        if (!copied.ok) {
-          if (catalog || ![404, 503].includes(copied.status))
-            throw Error("未能保存到网站文献库，请稍后重试");
-          await fileSave(id, f);
-        }
-        items.push(p);
-      } catch (e) {
-        const reason = e instanceof Error ? e : new Error();
-        failed.push({
-          file: f,
-          reason:
-            reason.name === "PasswordException"
-              ? "文件已加密，请先解锁"
-              : reason.name === "InvalidPDFException"
-                ? "文件损坏或格式无效"
-                : reason.message || "导入失败",
-        });
-      } finally {
-        await d?.destroy().catch(() => {});
-      }
-    }
+    const { items, failed } = await importPdfs(files, folder, !!catalog);
     if (items.length) {
-      setState((s) => ({ ...s, added: [...items, ...s.added] }));
+      updateLibrary((s) => ({ ...s, added: [...items, ...s.added] }));
       setQuery("");
       resetList();
       setView(folder ? "folder:" + folder : "all");
@@ -635,78 +496,41 @@ function Workspace({
     }
     return failed;
   }
-  const desktopHandlers = useRef({
-    openSettings: () => begin("source"),
-    openImport: () => begin("import"),
-    focusSearch: () => {
-      if (location.hash) setRoute("");
-      setTimeout(() => search.current?.focus(), 50);
-    },
-    goHome: () => library("all"),
-    toggleSidebar: () => setSideFold((v) => !v),
-    importIncoming: async (files: File[], openFirst: boolean) => {
-      const targetFolder = folderView ? view.slice(7) : "";
-      const failed = await addFiles(files, targetFolder, openFirst);
-      if (failed.length) {
-        notify(failed.map((f) => f.file.name + " · " + f.reason).join("；"));
+  const onDesktopEvent = useEffectEvent(async (envelope: DesktopEvent) => {
+    if (envelope.event === "command") {
+      switch (envelope.payload?.name) {
+        case "open-settings":
+          return begin("settings");
+        case "open-import":
+          return begin("import");
+        case "focus-search":
+          if (location.hash) setRoute("");
+          setTimeout(() => search.current?.focus(), 50);
+          return;
+        case "go-home":
+          return library("all");
+        case "toggle-sidebar":
+          return setSideFold((v) => !v);
+        case "reload":
+          return window.location.reload();
       }
-    },
+    }
+    if (envelope.event !== "import-files") return;
+    const incoming = (envelope.payload?.files ?? [])
+      .map(decodeIncomingFile)
+      .filter((f): f is File => f !== null);
+    if (!incoming.length) return;
+    const failed = await addFiles(
+      incoming,
+      folderView ? view.slice(7) : "",
+      envelope.payload?.openFirst !== false,
+    );
+    if (failed.length)
+      notify(failed.map((f) => f.file.name + " · " + f.reason).join("；"));
   });
   useEffect(() => {
-    desktopHandlers.current = {
-      openSettings: () => begin("source"),
-      openImport: () => begin("import"),
-      focusSearch: () => {
-        if (location.hash) setRoute("");
-        setTimeout(() => search.current?.focus(), 50);
-      },
-      goHome: () => library("all"),
-      toggleSidebar: () => setSideFold((v) => !v),
-      importIncoming: async (files: File[], openFirst: boolean) => {
-        const targetFolder = folderView ? view.slice(7) : "";
-        const failed = await addFiles(files, targetFolder, openFirst);
-        if (failed.length) {
-          notify(failed.map((f) => f.file.name + " · " + f.reason).join("；"));
-        }
-      },
-    };
-  });
-  useEffect(() => {
-    if (!ready) return;
-    return subscribeDesktopEvents((envelope) => {
-      if (envelope.event === "command") {
-        switch (envelope.payload?.name) {
-          case "open-settings":
-            desktopHandlers.current.openSettings();
-            break;
-          case "open-import":
-            desktopHandlers.current.openImport();
-            break;
-          case "focus-search":
-            desktopHandlers.current.focusSearch();
-            break;
-          case "go-home":
-            desktopHandlers.current.goHome();
-            break;
-          case "toggle-sidebar":
-            desktopHandlers.current.toggleSidebar();
-            break;
-          case "reload":
-            window.location.reload();
-            break;
-        }
-      } else if (envelope.event === "import-files") {
-        const incoming = (envelope.payload?.files ?? [])
-          .map(decodeIncomingFile)
-          .filter((f): f is File => f !== null);
-        if (incoming.length) {
-          void desktopHandlers.current.importIncoming(
-            incoming,
-            envelope.payload?.openFirst !== false,
-          );
-        }
-      }
-    });
+    if (ready)
+      return subscribeDesktopEvents((event) => void onDesktopEvent(event));
   }, [ready]);
   function rowMenu(p: Paper) {
     return (
@@ -947,7 +771,7 @@ function Workspace({
               <button
                 className="side-toggle"
                 aria-label={sideFold ? "展开导航" : "收起导航"}
-                onClick={() => setSideFold(!sideFold)}
+                onClick={() => setSideFold((active) => !active)}
               >
                 <ChevronRight />
               </button>
@@ -1024,13 +848,7 @@ function Workspace({
               starred={state.stars.includes(paper.id)}
               toggleStar={() => star(paper)}
               savePage={(n) =>
-                setState((s) => ({
-                  ...s,
-                  visits: {
-                    ...s.visits,
-                    [paper.id]: { page: n, time: Date.now() },
-                  },
-                }))
+                updateLibrary((s) => recordVisit(s, paper.id, n))
               }
               notify={notify}
               roadmapContext={paperRoadmapMap.get(paper.id) ?? null}
@@ -1609,7 +1427,7 @@ function Workspace({
           }}
         />
       )}
-      {(dialog === "settings" || dialog === "source") && (
+      {dialog === "settings" && (
         <SettingsModal
           initialTab={settingsTab}
           source={source}
@@ -1650,14 +1468,14 @@ function Workspace({
                   setFolderError("请输入未使用的文件夹名称。");
                   return;
                 }
-                setState((s) => ({
+                updateLibrary((s) => ({
                   ...s,
                   folders: Array.from(new Set([...s.folders, name])),
                 }));
                 library("folder:" + name);
               } else {
                 const ids = target ? [target.id] : selected;
-                setState((s) => ({
+                updateLibrary((s) => ({
                   ...s,
                   moved: {
                     ...s.moved,
@@ -1724,17 +1542,7 @@ function Workspace({
                 onClick={() => {
                   const id = target.id;
                   setOpenIds((old) => old.filter((x) => x !== id));
-                  setState((s) => {
-                    const visits = { ...s.visits };
-                    delete visits[id];
-                    return {
-                      ...s,
-                      removed: [...s.removed, id],
-                      added: s.added.filter((p) => p.id !== id),
-                      stars: s.stars.filter((x) => x !== id),
-                      visits,
-                    };
-                  });
+                  updateLibrary((s) => removePaper(s, id));
                   fileRemove(id).catch(() => {});
                   setDialog("");
                   notify("文献已移除");

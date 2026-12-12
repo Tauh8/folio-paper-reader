@@ -5,6 +5,7 @@ import {
   computeReorganizationPlan,
   findRoadmapForFolder,
   findRoadmapForPaper,
+  indexRoadmapPapers,
   normalizeRoadmap,
   roadmapToMarkdown,
   stageFolderPath,
@@ -152,4 +153,22 @@ test("roadmapToMarkdown exports structured reading guide", () => {
   assert.ok(md.includes("Attention Is All You Need"));
   assert.ok(md.includes("## 1. "));
   assert.ok(md.includes("### #01 "));
+});
+
+test("the library and reader agree when multiple plans contain a paper", () => {
+  const plan = buildFallbackRoadmap("First", samplePapers, {});
+  const first = { ...plan, status: "approved" };
+  const other = {
+    ...first,
+    folder: "Second",
+    nodes: [...first.nodes].reverse(),
+  };
+  const store = { draft: plan, first, other };
+  const byPaper = indexRoadmapPapers(store);
+  assert.equal(byPaper.size, samplePapers.length);
+  for (const p of samplePapers) {
+    const position = byPaper.get(p.id);
+    assert.equal(position.roadmap, first);
+    assert.deepEqual(position, findRoadmapForPaper(store, p.id));
+  }
 });

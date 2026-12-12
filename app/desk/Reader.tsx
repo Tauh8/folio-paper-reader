@@ -27,26 +27,27 @@ import {
   Compass,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
-import { type Paper, type Source, engineName, openPdf } from "./data";
+import { type Paper, type Source, engineName } from "./data";
+import { openPdf } from "./pdfDocument";
 import { useSelectionTranslation } from "./useSelectionTranslation";
 import PdfPage, { type ReaderNavigation } from "./PdfPage";
+import type { PageStatus } from "./selectionLayer";
 import OriginalExcerpt from "./OriginalExcerpt";
 import AssistantChat from "./AssistantChat";
 import Markdown from "./Markdown";
 import PaperMarks, { type MarkApi } from "./PaperMarks";
 import { segments } from "./marks";
 import type { Excerpt } from "./selection";
-import type { FolderRoadmap, RoadmapNode, RoadmapStage } from "./roadmap";
+import type { RoadmapPosition } from "./roadmap";
 import { PRIORITY_LABELS, ROLE_LABELS } from "./roadmap";
 import { isDesktopShell, postDesktopMessage } from "../../lib/desktop-bridge";
-export type ReaderRoadmapContext = {
-  roadmap: FolderRoadmap;
-  node: RoadmapNode;
-  stage: RoadmapStage;
-  index: number;
-  previous?: RoadmapNode;
-  next?: RoadmapNode;
-};
+const pageLabels = {
+  empty: "本页没有可选择的文本",
+  original: "原始文本顺序",
+  columns: "已识别双栏排版",
+  body: "按版面顺序提取文本",
+} satisfies Record<PageStatus["mode"], string>;
+
 type Props = {
   paper: Paper;
   savedPage: number;
@@ -58,7 +59,7 @@ type Props = {
   showFolder: () => void;
   savePage: (n: number) => void;
   notify: (s: string) => void;
-  roadmapContext?: ReaderRoadmapContext | null;
+  roadmapContext?: RoadmapPosition | null;
   onOpenRoadmap?: (folder: string, paperId: string) => void;
   onOpenPaperById?: (paperId: string) => void;
 };
@@ -142,8 +143,7 @@ function PdfReader({
     [aside, setAside] = useState(true),
     [mobilePanel, setMobilePanel] = useState(initialTab === "ask"),
     [tab, setTab] = useState<"translate" | "ask" | "info">(initialTab),
-    [columns, setColumns] = useState(false),
-    [hasText, setHasText] = useState(true);
+    [layout, setLayout] = useState<PageStatus | null>(null);
   const [excerpt, setExcerpt] = useState<Excerpt>({
     text: "",
     runs: [],
@@ -325,7 +325,7 @@ function PdfReader({
               className={"tool " + (outline ? "active" : "")}
               aria-label="文献大纲"
               title="文献大纲"
-              onClick={() => setOutline(!outline)}
+              onClick={() => setOutline((active) => !active)}
             >
               <PanelLeft />
             </button>
@@ -411,7 +411,7 @@ function PdfReader({
               className={"tool smart " + (smart ? "active" : "")}
               title="自动识别左右栏并合并断行"
               aria-pressed={smart}
-              onClick={() => setSmart(!smart)}
+              onClick={() => setSmart((active) => !active)}
             >
               <Columns2 />
               <span>双栏优化</span>
@@ -430,7 +430,7 @@ function PdfReader({
               onClick={() => {
                 if (window.innerWidth <= 800) {
                   showPanel();
-                } else setAside(!aside);
+                } else setAside((active) => !active);
               }}
             >
               <PanelRight />
@@ -439,6 +439,7 @@ function PdfReader({
           {doc ? (
             <PdfPage
               doc={doc}
+              pid={paper.id}
               pdfUrl={paper.pdfUrl}
               start={page}
               smart={smart}
@@ -451,10 +452,7 @@ function PdfReader({
                 setPageField(String(n));
                 savePage(n);
               }}
-              onLayout={(c, t) => {
-                setColumns(c);
-                setHasText(t);
-              }}
+              onLayout={setLayout}
             />
           ) : (
             <div className="load-paper">
@@ -573,13 +571,8 @@ function PdfReader({
               </div>
             )}
             <span>
-              {!hasText
-                ? "本页没有可选择的文本"
-                : smart
-                  ? columns
-                    ? "已识别双栏排版"
-                    : "按版面顺序提取文本"
-                  : "原始文本顺序"}
+              {layout?.recognized && "本地 OCR · "}
+              {layout ? pageLabels[layout.mode] : "正在解析页面…"}
             </span>
           </footer>
         </section>
@@ -965,9 +958,8 @@ function PdfReader({
             <button className="panel-engine" onClick={settings}>
               <Zap />
               <span>
-                {tab === "ask"
-                  ? "DeepSeek Harness · Flash"
-                  : engineName(source)}
+                {tab === "ask" ? "Folio · " : ""}
+                {engineName(source)}
               </span>
               <Settings2 />
             </button>

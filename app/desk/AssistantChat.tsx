@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import { readLocal, saveLocal } from "./data";
 import Markdown from "./Markdown";
-import { libraryUrl, type Segment } from "./marks";
+import { libraryUrl } from "./libraryApi";
+import type { Segment } from "./marks";
 
 import { followAnswer, RequestError } from "./chatStream";
 import { mergeTurn, type Entry } from "./chatHistory";

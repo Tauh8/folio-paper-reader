@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   Compass,
@@ -16,6 +16,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { version } from "../../package.json";
+import { Dialog } from "./Dialogs";
 import { defaultSource, type Source } from "./data";
 import type { FolderRoadmap } from "./roadmap";
 
@@ -90,7 +92,6 @@ export default function SettingsModal({
   notify: (msg: string) => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
 
   // Model / Translation source form state
@@ -110,12 +111,6 @@ export default function SettingsModal({
   const [installingTarget, setInstallingTarget] = useState("");
   const [showSkillPreview, setShowSkillPreview] = useState(false);
   const [refreshingLib, setRefreshingLib] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    el?.showModal();
-    return () => el?.close();
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -141,7 +136,10 @@ export default function SettingsModal({
     };
   }, []);
 
-  const retained = source.kind === "custom" && source.base === base.trim();
+  const retained =
+    source.configured &&
+    source.kind === "custom" &&
+    source.base === base.trim();
 
   async function saveSource(e: React.FormEvent) {
     e.preventDefault();
@@ -235,27 +233,7 @@ export default function SettingsModal({
   const roadmapsWithBackup = roadmaps.filter((r) => !!r.reorganizationBackup);
 
   return (
-    <dialog
-      ref={ref}
-      className="settings-modal"
-      aria-label="系统设置"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === ref.current) {
-          const b = ref.current!.getBoundingClientRect();
-          if (
-            e.clientX < b.left ||
-            e.clientX > b.right ||
-            e.clientY < b.top ||
-            e.clientY > b.bottom
-          )
-            onClose();
-        }
-      }}
-    >
+    <Dialog className="settings-modal" title="系统设置" onClose={onClose}>
       <div className="settings-shell">
         <aside className="settings-rail" aria-label="设置分类">
           <div className="settings-rail-head">
@@ -300,7 +278,10 @@ export default function SettingsModal({
                   <button
                     type="button"
                     className={kind === "deepseek" ? "active" : ""}
-                    onClick={() => setKind("deepseek")}
+                    onClick={() => {
+                      setKind("deepseek");
+                      setApiKey("");
+                    }}
                   >
                     <Zap size={14} />
                     DeepSeek 官方
@@ -308,22 +289,43 @@ export default function SettingsModal({
                   <button
                     type="button"
                     className={kind === "custom" ? "active" : ""}
-                    onClick={() => setKind("custom")}
+                    onClick={() => {
+                      setKind("custom");
+                      setApiKey("");
+                    }}
                   >
                     自定义兼容接口
                   </button>
                 </div>
 
                 {kind === "deepseek" ? (
-                  <div className="settings-info-row">
-                    <div>
-                      <strong>DeepSeek V4.1 Flash</strong>
-                      <small>{defaultSource.model} · 快速低延迟模式</small>
+                  <div className="settings-form-fields">
+                    <div className="settings-info-row">
+                      <div>
+                        <strong>DeepSeek API</strong>
+                        <small>
+                          {source.kind === "deepseek"
+                            ? source.model
+                            : defaultSource.model}
+                        </small>
+                      </div>
+                      {source.kind === "deepseek" && source.configured && (
+                        <span className="settings-status-pill ok">
+                          <Check size={12} />
+                          已配置
+                        </span>
+                      )}
                     </div>
-                    <span className="settings-status-pill ok">
-                      <Check size={12} />
-                      已启用
-                    </span>
+                    <label className="settings-field">
+                      <span>API Key</span>
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        placeholder="留空沿用已有的 DeepSeek 密钥"
+                      />
+                    </label>
                   </div>
                 ) : (
                   <div className="settings-form-fields">
@@ -333,6 +335,7 @@ export default function SettingsModal({
                           key={p.id}
                           type="button"
                           onClick={() => {
+                            setApiKey("");
                             setBase(p.base);
                             setModel(p.model);
                           }}
@@ -347,7 +350,10 @@ export default function SettingsModal({
                         required
                         type="url"
                         value={base}
-                        onChange={(e) => setBase(e.target.value)}
+                        onChange={(e) => {
+                          setBase(e.target.value);
+                          setApiKey("");
+                        }}
                         placeholder="https://api.openai.com/v1"
                       />
                     </label>
@@ -380,7 +386,7 @@ export default function SettingsModal({
 
                 <p className="settings-hint">
                   <ShieldCheck size={14} />
-                  API Key 仅保存在本机服务配置中，不会上传到第三方服务器。
+                  桌面版将密钥保存在本机，仅向选定的模型接口发送密钥和本次任务所需的内容。
                 </p>
 
                 {sourceErr && (
@@ -608,7 +614,7 @@ export default function SettingsModal({
                     <strong>应用版本</strong>
                     <small>Folio Paper Reader · macOS 原生桌面工作台</small>
                   </div>
-                  <span className="settings-mono">v0.3.0</span>
+                  <span className="settings-mono">v{version}</span>
                 </div>
                 <div className="settings-row">
                   <div>
@@ -638,6 +644,6 @@ export default function SettingsModal({
           )}
         </section>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

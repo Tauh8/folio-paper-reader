@@ -18,7 +18,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_BUNDLE="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 DMG_PATH="$2"
-VERSION="${3:-0.3.0}"
+VERSION="${3:-0.4.0}"
 
 APP_FILE="$(basename "${APP_BUNDLE}")"
 APP_NAME="${APP_FILE%.app}"

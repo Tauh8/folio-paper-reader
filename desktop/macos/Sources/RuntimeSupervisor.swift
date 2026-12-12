@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 struct RuntimeCheckItem {
     let label: String
@@ -78,7 +77,7 @@ final class RuntimeSupervisor {
             attemptId: attemptId
         )
 
-        // Fast-path: attach directly if both web + library backend are already healthy on the local port.
+        // Fast-path: attach directly if the Rust service is already healthy on the local port.
         if probeHealthy(url: envConfig.healthURL, timeout: 0.25) {
             ownsProcess = false
             emit(.ready(url: envConfig.webURL, attachedExisting: true), attemptId: attemptId)
@@ -101,53 +100,6 @@ final class RuntimeSupervisor {
             return
         }
 
-        let bundledPython = runtime.rootURL.appendingPathComponent("python/bin/python3").path
-        let venvPython = runtime.rootURL.appendingPathComponent(".venv-reader/bin/python").path
-        let pythonPath: String?
-        if FileManager.default.isExecutableFile(atPath: bundledPython) {
-            pythonPath = bundledPython
-        } else if FileManager.default.isExecutableFile(atPath: venvPython) {
-            pythonPath = venvPython
-        } else {
-            pythonPath = config.findExecutable(named: ["python3.12", "python3"], runtimeRoot: runtime.rootURL)
-        }
-
-        let bundledNode = runtime.rootURL.appendingPathComponent("bin/node").path
-        let nodePath: String?
-        if FileManager.default.isExecutableFile(atPath: bundledNode) {
-            nodePath = bundledNode
-        } else {
-            nodePath = config.findExecutable(named: ["node"], runtimeRoot: runtime.rootURL)
-        }
-
-        guard let python = pythonPath, nodePath != nil else {
-            let checks = buildDiagnosticChecks(runtime: runtime, envConfig: envConfig)
-            emit(
-                .error(
-                    headline: "缺少 Python 3.12 或 Node.js 22+ 运行环境",
-                    detail: "Folio 本地文献服务需要 Python 3.12 与 Node.js 22.13+。",
-                    checks: checks,
-                    logs: logLines,
-                    setupCommand: defaultSetupCommand()
-                ),
-                attemptId: attemptId
-            )
-            return
-        }
-
-        // Initialize FOLIO_HOME/reader.env if missing.
-        if !FileManager.default.fileExists(atPath: config.envFileURL.path) {
-            emit(
-                .starting(
-                    headline: "正在初始化文献库配置",
-                    detail: "创建 \(config.envFileURL.path)",
-                    logs: logLines
-                ),
-                attemptId: attemptId
-            )
-            runOneShotInit(python: python, runtime: runtime)
-        }
-
         let refreshedEnv = config.loadEnvConfig()
         emit(
             .starting(
@@ -158,7 +110,7 @@ final class RuntimeSupervisor {
             attemptId: attemptId
         )
 
-        guard launchManagedFolio(python: python, runtime: runtime) else {
+        guard launchManagedFolio(runtime: runtime) else {
             let checks = buildDiagnosticChecks(runtime: runtime, envConfig: refreshedEnv)
             emit(
                 .error(
@@ -173,7 +125,7 @@ final class RuntimeSupervisor {
             return
         }
 
-        // Poll until both web server and Python library service report healthy on /api/library/catalog.
+        // Poll until the Rust service responds on /api/health.
         let deadline = Date().addingTimeInterval(45.0)
         while Date() < deadline {
             if attemptId != activeAttemptId { return }
@@ -202,80 +154,13 @@ final class RuntimeSupervisor {
         )
     }
 
-    private func runOneShotInit(python: String, runtime: RuntimeCandidate) {
-        // Fast native initialization avoids spawning an extra Python interpreter on first launch.
-        if createEnvFileNatively(runtime: runtime) {
-            return
-        }
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: python)
-        proc.arguments = ["scripts/folio.py", "init"]
-        proc.currentDirectoryURL = runtime.rootURL
-        proc.environment = config.augmentedEnvironment(runtimeRoot: runtime.rootURL)
-        try? proc.run()
-        proc.waitUntilExit()
-
-        // Enable desktop actions by default when initialized from Folio.app.
-        if var text = try? String(contentsOf: config.envFileURL, encoding: .utf8),
-           text.contains("READER_DESKTOP=0")
-        {
-            text = text.replacingOccurrences(of: "READER_DESKTOP=0", with: "READER_DESKTOP=1")
-            try? text.write(to: config.envFileURL, atomically: true, encoding: .utf8)
-        }
-    }
-
-    private func createEnvFileNatively(runtime: RuntimeCandidate) -> Bool {
-        var randomBytes = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, randomBytes.count, &randomBytes) == errSecSuccess else {
-            return false
-        }
-        let token = Data(randomBytes)
-            .base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-
-        let templateURL = runtime.rootURL.appendingPathComponent("config/reader.env.example")
-        var content: String
-        if let template = try? String(contentsOf: templateURL, encoding: .utf8) {
-            content = template
-                .replacingOccurrences(of: "READER_SERVICE_TOKEN=\n", with: "READER_SERVICE_TOKEN=\(token)\n")
-                .replacingOccurrences(of: "READER_DESKTOP=0", with: "READER_DESKTOP=1")
-        } else {
-            content = """
-            READER_SERVICE_TOKEN=\(token)
-            READER_SERVICE_URL=http://127.0.0.1:17322
-            FOLIO_PORT=17321
-            DEEPSEEK_API_KEY=
-            READER_ASSISTANT_MODEL=deepseek-flash
-            READER_DESKTOP=1
-            """
-        }
-
-        let fm = FileManager.default
-        guard let data = content.data(using: .utf8) else { return false }
-        if fm.fileExists(atPath: config.envFileURL.path) {
-            return true
-        }
-        return fm.createFile(
-            atPath: config.envFileURL.path,
-            contents: data,
-            attributes: [.posixPermissions: 0o600]
-        )
-    }
-
-    private func launchManagedFolio(python: String, runtime: RuntimeCandidate) -> Bool {
+    private func launchManagedFolio(runtime: RuntimeCandidate) -> Bool {
         terminateManagedProcessSync()
         logLines.removeAll()
         prepareLogFile()
 
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: python)
-        var args = ["scripts/folio.py", "start"]
-        if runtime.isCheckout {
-            args.append("--checkout")
-        }
-        proc.arguments = args
+        proc.executableURL = runtime.rootURL.appendingPathComponent("bin/folio")
         proc.currentDirectoryURL = runtime.rootURL
         proc.environment = config.augmentedEnvironment(runtimeRoot: runtime.rootURL)
 
@@ -293,7 +178,7 @@ final class RuntimeSupervisor {
 
         do {
             try proc.run()
-            // Isolate into its own process group so shutdown terminates both Python and wrangler cleanly.
+            // Isolate into its own process group so shutdown terminates the service and optional OCR process cleanly.
             _ = setpgid(proc.processIdentifier, proc.processIdentifier)
             managedProcess = proc
             managedPGID = proc.processIdentifier
@@ -385,8 +270,10 @@ final class RuntimeSupervisor {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
 
-        let task = session.dataTask(with: req) { _, response, error in
-            if error == nil, let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+        let task = session.dataTask(with: req) { data, response, error in
+            if error == nil, let http = response as? HTTPURLResponse, http.statusCode == 200,
+               let data, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               body["backend"] as? String == "folio-rust" {
                 healthy = true
             }
             semaphore.signal()
@@ -398,8 +285,6 @@ final class RuntimeSupervisor {
     }
 
     private func buildDiagnosticChecks(runtime: RuntimeCandidate?, envConfig: FolioEnvConfig) -> [RuntimeCheckItem] {
-        let python = config.findExecutable(named: ["python3.12", "python3"], runtimeRoot: runtime?.rootURL)
-        let node = config.findExecutable(named: ["node"], runtimeRoot: runtime?.rootURL)
         let envExists = FileManager.default.fileExists(atPath: config.envFileURL.path)
 
         return [
@@ -415,26 +300,16 @@ final class RuntimeSupervisor {
             ),
             RuntimeCheckItem(
                 label: "运行时来源",
-                value: runtime.map { "\($0.label) (\($0.rootURL.lastPathComponent))" } ?? "未检测到 dist/server/wrangler.json",
+                value: runtime.map { "\($0.label) (\($0.rootURL.lastPathComponent))" } ?? "未检测到 Folio Rust 服务、PDFium 或前端资源",
                 ok: runtime != nil
-            ),
-            RuntimeCheckItem(
-                label: "Python",
-                value: python ?? "未找到 python3.12",
-                ok: python != nil
-            ),
-            RuntimeCheckItem(
-                label: "Node.js",
-                value: node ?? "未找到 node",
-                ok: node != nil
             ),
         ]
     }
 
     private func defaultSetupCommand() -> String {
         if let repo = config.manifest?.checkoutRoot, !repo.isEmpty {
-            return "cd \"\(repo)\" && python3.12 scripts/folio.py init && python3.12 scripts/folio.py install v\(AppConfig.appVersion)"
+            return "cd \"\(repo)\" && npm ci && npm run desktop:build"
         }
-        return "git clone https://github.com/Tauh8/folio-paper-reader.git && cd folio-paper-reader && python3.12 scripts/folio.py init && python3.12 scripts/folio.py install v\(AppConfig.appVersion)"
+        return "npm ci && npm run desktop:macos:release"
     }
 }

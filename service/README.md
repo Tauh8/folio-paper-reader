@@ -6,21 +6,20 @@
 
 | reader.env 设置 | 用途 |
 | --- | --- |
-| READER_SERVICE_TOKEN | 网站访问本地文献服务的随机令牌。 |
-| READER_SERVICE_URL | 文献服务回环地址，默认 http://127.0.0.1:17322。启动器会同步配置 SDK 的内部回调地址。 |
-| FOLIO_PORT | 网站端口，默认 17321。 |
-| DEEPSEEK_API_KEY | 内置翻译和阅读助手的服务端凭据。可留空以使用文献管理和批注。 |
-| READER_ASSISTANT_MODEL | 问答模型，默认 deepseek-flash。自定义翻译源在网站中配置。 |
-| READER_DESKTOP | 个人桌面设为 1 可打开系统阅读器及文件管理器。服务器使用 0，提供浏览器打开、下载与文件夹定位。 |
-| READER_IMPORT_SOURCE | 旧桌面导入来源的绝对路径；桌面模式可从网站打开对应原件。批注写入网站库的副本。 |
+| FOLIO_PORT | Rust 服务绑定 127.0.0.1，默认端口 17321。 |
+| FOLIO_MODEL_BASE、FOLIO_MODEL、FOLIO_MODEL_KEY | 兼容 Chat Completions 的接口根地址、模型标识和密钥。支持在本机配置回环地址。 |
+| DEEPSEEK_API_KEY、READER_ASSISTANT_MODEL | 保留原有的直连 API 配置。设置自定义地址后不会复用原服务的密钥。 |
+| READER_DESKTOP | 设为 1 可调起系统阅读器和文件管理器。 |
+| READER_IMPORT_SOURCE | 可选的原件目录。批注写入库内副本。 |
+| READER_SERVICE_TOKEN、READER_SERVICE_URL | 保留给旧 Web 部署。桌面端只使用一个端口。 |
 
-`library` 存放 PDF 和导入的目录索引，`state` 存放首次批注前备份，`releases` 存放按 Git 提交隔离的代码、依赖和构建产物。升级请保留数据根目录及浏览器站点数据。停机备份时复制整个数据根目录和原浏览器配置；`reader.env` 包含私密凭据。
+桌面端以 `library` 目录保存 PDF、版面和索引。首次修改前的原始 PDF 位于 `state/originals`。阅读卡片位于 `state/cards`。设置面板保存的密钥位于权限为 0600 的 `state/model.json`，优先于环境配置。它是本机明文文件，请保护该目录和备份。旧网页加密 Cookie 内的自定义密钥需要在新桌面端重新输入。
 
-## Linux 与远程访问
+## 本机运行
 
-使用带 glibc 的 Linux、Python 3.12、Node.js 22.13+（22.x）和 Git。官方 Harness 的 Linux wheel 支持 manylinux_2_28 的 x86_64 和 ARM64。安装命令与首页相同。已有进程占用端口时，可使用另一个 `FOLIO_HOME` 并在其配置中修改两个端口。
+先从工作区根目录运行 `npm ci` 和 `npm run desktop:build`，随后运行 `npm run desktop:start`。桌面端由 Swift 直接启动同一个 Rust 二进制。应用在本机使用，无须再启动内部模型代理或工具回调服务。技术细节见 [Folio Harness](../backend/README.md)。
 
-服务默认在 127.0.0.1 上运行。对外访问时，在网站端口前配置 HTTPS 和单用户身份验证。反向代理关闭响应缓冲（Nginx 使用 `proxy_buffering off`），并把读取超时设得足够长以支持流式回答。内部文献服务仅供同机网站及单次 Harness 会话调用。每轮使用 sdk-minimal，会话工具包含论文读取、搜索及按权限开放的批注。
+旧 Python 服务保留文献接口及回归测试，问答迁移到了 Rust。可选 Web Worker 代理文献时，将该 Worker 的 `READER_SERVICE_URL` 指向 Rust 的 `http://127.0.0.1:17321/api/library`，并设置与本机一致的 `READER_SERVICE_TOKEN`。这要求 Worker 与服务位于同一台机器。独立网页的模型设置与桌面端各自保存。
 
 ## 从现有安装迁移
 
@@ -41,11 +40,11 @@ python3.12 scripts/folio.py install "$revision"
 python3.12 scripts/folio.py status
 ~~~
 
-安装器从选定提交导出源码，在单独目录校验 Python 依赖哈希、执行 npm ci、静态检查、测试和生产构建，再用临时空文献库检查两个服务能否启动。成功后原子切换版本记录，**下一次启动**使用新版本。正在进行的阅读会话可先结束，再停止旧进程并重新运行 `start`。失败的安装会保留之前的版本选择。
+安装器从包含 Rust 工程的提交导出源码，在单独目录执行 npm ci、静态检查、Rust 测试和生产构建，再用临时文献库验证服务能否启动。成功后原子切换版本记录，**下一次启动**使用新版本。正在进行的阅读会话可先结束，再停止旧进程并重新运行 `start`。失败的安装会保留之前的版本选择。
 
 ~~~sh
 python3.12 scripts/folio.py rollback
 python3.12 scripts/folio.py start
 ~~~
 
-回退会选回上一次通过检查的代码版本。两个版本共享同一份文献和配置。将来如有数据格式变化，发布说明应附迁移和数据恢复方法。
+回退会选回上一次通过检查的代码版本。当前启动器仅运行带 Rust 后端的版本。两个版本共享同一份文献和配置。将来如有数据格式变化，发布说明应附迁移和数据恢复方法。

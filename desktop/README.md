@@ -24,7 +24,7 @@ desktop/
 │       ├── make_icon.swift         # CoreGraphics 实时渲染 10 档 Retina PNG -> AppIcon.icns
 │       ├── make_dmg_background.swift # CoreGraphics 渲染 1x+2x Retina DMG 安装页背景图 (.tiff)
 │       ├── write_dmg_dsstore.py    # 零依赖生成规范 .DS_Store（窗口尺寸、背景图与图标坐标）
-│       ├── bundle_runtime.sh       # 打包精简便携 Python 3.12 + Node 22 + dist/ 独立运行时
+│       ├── bundle_runtime.sh       # 打包本机 Rust 服务、PDFium、静态客户端和许可证
 │       ├── create_dmg.sh           # 组装自定义卷标图标 + 拖拽安装布局的 ULMO (LZMA) DMG
 │       └── build.sh                # 零 Xcode 工程一键构建脚本（支持轻量壳与自包含独立包）
 └── windows/                        # Windows 预留原生架构 (Win32 C++20 + Edge WebView2)
@@ -39,24 +39,25 @@ desktop/
 ## 为什么采用这套架构？
 
 1. **极小体积**：macOS 仅调用系统内置 `Cocoa`、`WebKit`、`UniformTypeIdentifiers`，`swiftc -O` 编译为单个原生二进制，整包（含 10 档 Retina 图标）仅约 **1–2 MB**。
-2. **完整还原**：WKWebView 直连本机 `http://127.0.0.1:<FOLIO_PORT>`，完整保留 PDF.js Worker、ONNX 版面分析、KaTeX 公式、Mermaid 图表、SSE 流式翻译/问答、IndexedDB/LocalStorage 同源存储与 FastAPI 原生 PDF 批注引擎。
+2. WKWebView 直连本机 `http://127.0.0.1:<FOLIO_PORT>`，完整保留 PDF.js Worker、ONNX 版面分析、KaTeX 公式、Mermaid 图表、SSE 翻译和 NDJSON 问答、IndexedDB/LocalStorage 同源存储与 Rust 原生 PDF 批注引擎。
 3. **原生桌面体验**：
    - 无边框一体化标题栏，交通灯按钮精准居中对齐 Folio 49px 顶栏，全屏时自动复位。
    - 完整实现 `WKUIDelegate`（原生 `NSOpenPanel` 导入 PDF、`NSAlert`、外链跳转默认浏览器）与 `WKDownloadDelegate`（原生 `NSSavePanel` 保存含批注 PDF）。
    - 支持 Finder「打开方式 -> Folio」、拖入窗口/Dock 图标导入 PDF、`Cmd+O` 导入、`Cmd+,` 打开翻译源设置、`Cmd+K` 搜索、`Cmd+P` 原生打印。
    - 智能服务托管：若本机 Folio 已运行则毫秒级直接附着；未运行时自动启动并在退出应用时按进程组干净回收，无僵尸进程残留。
-4. **跨平台扩展性**：macOS 与 Windows 共用同一份 `bridge-protocol.json` 与 `lib/desktop-bridge.ts`，后续在 Windows 上只需补全 `desktop/windows/src/main.cpp` 的 WebView2 绑定即可共享全部前端交互与标题栏适配。
+4. macOS 与 Windows 共用 `bridge-protocol.json` 和 `lib/desktop-bridge.ts`。Windows 工程仍需完成 WebView2 和服务进程托管。
 
 ## 快速构建 macOS 应用
 
-不依赖 Xcode 工程文件，仅需系统自带 Swift 工具链（Command Line Tools）：
+构建需要 Swift 工具链、Rust 1.91+、Node.js 22.13+、npm 和带 pip 的 Python 3。请在对应架构的 macOS 主机上构建。
 
 ```sh
-# 1. 快速构建 desktop/build/Folio.app（约 2–4 秒）
+# 1. 构建带 Rust 服务的 desktop/build/Folio.app
+npm ci
 npm run desktop:macos
 
 # 2. 同时重新构建前端并安装到 /Applications/Folio.app
-bash desktop/macos/Scripts/build.sh --build-web --install
+npm run desktop:macos:install
 
 # 3. 构建独立分发镜像 Folio.dmg（内置运行时，ULMO 压缩）
 bash desktop/macos/Scripts/build.sh --build-web --release --bundle-runtime --dmg

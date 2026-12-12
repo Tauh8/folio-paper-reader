@@ -5,4 +5,4 @@ extend-exclude = ["work", "dist", "outputs", ".venv-reader", ".folio"]
 select = ["E4", "E7", "E9", "F", "I"]
 
 [lint.isort]
-known-first-party = ["assistant", "chat_stream", "library", "margin_notes", "mark_models", "pdf_annotations", "pdf_geometry", "pdf_text", "pdf_test_helpers", "roadmap_agents", "skill_api"]
+known-first-party = ["chat_stream", "library", "margin_notes", "mark_models", "page_ocr", "pdf_annotations", "pdf_geometry", "pdf_text", "pdf_test_helpers", "roadmap_agents", "skill_api"]

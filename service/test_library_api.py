@@ -68,6 +68,17 @@ class LibraryApiTests(unittest.TestCase):
         self.assertIn("attachment", export.headers["content-disposition"])
         self.assertEqual(export.content, source)
 
+    def test_ocr_reads_the_requested_library_page_without_rewriting_it(self):
+        source = self.pdf("Paper")
+        self.assertEqual(self.upload(source).status_code, 200)
+        lines = [["Paper", 0.12, 0.08, 0.25, 0.1]]
+        with patch("app.recognize_page", return_value=lines) as recognize:
+            self.assertEqual(self.client.post("/papers/missing/ocr/1").status_code, 404)
+            response = self.client.post(self.url + "/ocr/1")
+            self.assertEqual(response.json(), lines)
+            recognize.assert_called_once_with(self.uploads / "test.pdf", 1)
+        self.assertEqual(self.client.get(self.url + "/file").content, source)
+
     def test_two_readers_edit_delete_and_repeat_import_after_annotation(self):
         source = self.pdf("paper with notes")
         self.assertEqual(self.upload(source).status_code, 200)

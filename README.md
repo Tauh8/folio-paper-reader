@@ -3,7 +3,7 @@
 > 面向双栏学术论文的自托管桌面 & Web 论文工作台 —— 跨栏划词翻译、原生 PDF 批注、多 Agent 研究路线图、macOS 原生桌面端，以及开放给外部 AI 工具的 Agent Skill。
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-0f6b54.svg)
-![Version](https://img.shields.io/badge/Version-0.3.0-111827.svg)
+![Version](https://img.shields.io/badge/Version-0.4.0-111827.svg)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows%20(preview)-475569.svg)
 
 ## 快速了解 Folio
@@ -18,6 +18,8 @@
 
 ### 1. 从一栏读到下一栏（双栏精准划词与流式翻译）
 连续滚动与触控板缩放时，选区严格沿论文阅读顺序衔接，智能识别图注、页脚与跨栏断行。原文保留公式和字体信息，支持**通用翻译**与**学术术语翻译**流式返回；在译文中选中任意一句即可反向高亮定位回 PDF 原文。
+
+没有文字层或只能提取页码时，文献服务会尝试用本机的 Tesseract 识别当前页。需要服务进程能在 `PATH` 中找到 `tesseract`，并安装英文语言包。识别结果仅用于阅读，原 PDF 保持不变。页脚显示「本地 OCR」时，请对照页面核对公式和专有名词。要选取被过滤的图表文字，可关闭「双栏优化」。
 
 ![在左栏末段按下鼠标，拖到右栏，查看同一段的流式译文](docs/media/column-translation.gif)
 
@@ -40,7 +42,7 @@
 内置标准 Agent Skill（[skills/folio-paper-manager/SKILL.md](skills/folio-paper-manager/SKILL.md)）与本机回环 HTTP API（`/api/library/skill/*`），让 **Claude Code、Codex、Cursor、Gemini CLI、Antigravity** 等外部 AI 工具直接替你从 arXiv / URL 下载论文、解析元数据、去重入库并按目录整理，切回 Folio 自动实时同步。在 **系统设置（`⌘,`）→ 外部 AI Skill** 中可一键安装、复制或下载。
 
 ### 6. 原生 macOS 桌面应用 & Windows 打包架构
-采用「原生 Swift + AppKit / WKWebView 轻量外壳 + 本地自托管前后端服务」架构，支持一体化无边框标题栏、原生菜单与快捷键、LaunchAgent 后台服务托管与一键 `.app` / `.dmg` 构建；同时预留 C++ / WebView2 Windows 桌面端工程骨架，详见 [桌面客户端指南](desktop/README.md)。
+macOS 客户端使用 Swift、AppKit 和 WKWebView。一个 Rust 进程提供静态阅读器、文献库、PDF 批注和 [Folio Harness](backend/README.md)，启动时无须安装 Python 或 Node.js。阅读器界面使用 TypeScript 和 React。Windows 仍是 C++ / WebView2 工程骨架，详见[桌面客户端指南](desktop/README.md)。
 
 ---
 
@@ -60,14 +62,14 @@
 
 阅读与批注支持离线使用；按 `⌘,`（或点击右上角设置图标）可在**系统设置 → 模型与翻译**中配置 DeepSeek 或任意 OpenAI 兼容接口（OpenAI / Kimi / 通义千问等）。
 
-### 命令行运行（Linux / Web）
+### 从源码运行本机版（macOS / Linux）
 
-需要 Git、Python 3.12、Node.js `>= 22.13` 及 npm（Windows 桌面端打包骨架见 `desktop/windows`）：
+构建需要 Rust 1.91+、Node.js 22.13+、npm、Python 3 和 pip。安装包内仅含原生服务、PDFium、前端及许可证。问答功能要求所选模型支持 Chat Completions 工具调用。
 
 ```sh
-python3.12 scripts/folio.py init
-python3.12 scripts/folio.py install v0.3.0
-python3.12 scripts/folio.py start
+npm ci
+npm run desktop:build
+npm run desktop:start
 ```
 
 打开 [http://127.0.0.1:17321](http://127.0.0.1:17321) 即可使用。
@@ -91,7 +93,7 @@ npm run desktop:macos:release
 | PDF、目录清单（`catalog.json`）与原生批注 | 本机文献库目录（首次修改前的 PDF 原件单独备份在 `state/originals`） |
 | 精读路线图缓存、星标、阅读进度与历史对话 | 本机持久化状态与同源浏览器存储 |
 | 外部 AI Skill API | 仅监听 `127.0.0.1`，写操作受同源与 `X-Reader-Action: 1` 保护 |
-| 发送给模型的内容 | 翻译仅发送所选段落；问答按需读取当前论文片段；多 Agent 路线图在本地解析文本后发送 |
+| 发送给模型的内容 | 翻译发送选段，题名翻译可包含摘要。问答发送当前页、选段、最近历史及工具检索的片段。路线图发送论文元数据、节选和阅读卡片。 |
 
 部署迁移、版本回退与备份说明见 [部署与更新](service/README.md)，完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 

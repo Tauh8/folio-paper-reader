@@ -39,9 +39,13 @@ export function wrapJoin(left: string, right: string, context: string) {
     new RegExp("\\b" + word + "\\b", "i").test(context);
   if (seen(before + "-" + after)) return "-";
   if (seen(before + after)) return "";
-  return /^(?:based|level|aware|specific|adaptive|hop|free|driven|dependent|independent)$/.test(
-    after,
-  ) ||
+  return (before.toLowerCase() === "co" &&
+    /^(?:design|train|author|occur|exist|locat|optim|adapt|learn|evol)/.test(
+      after,
+    )) ||
+    /^(?:based|level|aware|specific|adaptive|hop|free|driven|dependent|independent)$/.test(
+      after,
+    ) ||
     (before.toLowerCase() === "machine" && /^[a-z]+ed$/.test(after)) ||
     /^(?:and|or)-/.test(after) ||
     /-to$/.test(before)

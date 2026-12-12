@@ -16,7 +16,7 @@ guard CommandLine.arguments.count >= 2 else {
 }
 
 let outputTIFF = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
-let versionArg = CommandLine.arguments.count >= 3 ? CommandLine.arguments[2] : "0.3.0"
+let versionArg = CommandLine.arguments.count >= 3 ? CommandLine.arguments[2] : "0.4.0"
 let versionLabel = versionArg.hasPrefix("v") ? versionArg : "v\(versionArg)"
 let previewPNG: URL? = CommandLine.arguments.count >= 4
     ? URL(fileURLWithPath: CommandLine.arguments[3]).standardizedFileURL

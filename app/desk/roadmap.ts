@@ -196,23 +196,6 @@ export function orderedClusters(
   return [...filtered].sort((a, b) => a.order - b.order);
 }
 
-export function readRoadmaps(): RoadmapStore {
-  try {
-    const raw =
-      typeof localStorage !== "undefined"
-        ? localStorage.getItem("whale.roadmaps")
-        : null;
-    return raw ? (JSON.parse(raw) as RoadmapStore) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function saveRoadmaps(store: RoadmapStore): void {
-  if (typeof localStorage === "undefined") return;
-  localStorage.setItem("whale.roadmaps", JSON.stringify(store));
-}
-
 export function findRoadmapForFolder(
   store: RoadmapStore,
   folderPath: string,
@@ -232,10 +215,7 @@ export function findRoadmapForFolder(
   return best;
 }
 
-export function findRoadmapForPaper(
-  store: RoadmapStore,
-  paperId: string,
-): {
+export type RoadmapPosition = {
   roadmap: FolderRoadmap;
   node: RoadmapNode;
   stage: RoadmapStage;
@@ -243,30 +223,37 @@ export function findRoadmapForPaper(
   index: number;
   previous?: RoadmapNode;
   next?: RoadmapNode;
-} | null {
+};
+
+// A paper may appear in more than one approved plan. Keep the first match
+// for both the library list and the reader's previous/next navigation.
+export function indexRoadmapPapers(store: RoadmapStore) {
+  const byPaper = new Map<string, RoadmapPosition>();
   for (const roadmap of Object.values(store)) {
     if (roadmap.status !== "approved") continue;
     const ordered = orderedNodes(roadmap);
-    const index = ordered.findIndex((n) => n.paperId === paperId);
-    if (index < 0) continue;
-    const node = ordered[index];
-    const stage =
-      roadmap.stages.find((s) => s.id === node.stageId) ?? roadmap.stages[0];
-    if (!stage) continue;
-    const cluster = node.clusterId
-      ? roadmap.clusters?.find((c) => c.id === node.clusterId)
-      : undefined;
-    return {
-      roadmap,
-      node,
-      stage,
-      cluster,
-      index,
-      previous: index > 0 ? ordered[index - 1] : undefined,
-      next: index < ordered.length - 1 ? ordered[index + 1] : undefined,
-    };
+    const stages = new Map(roadmap.stages.map((s) => [s.id, s]));
+    const clusters = new Map((roadmap.clusters ?? []).map((c) => [c.id, c]));
+    ordered.forEach((node, index) => {
+      if (byPaper.has(node.paperId)) return;
+      const stage = stages.get(node.stageId) ?? roadmap.stages[0];
+      if (!stage) return;
+      byPaper.set(node.paperId, {
+        roadmap,
+        node,
+        stage,
+        index,
+        cluster: node.clusterId ? clusters.get(node.clusterId) : undefined,
+        previous: ordered[index - 1],
+        next: ordered[index + 1],
+      });
+    });
   }
-  return null;
+  return byPaper;
+}
+
+export function findRoadmapForPaper(store: RoadmapStore, paperId: string) {
+  return indexRoadmapPapers(store).get(paperId) ?? null;
 }
 
 export function orderedStages(roadmap: FolderRoadmap): RoadmapStage[] {

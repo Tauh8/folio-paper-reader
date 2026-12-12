@@ -34,12 +34,12 @@ usage() {
 Usage: build.sh [options]
 
 Options:
-  --build-web          Run `npm run typecheck && npm run build` before packaging
+  --build-web          Run `npm run typecheck && npm run desktop:client` before packaging
   --install            Sync built Folio.app into /Applications/Folio.app
   --dmg                Create styled distributable Folio.dmg next to Folio.app
   --dmg-out <path>     Custom output path for the generated .dmg (implies --dmg)
-  --bundle-runtime     Bundle portable Python 3.12, Node.js 22, dist/, and service/ inside Folio.app (zero-script standalone app)
-  --dist-dir <path>    Path to pre-built dist/ directory when using --bundle-runtime
+  --bundle-runtime     Bundle Rust, PDFium and the static reader inside Folio.app
+  --dist-dir <path>    Path to pre-built desktop client directory when using --bundle-runtime
   --arch <arch>        Target architecture (arm64 or x86_64; defaults to host arch)
   --release            Omit local checkoutRoot from RuntimeManifest.json (for public releases)
   --universal          Build fat arm64 + x86_64 Swift binary (shell-only mode)
@@ -77,17 +77,17 @@ fi
 START_TS="$(date +%s)"
 mkdir -p "${BUILD_DIR}"
 
-VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('${REPO_ROOT}/package.json','utf8')).version || '0.2.2')")"
+VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('${REPO_ROOT}/package.json','utf8')).version)")"
 BUILD_NUMBER="$(git -C "${REPO_ROOT}" rev-list --count HEAD 2>/dev/null || echo 1)"
 
 echo "==> Building ${APP_NAME}.app v${VERSION} (build ${BUILD_NUMBER})"
 
 # Step 1: Optional web bundle build
 if [[ "${BUILD_WEB}" == "true" ]]; then
-  echo "[1/4] Building web workspace (npm run typecheck && npm run build)..."
-  (cd "${REPO_ROOT}" && npm run typecheck && npm run build)
+  echo "[1/4] Building web workspace (npm run typecheck && npm run desktop:client)..."
+  (cd "${REPO_ROOT}" && npm run typecheck && npm run desktop:client)
 else
-  echo "[1/4] Skipping web build (pass --build-web to rebuild Next/Vinext dist/)"
+  echo "[1/4] Skipping web build (pass --build-web to rebuild the desktop client)"
 fi
 
 # Step 2: Synthesize AppIcon.icns via CoreGraphics + iconutil when make_icon.swift changes
@@ -165,7 +165,10 @@ EOF
 printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
 
 if [[ "${BUNDLE_RUNTIME}" == "true" ]]; then
-  RESOLVED_DIST="${DIST_DIR:-${REPO_ROOT}/dist}"
+  RESOLVED_DIST="${DIST_DIR:-${BUILD_DIR}/client}"
+  if [[ ! -f "$RESOLVED_DIST/index.html" && -z "$DIST_DIR" ]]; then
+    (cd "$REPO_ROOT" && npm run desktop:client)
+  fi
   bash "${SCRIPT_DIR}/bundle_runtime.sh" "${APP_BUNDLE}/Contents/Resources/runtime" "${TARGET_ARCH}" "${RESOLVED_DIST}"
 fi
 

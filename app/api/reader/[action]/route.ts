@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       const source = payload.source;
       if (typeof source !== "string" || !source.trim() || source.length > 16000)
         return fail("图表源码为空或过长。");
-      const assistant = defaults();
+      const assistant = await provider(req);
       if (!assistant.key) return fail("尚未配置阅读助手。", 503);
       const result = await fetch(assistant.base + "/chat/completions", {
         method: "POST",
@@ -47,7 +47,9 @@ export async function POST(req: Request) {
         },
         body: JSON.stringify({
           model: assistant.model,
-          thinking: { type: "disabled" },
+          ...(assistant.kind === "deepseek"
+            ? { thinking: { type: "disabled" } }
+            : {}),
           response_format: { type: "json_object" },
           max_tokens: 6500,
           messages: [
@@ -96,6 +98,15 @@ export async function POST(req: Request) {
         next = { kind: "custom", base, model, key };
         value = await seal(next);
       }
+      if (!custom) {
+        const key = String(payload.key || "").trim();
+        if (key.length > 600 || /[\r\n]/.test(key))
+          return fail("API Key 无效。");
+        if (key || (p.kind === "deepseek" && p.key !== next.key)) {
+          next = { ...next, key: key || p.key };
+          value = await seal(next);
+        }
+      }
       const secure = new URL(req.url).protocol === "https:" ? "; Secure" : "";
       return json(safe(next), 200, {
         "Set-Cookie":
@@ -103,7 +114,7 @@ export async function POST(req: Request) {
           "=" +
           value +
           "; Path=/api/reader; HttpOnly; SameSite=Strict; Max-Age=" +
-          (custom ? 31536000 : 0) +
+          (value ? 31536000 : 0) +
           secure,
       });
     }

@@ -16,6 +16,7 @@ const eslintConfig = defineConfig([
     ".venv-reader/**",
     ".folio/**",
     "desktop/build/**",
+    "backend/target/**",
   ]),
   {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],

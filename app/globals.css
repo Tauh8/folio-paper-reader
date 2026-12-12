@@ -245,8 +245,7 @@ button svg {
   padding: 18px 3px;
   border-top: 1px solid var(--line);
 }
-.personal-icon,
-.engine-logo {
+.personal-icon {
   width: 36px;
   height: 36px;
   background: #e0eee3;
@@ -305,10 +304,8 @@ button svg {
 .text-action,
 .back-btn,
 .tool,
-.safe-note,
 .statusbar,
 .message.assistant svg,
-.source-options,
 .panel-engine {
   display: flex;
   align-items: center;
@@ -974,57 +971,6 @@ button svg {
   background: #a94c43;
   color: white;
 }
-.source-options {
-  background: #f1f5f1;
-  border: 1px solid var(--line);
-  padding: 3px;
-  border-radius: 8px;
-  gap: 4px;
-}
-.source-options button {
-  flex: 1;
-  padding: 8px 2px;
-  color: #68766c;
-  font-size: 14px;
-}
-.source-options svg {
-  width: 15px;
-  height: 15px;
-  margin-right: 5px;
-}
-.source-options .chosen {
-  background: white;
-  box-shadow: 0 1px 4px #263f231a;
-  color: var(--green);
-}
-.engine-info {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 15px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.engine-logo {
-  border-radius: 9px;
-}
-.engine-info > div {
-  flex: 1;
-}
-.engine-info strong {
-  font-size: 15px;
-}
-.engine-info p,
-.dialog-body .safe-note {
-  font-size: 12px;
-  color: var(--muted);
-}
-.green {
-  color: var(--green);
-}
-.safe-note {
-  gap: 6px;
-}
 .dropzone {
   display: flex;
   align-items: center;
@@ -1233,6 +1179,10 @@ button svg {
 }
 .pdf-sheet canvas {
   display: block;
+}
+/* PDF.js appends a font measurement canvas directly to the body. */
+body > canvas.hiddenCanvasElement {
+  display: none;
 }
 .textLayer {
   position: absolute;
@@ -3061,11 +3011,20 @@ button svg {
   width: 100%;
   height: 100%;
 }
-.continuous .paper-selection {
+.continuous .paper-selection,
+.continuous .paper-detail {
   inset: 0;
   z-index: 1;
 }
-.continuous .paper-selection ::selection {
+.continuous .paper-detail {
+  visibility: hidden;
+  pointer-events: none;
+}
+.continuous .paper-detail.active {
+  visibility: visible;
+}
+.continuous .paper-selection ::selection,
+.continuous .paper-detail ::selection {
   background: transparent;
 }
 .selection-bands {
@@ -4816,27 +4775,6 @@ textarea:focus-visible {
 .mark-dialog textarea:focus {
   background: #ffffff;
   border-color: var(--green);
-}
-.source-options {
-  background: #f0f2f5;
-  border: 0;
-  border-radius: 11px;
-  padding: 3px;
-}
-.source-options button {
-  border-radius: 8.5px;
-  font-size: 13.5px;
-  font-weight: 550;
-}
-.source-options .chosen {
-  background: #ffffff;
-  color: var(--green);
-  box-shadow: var(--shadow-xs);
-}
-.engine-info {
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: #f8faf9;
 }
 .dropzone {
   border: 1.5px dashed rgba(15, 107, 84, 0.35);

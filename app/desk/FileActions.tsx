@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { FileSymlink, FolderOpen, Download } from "lucide-react";
-import { action, libraryUrl, type LibraryInfo } from "./marks";
+import { action, libraryUrl } from "./libraryApi";
+import type { LibraryInfo } from "./marks";
 
 export default function FileActions({
   pid,

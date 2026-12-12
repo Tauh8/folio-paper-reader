@@ -19,6 +19,9 @@ const worker = {
     if (url.pathname.startsWith("/api/library/")) {
       const path = url.pathname.slice("/api/library".length);
       const readCatalog = path === "/catalog" && request.method === "GET";
+      const ocrRoute =
+        request.method === "POST" &&
+        /^\/papers\/[\w-]+\/ocr\/[1-9]\d*$/.test(path);
       const roadmapRoute =
         request.method === "POST" &&
         /^\/roadmap(?:\/[\w-]+\/stop)?$/.test(path);
@@ -32,6 +35,7 @@ const worker = {
         (request.method === "PATCH" && /^\/skill\/papers\/[\w-]+$/.test(path));
       if (
         !readCatalog &&
+        !ocrRoute &&
         !roadmapRoute &&
         !skillRoute &&
         !/^\/papers\/[\w-]+\/(?:file|import|chat(?:\/[\w-]+(?:\/stop)?)?|marks(?:\/[\w-]+)?|desktop\/(?:open|source|reveal))$/.test(
@@ -55,6 +59,7 @@ const worker = {
       const headers = new Headers({
         "X-Reader-Token": env.READER_SERVICE_TOKEN,
       });
+      if (write) headers.set("X-Reader-Action", "1");
       for (const key of ["Content-Type", "Range", "If-Range"]) {
         const value = request.headers.get(key);
         if (value) headers.set(key, value);

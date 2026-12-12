@@ -6,7 +6,6 @@ import json
 import os
 import secrets
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -15,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME_DIR = Path(os.getenv("FOLIO_HOME", "~/.local/share/folio")).expanduser().resolve()
@@ -82,45 +81,38 @@ def activate(home, current, previous):
     os.replace(temp.name, home / "releases.json")
 
 
-def smoke_test(root, python):
-    """Launch the built pair against a fresh library before making it current."""
+def smoke_test(root):
+    """Verify the Rust service on a fresh, isolated library before activation."""
     with tempfile.TemporaryDirectory(prefix="folio-check-") as directory:
-        home = Path(directory)
-        config = initialize(home)
-        with socket.socket() as front, socket.socket() as back:
+        with socket.socket() as front:
             front.bind(("127.0.0.1", 0))
-            back.bind(("127.0.0.1", 0))
-            web, api = front.getsockname()[1], back.getsockname()[1]
-        config.write_text(
-            config.read_text()
-            .replace(":17322", f":{api}")
-            .replace("FOLIO_PORT=17321", f"FOLIO_PORT={web}")
-        )
-        token = settings(config)["READER_SERVICE_TOKEN"]
+            port = front.getsockname()[1]
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("FOLIO_", "READER_", "OPENAI_", "DEEPSEEK_"))
+        }
         with tempfile.TemporaryFile() as log:
             runner = subprocess.Popen(
-                [python, "scripts/folio.py", "start", "--checkout"],
+                [root / "desktop/build/runtime/bin/folio"],
                 cwd=root,
-                env={**os.environ, "FOLIO_HOME": directory},
+                env={**env, "FOLIO_HOME": directory, "FOLIO_PORT": str(port)},
                 stdout=log,
                 stderr=log,
             )
             try:
-                deadline = time.monotonic() + 45
+                deadline = time.monotonic() + 30
                 while runner.poll() is None and time.monotonic() < deadline:
                     try:
-                        request = Request(
-                            f"http://127.0.0.1:{api}/catalog",
-                            headers={"X-Reader-Token": token},
-                        )
-                        with urlopen(request, timeout=2) as response:
-                            catalog = json.load(response)
+                        base = f"http://127.0.0.1:{port}"
                         with urlopen(
-                            f"http://127.0.0.1:{web}/api/reader/source", timeout=2
+                            base + "/api/library/catalog", timeout=2
                         ) as response:
+                            catalog = json.load(response)
+                        with urlopen(base + "/api/health", timeout=2) as response:
                             if (
                                 catalog == {"papers": [], "folders": []}
-                                and json.load(response)["kind"] == "deepseek"
+                                and json.load(response)["backend"] == "folio-rust"
                             ):
                                 return
                     except (OSError, ValueError):
@@ -164,22 +156,13 @@ def install(home, revision):
             def run(*cmd):
                 subprocess.run(cmd, cwd=release, check=True)
 
-            run(sys.executable, "-m", "venv", ".venv-reader")
-            python = str(release / ".venv-reader/bin/python")
-            run(
-                python,
-                "-m",
-                "pip",
-                "install",
-                "--require-hashes",
-                "-r",
-                "service/requirements.txt",
-            )
+            if not (release / "backend/Cargo.lock").is_file():
+                raise FileNotFoundError("所选版本没有 Rust 构建清单")
             run("npm", "ci")
             run("npm", "run", "check")
-            run(python, "-m", "unittest", "discover", "-s", "service", "-q")
-            run("npm", "run", "build")
-            smoke_test(release, python)
+            run("cargo", "test", "--locked", "--manifest-path", "backend/Cargo.toml")
+            run("npm", "run", "desktop:build")
+            smoke_test(release)
             pending.rename(release / ".ready")
         except BaseException:
             shutil.rmtree(release)
@@ -200,115 +183,12 @@ def rollback(home):
 def start(home, checkout=False):
     sha = state(home).get("current")
     root = home / "releases" / sha if sha and not checkout else ROOT
-    config = settings(home / "reader.env")
-    has_server_bundle = (root / "dist/server/index.js").is_file() or (
-        root / "dist/server/wrangler.json"
-    ).is_file()
-    if not has_server_bundle:
-        raise SystemExit("请先安装版本，或在开发目录执行 npm run build")
-    bundled_python = root / "python/bin/python3"
-    venv_python = root / ".venv-reader/bin/python"
-    if bundled_python.exists():
-        python = bundled_python
-    elif venv_python.exists():
-        python = venv_python
-    else:
-        python = Path(sys.executable)
-    bundled_node = root / "bin/node"
-    node_bin = str(bundled_node) if bundled_node.exists() else "node"
-    env = {
-        **os.environ,
-        **config,
-        "READER_LIBRARY": str(home / "library"),
-        "READER_STATE": str(home / "state"),
-        "READER_PORT": str(urlsplit(config["READER_SERVICE_URL"]).port),
-        "READER_INTERNAL_URL": config["READER_SERVICE_URL"],
-    }
-    if bundled_python.exists():
-        env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
-        env.setdefault("PYTHONNOUSERSITE", "1")
-    wrangler_bin = root / "node_modules/wrangler/bin/wrangler.js"
-    standalone_server = root / "scripts/standalone-server.mjs"
-    if (
-        wrangler_bin.is_file()
-        and (root / "dist/server/wrangler.json").is_file()
-        and os.getenv("FOLIO_STANDALONE_SERVER") != "1"
-    ):
-        web_cmd = [
-            node_bin,
-            "--import",
-            "./scripts/sites-env.mjs",
-            "node_modules/wrangler/bin/wrangler.js",
-            "dev",
-            "--config",
-            "dist/server/wrangler.json",
-            "--local",
-            "--persist-to",
-            str(home / "worker-state"),
-            "--ip",
-            "127.0.0.1",
-            "--inspector-port",
-            "0",
-            "--port",
-            config["FOLIO_PORT"],
-            "--env-file",
-            str(home / "reader.env"),
-        ]
-    elif standalone_server.is_file():
-        web_cmd = [
-            node_bin,
-            "scripts/standalone-server.mjs",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(config["FOLIO_PORT"]),
-            "--env-file",
-            str(home / "reader.env"),
-            "--dist",
-            str(root / "dist"),
-        ]
-    else:
-        raise SystemExit("缺少前端运行入口（wrangler 或 scripts/standalone-server.mjs）")
-    children = []
-
-    def stop(_sig, _frame):
-        raise KeyboardInterrupt
-
-    signal.signal(signal.SIGTERM, stop)
-    try:
-        children.append(
-            subprocess.Popen(
-                [str(python), "service/serve.py"],
-                cwd=root,
-                env=env,
-            )
+    binary = root / "desktop/build/runtime/bin/folio"
+    if not binary.is_file():
+        raise SystemExit(
+            "未找到 Rust 后端，请先在工作区执行 npm run desktop:build，或安装支持 Rust 的版本"
         )
-        children.append(
-            subprocess.Popen(
-                web_cmd,
-                cwd=root,
-                env=env,
-                start_new_session=True,
-            )
-        )
-        while all(p.poll() is None for p in children):
-            time.sleep(0.25)
-        return next(p.returncode for p in children if p.returncode is not None) or 1
-    except KeyboardInterrupt:
-        return 0
-    finally:
-        for i, p in enumerate(children):
-            if p.poll() is None:
-                if i:
-                    os.killpg(p.pid, signal.SIGTERM)
-                else:
-                    p.terminate()
-        for p in children:
-            try:
-                p.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                p.wait()
+    os.execve(binary, [str(binary)], {**os.environ, "FOLIO_HOME": str(home)})
 
 
 def main():
