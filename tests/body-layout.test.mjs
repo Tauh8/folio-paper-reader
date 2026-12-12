@@ -671,3 +671,49 @@ test("short vertical axis labels stay out of horizontal prose but rotated pages 
     [axis.item.str],
   );
 });
+
+test("excludes subfigure panel captions directly above a Figure caption without dropping prose", () => {
+  const mk = (line, x, y, w, str, h = 9, fontName = "body") => ({
+    col: 1,
+    line,
+    x,
+    y,
+    w,
+    h,
+    item: { str, fontName },
+  });
+  const subA = mk(1, 70, 210, 78, "(a) SIFT1M Dataset", 8.5, "bold");
+  const subB = mk(1, 170, 210, 74, "(b) Paper Dataset", 8.5, "bold");
+  const caption = mk(
+    2,
+    60,
+    224,
+    210,
+    "Figure 7: Recall@10 vs QPS on SIFT1M and Paper",
+    8.5,
+    "bold",
+  );
+  const prose1 = mk(
+    3,
+    54,
+    248,
+    232,
+    "ACORN approximates the oracle partition method across all datasets.",
+    9.5,
+    "body",
+  );
+  const proseEnum = mk(
+    4,
+    54,
+    262,
+    232,
+    "(a) High selectivity workloads benefit substantially from pruning.",
+    9.5,
+    "body",
+  );
+  const out = bodyOrder([subA, subB, caption, prose1, proseEnum], [], 612, 792);
+  assert.deepEqual(
+    out.map((a) => a.item.str),
+    [prose1.item.str, proseEnum.item.str],
+  );
+});

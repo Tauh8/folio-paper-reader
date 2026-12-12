@@ -724,6 +724,30 @@ export function bodyOrder(
             before.forEach((a) => rejected.add(a));
           }
         }
+        // Exclude LaTeX subfigure panel rows (e.g. "(a) SIFT1M Dataset  (b) Paper Dataset")
+        // directly above a Figure caption even when the layout box stopped slightly higher.
+        if (/^(?:fig(?:ure)?\.?|图)\b/i.test(s)) {
+          let refY = first.y;
+          for (let j = i - 1; j >= 0; j--) {
+            const before = lines[j];
+            const gap = refY - before[0].y;
+            if (gap <= 0 || gap > first.h * 2.8) break;
+            const beforeText = before
+              .map((a) => a.item.str)
+              .join(" ")
+              .trim();
+            if (
+              proseProtectedLines.has(`${col}:${before[0].line}`) ||
+              continuesParagraph(lines[j - 1], before, width, rejected) ||
+              /[.!?;。]$/.test(beforeText) ||
+              !/^\([a-z0-9ivx]+\)\s+\S/i.test(beforeText) ||
+              before.some((a) => a.item.str.trim().length > 36)
+            )
+              break;
+            before.forEach((a) => rejected.add(a));
+            refY = before[0].y;
+          }
+        }
       } else if (captionFont) {
         const withinCaption = regions.some(
           ([id, sc, l, t, r, b]) =>
