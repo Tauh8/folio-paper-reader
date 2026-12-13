@@ -23,6 +23,7 @@ type Props = {
   pid: string;
   pdfUrl: string;
   start: number;
+  initialZoom?: number;
   smart: boolean;
   pan: boolean;
   navigation: RefObject<ReaderNavigation | null>;
@@ -72,7 +73,7 @@ export default function PdfPage(props: Props) {
     );
     const layouts = createPageLayouts(doc, pid, pdfUrl, ac.signal);
     let fit = 1,
-      factor = 1,
+      factor = latest.current.initialZoom ?? 1,
       initial = false,
       refitFrame = 0,
       frame = 0,
@@ -177,7 +178,7 @@ export default function PdfPage(props: Props) {
       };
       bus.on("pagesinit", () => {
         fit = fitWidth();
-        v.currentScale = fit;
+        v.currentScale = fit * factor;
         initial = true;
         observer = new ResizeObserver(() => {
           if (!initial || ac.signal.aborted) return;

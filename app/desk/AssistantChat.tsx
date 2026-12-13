@@ -72,12 +72,12 @@ export default function AssistantChat({
       return m;
     }),
   );
-  const [draft, setDraft] = useState(""),
+  const [draft, setDraft] = useState(() => readLocal("draft." + pid, "")),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [follow, setFollow] = useState(true);
   const [writable, setWritable] = useState(() =>
-    readLocal("assistant.annotate", true),
+    readLocal("assistant.annotate", false),
   );
   const input = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -187,6 +187,9 @@ export default function AssistantChat({
     entry.prefixLength = entry.content.length;
     entry.stopped = false;
     setDraft("");
+    try {
+      saveLocal("draft." + pid, "");
+    } catch {}
     detach();
     if (!resume) pin(true);
     await observe(base, entry, {
@@ -428,7 +431,12 @@ export default function AssistantChat({
           placeholder={attach && quote ? "围绕选段提问…" : "就这篇论文提问…"}
           value={draft}
           maxLength={3000}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            try {
+              saveLocal("draft." + pid, e.target.value);
+            } catch {}
+          }}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&

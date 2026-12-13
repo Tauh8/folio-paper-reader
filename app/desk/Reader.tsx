@@ -159,14 +159,30 @@ function PdfReader({
     [page, setPage] = useState(savedPage),
     [reload, setReload] = useState(0),
     [loadError, setLoadError] = useState("");
-  const [zoom, setZoom] = useState(1),
-    [smart, setSmart] = useState(true),
-    [outline, setOutline] = useState(false),
+  const [session] = useState(() =>
+    readLocal("tab." + paper.id, {
+      zoom: 1,
+      smart: true,
+      outline: false,
+      panel: "auto" as "auto" | "open" | "closed",
+      tab: initialTab as "ask" | "translate" | "info",
+    }),
+  );
+  const [zoom, setZoom] = useState(session.zoom),
+    [smart, setSmart] = useState(session.smart),
+    [outline, setOutline] = useState(session.outline),
     [panel, setPanel] = useState<"auto" | "open" | "closed">(
-      initialTab === "ask" ? "open" : "auto",
+      initialTab === "ask" ? "open" : session.panel,
     ),
-    [tab, setTab] = useState<"translate" | "ask" | "info">(initialTab),
+    [tab, setTab] = useState<"translate" | "ask" | "info">(
+      initialTab === "ask" ? "ask" : session.tab,
+    ),
     [layout, setLayout] = useState<PageStatus | null>(null);
+  useEffect(() => {
+    try {
+      saveLocal("tab." + paper.id, { zoom, smart, outline, panel, tab });
+    } catch {}
+  }, [paper.id, zoom, smart, outline, panel, tab]);
   const aside = panel === "open" || (panel === "auto" && !narrow);
   const [excerpt, setExcerpt] = useState<Excerpt>({
     text: "",
@@ -256,11 +272,12 @@ function PdfReader({
   }
   function onSelection(excerpt: Excerpt) {
     const s = excerpt.text;
-    if (tool !== "select" || !s || !excerpt.anchors.length) return;
+    if (tool !== "select" || !s) return;
     if (s.length > 16000) {
       notify("选段过长，请分段选择。");
       return;
     }
+    if (!excerpt.anchors.length) return;
     const sel = window.getSelection();
     const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
     setMenu({
@@ -454,6 +471,7 @@ function PdfReader({
               pid={paper.id}
               pdfUrl={paper.pdfUrl}
               start={page}
+              initialZoom={session.zoom}
               smart={smart}
               pan={tool === "pan"}
               navigation={navigation}

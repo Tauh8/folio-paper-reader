@@ -12,6 +12,7 @@ export type Paper = {
   proceedingsUrl?: string;
   folder: string;
   outline: Outline[];
+  sha256?: string;
   translatedTitle?: string;
   abstract?: string;
   doi?: string;
@@ -27,7 +28,8 @@ export type LibraryState = {
   folders: string[];
   moved: Record<string, string>;
   stars: string[];
-  visits: Record<string, { page: number; time: number }>;
+  visits: Record<string, { page: number; time: number; high?: number }>;
+  metadata?: Record<string, Partial<Paper>>;
 };
 export const blank: LibraryState = {
   added: [],
@@ -46,7 +48,10 @@ export function libraryPapers(state: LibraryState, catalog: Paper[]) {
     if (seen.has(p.id)) continue;
     seen.add(p.id);
     const folder = state.moved[p.id] ?? p.folder;
-    result.push(folder === p.folder ? p : { ...p, folder });
+    const patch = state.metadata?.[p.id];
+    result.push(
+      !patch && folder === p.folder ? p : { ...p, ...patch, id: p.id, folder },
+    );
   }
   return result;
 }
@@ -61,7 +66,20 @@ export function recordVisit(
     ...state,
     visits: {
       ...state.visits,
-      [id]: { page: page ?? state.visits[id]?.page ?? 1, time: Date.now() },
+      [id]: {
+        page: page ?? state.visits[id]?.page ?? 1,
+        time: Date.now(),
+        ...(page
+          ? {
+              high: Math.max(
+                page,
+                state.visits[id]?.high ?? state.visits[id]?.page ?? 1,
+              ),
+            }
+          : state.visits[id]?.high
+            ? { high: state.visits[id].high }
+            : {}),
+      },
     },
   };
 }
@@ -100,15 +118,4 @@ export const authorLabel = (p: Paper) =>
   p.authors.includes(",")
     ? p.authors.split(",")[0] + " 等"
     : p.authors || "作者未注明";
-export function readLocal<T>(name: string, initial: T): T {
-  try {
-    return (
-      JSON.parse(localStorage.getItem("whale." + name) || "null") ?? initial
-    );
-  } catch {
-    return initial;
-  }
-}
-export function saveLocal(name: string, value: unknown) {
-  localStorage.setItem("whale." + name, JSON.stringify(value));
-}
+export { read as readLocal, write as saveLocal } from "./workspace.ts";

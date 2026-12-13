@@ -10,7 +10,7 @@ jobs:
   # Exercise the same WebKit engines on main before cutting an immutable
   # release tag. Tag builds run the test in their own macOS jobs.
   selection:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     strategy:
       fail-fast: false
       matrix:
@@ -25,7 +25,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run desktop:client
-      - run: npm run test:selection:macos
+      - name: Exercise selection in native WebKit
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test:selection:macos 2>&1 | tee selection.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: selection-${{ matrix.os }}
+          path: selection.log
   reader:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -57,16 +66,3 @@ jobs:
       - run: cargo test --manifest-path backend/Cargo.toml --locked
       - run: npm run desktop:build
       - run: python tests/rust_backend.py
-      # Preserve the existing web demo checks for pull requests. Desktop
-      # releases exercise native WKWebView in the macOS matrix instead.
-      - if: github.event_name == 'pull_request'
-        run: npx playwright install --with-deps chromium webkit
-      - if: github.event_name == 'pull_request'
-        run: npm run test:browser
-        env:
-          FOLIO_PYTHON: python
-      - if: github.event_name == 'pull_request'
-        run: npm run test:browser
-        env:
-          FOLIO_PYTHON: python
-          FOLIO_BROWSER: webkit

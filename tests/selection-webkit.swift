@@ -23,6 +23,7 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let config = WKWebViewConfiguration()
 config.websiteDataStore = .nonPersistent()
+if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
 let size = NSRect(x: 0, y: 0, width: 969, height: 860)
 let web = WKWebView(frame: size, configuration: config)
 let window = NSWindow(contentRect: size, styleMask: .borderless, backing: .buffered, defer: false)

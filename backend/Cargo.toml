@@ -26,6 +26,7 @@ sha2 = "0.10"
 regex = "1"
 url = "2"
 quick-xml = { version="0.38", features=["serialize"] }
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 
 [profile.release]
 opt-level = "s"

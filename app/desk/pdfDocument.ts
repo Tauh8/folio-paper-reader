@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
+import { desktopStore } from "./workspace.ts";
 import type { Outline, Paper } from "./data";
 import { libraryUrl, uploadPdf } from "./libraryApi.ts";
 
@@ -162,6 +163,7 @@ export async function importPdfs(
 ) {
   const items: Paper[] = [],
     failed: { file: File; reason: string }[] = [];
+  const duplicates: Paper[] = [];
   for (const f of files) {
     let d;
     try {
@@ -185,6 +187,30 @@ export async function importPdfs(
         outline,
       };
 
+      if (requireLibrary && desktopStore()) {
+        const fields = new URLSearchParams({
+          register: "1",
+          folder,
+          stem: f.name.replace(/\.pdf$/i, ""),
+        });
+        const response = await fetch(libraryUrl(id) + "/import?" + fields, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/pdf",
+            "X-Reader-Action": "1",
+          },
+          body: f,
+        });
+        const result = (await response.json()) as {
+          error?: string;
+          duplicate: boolean;
+          paper: Paper;
+        };
+        if (!response.ok) throw Error(result.error || "未能保存 PDF");
+        if (result.duplicate) duplicates.push(result.paper);
+        else items.push({ ...result.paper, outline });
+        continue;
+      }
       const copied = await uploadPdf(id, f);
       if (!copied.ok) {
         if (requireLibrary || ![404, 503].includes(copied.status))
@@ -207,5 +233,5 @@ export async function importPdfs(
       await d?.destroy().catch(() => {});
     }
   }
-  return { items, failed };
+  return { items, failed, duplicates };
 }

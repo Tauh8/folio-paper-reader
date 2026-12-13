@@ -1,4 +1,5 @@
 "use client";
+import { readLocal, saveLocal } from "./data";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Expand, X } from "lucide-react";
@@ -49,9 +50,7 @@ async function draw(source: string, pending: boolean) {
 type Repair = { source: string; diagram: string };
 function savedRepairs(): Repair[] {
   try {
-    const rows: unknown = JSON.parse(
-      localStorage.getItem("whale.diagramRepairs") || "[]",
-    );
+    const rows: unknown = readLocal("diagramRepairs", []);
     return Array.isArray(rows)
       ? rows
           .filter(
@@ -163,12 +162,10 @@ export default function Diagram({
       if (ctrl.signal.aborted) return;
       const fix = { source, diagram };
       try {
-        localStorage.setItem(
-          "whale.diagramRepairs",
-          JSON.stringify(
-            [...savedRepairs().filter((r) => r.source !== source), fix].slice(
-              -16,
-            ),
+        saveLocal(
+          "diagramRepairs",
+          [...savedRepairs().filter((r) => r.source !== source), fix].slice(
+            -16,
           ),
         );
       } catch {

@@ -266,7 +266,7 @@ export function readExcerpt(
       }
     }
     if (formatted && text.length <= 16000) addPageRuns(runs, parts, layer);
-    if (text) text += "\n";
+    if (parts.length || (!formatted && text)) text += "\n";
   }
   const value = cleanText(text);
   return value ? { text: value, page, runs, anchors } : null;

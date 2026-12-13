@@ -239,6 +239,7 @@ fn apply(
         return Err(bad("无效的批注内容或选区"));
     }
     let path = app.paper(pid, true)?;
+    let _gate = app.storage.read().unwrap();
     let _lock = app.lock(pid)?;
     let mut writer = IncrementalDocument::load(&path)?;
     let mut entries = records(writer.get_prev_documents())?;

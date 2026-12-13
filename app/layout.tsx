@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./desk/workspace.css";
+import "./desk/studio.css";
 export const metadata: Metadata = {
   title: "Folio · 论文工作台",
   description: "管理和阅读学术文献，划词翻译，结合论文原文提问。",

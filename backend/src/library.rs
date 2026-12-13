@@ -172,6 +172,7 @@ pub async fn seed(State(app): State<App>, Path(pid): Path<String>) -> Result<Res
 pub async fn upload(
     State(app): State<App>,
     Path(pid): Path<String>,
+    Query(fields): Query<HashMap<String, String>>,
     request: Request,
 ) -> Result<Json<Value>> {
     let dest = app.paper(&pid, false)?;
@@ -194,7 +195,17 @@ pub async fn upload(
     f.sync_all().await?;
     drop(f);
     blocking(move || {
+        if fields.get("register").is_some_and(|x| x == "1") {
+            return skill::register(
+                &app,
+                tmp,
+                json!({"folder":fields.get("folder"),"manual":true}),
+                String::new(),
+                fields.get("stem").cloned().unwrap_or_default(),
+            );
+        }
         pdf::inspect(tmp.path())?;
+        let _gate = app.storage.read().unwrap();
         let _lock = app.lock(&pid)?;
         let path = app.paper(&pid, false)?;
         if path.exists() {

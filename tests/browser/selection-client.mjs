@@ -36,7 +36,13 @@ const wait = async (fn, slot) => {
     const error = slot.querySelector(".pdf-error");
     if (error) throw Error(error.textContent);
     if (performance.now() - t > 45000) throw Error("PDF text layer timeout");
-    await new Promise(requestAnimationFrame);
+    await new Promise((resume) => {
+      const guard = setTimeout(resume, 120);
+      requestAnimationFrame(() => {
+        clearTimeout(guard);
+        resume();
+      });
+    });
   }
 };
 const point = (el, fraction) => {

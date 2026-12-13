@@ -7,6 +7,7 @@ mod model;
 mod pdf;
 mod roadmap;
 mod skill;
+mod workspace;
 
 use axum::{
     Json, Router,
@@ -81,6 +82,9 @@ fn atomic(path: &FilePath, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 struct Runtime {
+    storage: std::sync::RwLock<()>,
+    backing: std::sync::atomic::AtomicBool,
+    backup_error: Mutex<Option<String>>,
     lib: PathBuf,
     state: PathBuf,
     source: Option<PathBuf>,
@@ -172,6 +176,11 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Result<R
 fn routes(app: App, web: PathBuf) -> Router {
     let library = Router::new()
         .route("/catalog", get(library::catalog))
+        .route(
+            "/workspace",
+            post(workspace::workspace).layer(DefaultBodyLimit::max(48 * 1024 * 1024)),
+        )
+        .route("/backups", post(workspace::backups))
         .route("/papers/{pid}/file", get(library::file))
         .route(
             "/papers/{pid}/import",
@@ -282,6 +291,9 @@ async fn main() -> Result<()> {
         .build()
         .map_err(|_| err(500, "初始化 HTTPS 失败"))?;
     let app = Arc::new(Runtime {
+        storage: Default::default(),
+        backing: Default::default(),
+        backup_error: Default::default(),
         lib: lib.canonicalize()?,
         state,
         source: cfg("READER_IMPORT_SOURCE").map(PathBuf::from),

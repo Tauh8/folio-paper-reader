@@ -37,7 +37,6 @@ import {
   blank,
   libraryPapers,
   recordVisit,
-  removePaper,
   type Paper,
   type Catalog,
   type Source,
@@ -49,7 +48,10 @@ import {
 import samples from "./papers.json";
 import { useStoredRecord } from "./useStoredRecord";
 import { streamAI } from "./translationStream";
-import { fileRemove, importPdfs } from "./pdfDocument";
+import Recovery from "./Recovery";
+import { trash } from "./organize";
+import { issue } from "./workspace";
+import { importPdfs } from "./pdfDocument";
 import { Modal, ImportDialog } from "./Dialogs";
 import SettingsModal, { type SettingsTab } from "./SettingsModal";
 import Image from "next/image";
@@ -185,6 +187,12 @@ function Workspace({
     setToast(msg);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(""), 3200);
+  }, []);
+  const [storageError, setStorageError] = useState(() => issue());
+  useEffect(() => {
+    const sync = () => setStorageError(issue());
+    window.addEventListener("folio-storage", sync);
+    return () => window.removeEventListener("folio-storage", sync);
   }, []);
   const [state, updateLibrary] = useStoredRecord(
     "library",
@@ -490,15 +498,35 @@ function Workspace({
     setMobileNav(false);
   }
   async function addFiles(files: File[], folder: string, openFirst = false) {
-    const { items, failed } = await importPdfs(files, folder, !!catalog);
+    const { items, failed, duplicates } = await importPdfs(
+      files,
+      folder,
+      !!catalog,
+    );
     if (items.length) {
       updateLibrary((s) => ({ ...s, added: [...items, ...s.added] }));
       setQuery("");
       resetList();
       setView(folder ? "folder:" + folder : "all");
       if (openFirst) open(items[0]);
-      notify("已导入 " + items.length + " 篇文献");
     }
+    if (duplicates.length) {
+      const ids = new Set(duplicates.map((p) => p.id));
+      updateLibrary((s) => ({
+        ...s,
+        removed: s.removed.filter((id) => !ids.has(id)),
+      }));
+      if (openFirst && !items.length) open(duplicates[0]);
+    }
+    if (items.length || duplicates.length)
+      notify(
+        "已导入 " +
+          items.length +
+          " 篇文献" +
+          (duplicates.length
+            ? "，复用 " + duplicates.length + " 篇重复文献"
+            : ""),
+      );
     return failed;
   }
   const onDesktopEvent = useEffectEvent(async (envelope: DesktopEvent) => {
@@ -776,6 +804,13 @@ function Workspace({
                 {navItem("recent", "最近阅读", <Clock3 />)}
                 {navItem("all", "我的文献", <LibraryBig />)}
                 {navItem("stars", "星标文献", <Star />)}
+                <button
+                  className="nav-item"
+                  onClick={() => setDialog("recovery")}
+                >
+                  <Trash2 />
+                  回收与备份
+                </button>
                 <div className="nav-section">
                   <div className="side-label">
                     我的文件夹
@@ -1225,6 +1260,10 @@ function Workspace({
                                 (rmInfo ? "has-roadmap" : "")
                               }
                               key={p.id}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                setMenu(p.id);
+                              }}
                             >
                               <input
                                 type="checkbox"
@@ -1384,6 +1423,24 @@ function Workspace({
           )}
         </main>
       </div>
+      {storageError && (
+        <div className="storage-alert" role="alert">
+          {storageError}
+          <button onClick={() => location.reload()}>重新载入</button>
+        </div>
+      )}
+      {dialog === "recovery" && (
+        <Recovery
+          all={libraryPapers(
+            { ...state, removed: [] },
+            catalog?.papers ?? samples,
+          )}
+          state={state}
+          update={updateLibrary}
+          close={() => setDialog("")}
+          forget={(id) => setOpenIds((ids) => ids.filter((x) => x !== id))}
+        />
+      )}
       {dialog === "roadmap-gen" && roadmapRootFolder && (
         <RoadmapGeneratorDialog
           folder={roadmapRootFolder}
@@ -1506,7 +1563,7 @@ function Workspace({
       {dialog === "remove" && target && (
         <Modal title="移出文献库" onClose={() => setDialog("")}>
           <div className="dialog-body">
-            <p>移除《{target.title}》及其本地阅读记录？</p>
+            <p>将《{target.title}》移至回收站？批注和阅读记录将保留。</p>
             <div className="dialog-actions">
               <button className="quiet-btn" onClick={() => setDialog("")}>
                 取消
@@ -1516,10 +1573,9 @@ function Workspace({
                 onClick={() => {
                   const id = target.id;
                   setOpenIds((old) => old.filter((x) => x !== id));
-                  updateLibrary((s) => removePaper(s, id));
-                  fileRemove(id).catch(() => {});
+                  updateLibrary((s) => trash(s, [id]));
                   setDialog("");
-                  notify("文献已移除");
+                  notify("已移至回收站，可随时恢复");
                 }}
               >
                 移除

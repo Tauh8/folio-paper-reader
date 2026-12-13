@@ -298,6 +298,42 @@ class RustService(unittest.TestCase):
                 return json.loads(raw)
             return raw
 
+    def test_workspace_integrity(self):
+        api = "/api/library/workspace"
+        snapshots = "/api/library/backups"
+        seed = {"library": {"stars": ["xlj-2"]}, "chat.xlj-2": [{"text": "保留"}]}
+        state = self.request(api, {"op": "open", "seed": seed})
+        self.assertEqual(state["values"], seed)
+        self.assertEqual(self.request(api, {"op": "open", "seed": {}}), state)
+        write = {
+            "op": "save",
+            "key": "draft.xlj-2",
+            "value": "初稿",
+            "rev": 0,
+            "epoch": state["epoch"],
+        }
+        self.assertEqual(self.request(api, write)["rev"], 1)
+        self.request(api, {**write, "value": "冲突"}, status=409)
+        history = self.request(snapshots, {"op": "create"})
+        item = next(x for x in history["items"] if x["kind"] == "manual")
+        recover = {"op": "restore", "id": item["id"], "confirm": True}
+        self.request(api, {**write, "rev": 1, "value": "编辑"})
+        path = self.home / "library/papers/2.pdf"
+        before = path.read_bytes()
+        path.write_bytes(b"changed")
+        self.request(snapshots, {**recover, "confirm": False}, status=422)
+        self.request(snapshots, recover)
+        self.assertEqual(path.read_bytes(), before)
+        recovered = self.request(api, {"op": "open", "seed": {}})
+        self.assertEqual(recovered["values"], {**seed, "draft.xlj-2": "初稿"})
+        self.assertNotEqual(state["epoch"], recovered["epoch"])
+        self.request(api, write, status=409)
+        (self.home / "state/snapshots" / item["id"] / "records.json").write_bytes(
+            b"corrupt"
+        )
+        self.request(snapshots, recover, status=422)
+        self.assertEqual(recovered, self.request(api, {"op": "open", "seed": {}}))
+
     def test_boundaries(self):
         self.assertIn(b'<div id="root">', self.request("/"))
         self.request(BASE + "/import", b"", action=False, status=403)

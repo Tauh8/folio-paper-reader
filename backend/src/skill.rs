@@ -110,6 +110,7 @@ fn within(p: &Value, folder: &str) -> bool {
         || string(p, "folder").starts_with(&format!("{folder} / "))
 }
 fn mutate(app: &App, apply: impl FnOnce(&mut Value) -> Result<Value>) -> Result<Json<Value>> {
+    let _gate = app.storage.read().unwrap();
     let _lock = app.lock("catalog")?;
     let mut c = app.catalog()?;
     let result = apply(&mut c)?;
@@ -225,7 +226,7 @@ async fn batch(State(app): State<App>, Json(v): Json<Value>) -> Result<Json<Valu
     })
     .await
 }
-fn register(
+pub(crate) fn register(
     app: &App,
     tmp: NamedTempFile,
     v: Value,
@@ -234,16 +235,43 @@ fn register(
 ) -> Result<Json<Value>> {
     let (pages, title, author) = pdf::inspect(tmp.path())?;
     let digest = library::digest(tmp.path())?;
+    let size = tmp.as_file().metadata()?.len();
+    let manual = v["manual"] == true;
+    let mut v = v;
+    if let Ok(sample) = pdf::read_page(tmp.path(), 1) {
+        let text = string(&sample, "text");
+        if string(&v, "doi").is_empty()
+            && let Some(m) = regex::Regex::new(r"(?i)\b10\.\d{4,9}/[-._;()/:A-Z0-9]+")
+                .unwrap()
+                .find(&text)
+        {
+            v["doi"] = json!(m.as_str().trim_end_matches(['.', ';']));
+        }
+        if v["year"].as_i64().unwrap_or_default() == 0
+            && let Some(c) = regex::Regex::new(
+                r"(?i)(?:©|copyright|published|arxiv.{0,60}?)\s*((?:19|20)\d{2})\b",
+            )
+            .unwrap()
+            .captures(&text)
+        {
+            v["year"] = json!(c[1].parse::<u32>().unwrap_or_default());
+        }
+    }
     let folder = normalize(&string(&v, "folder"));
     let translated = string(&v, "translatedTitle");
     let mut installed = None;
     let result = mutate(app, |c| {
-        if let Some(idx) =
-            c["papers"].as_array().unwrap().iter().position(|p| {
-                p["sha256"] == digest || !source.is_empty() && p["sourceUrl"] == source
-            })
-        {
-            if !folder.is_empty() {
+        if let Some(idx) = c["papers"].as_array().unwrap().iter().position(|p| {
+            p["sha256"] == digest
+                || !source.is_empty() && p["sourceUrl"] == source
+                || manual
+                    && p["sha256"].is_null()
+                    && app.paper(&string(p, "id"), true).is_ok_and(|path| {
+                        path.metadata().is_ok_and(|m| m.len() == size)
+                            && library::digest(&path).is_ok_and(|hash| hash == digest)
+                    })
+        }) {
+            if !manual && !folder.is_empty() {
                 ensure(c, &folder);
                 c["papers"][idx]["folder"] = json!(folder)
             }
