@@ -34,6 +34,7 @@ import {
   readLocal,
   saveLocal,
 } from "./data";
+import { useDestination, type Destination } from "./Find";
 import { openPdf } from "./pdfDocument";
 import TranslationPane, { type CaptureMode } from "./TranslationPane";
 import {
@@ -62,6 +63,7 @@ const pageLabels = {
 
 type Props = {
   paper: Paper;
+  destination?: Destination;
   savedPage: number;
   initialTab: "translate" | "ask";
   source: Source;
@@ -136,6 +138,7 @@ function subscribeScreen(update: () => void) {
 }
 
 function PdfReader({
+  destination,
   paper,
   savedPage,
   initialTab,
@@ -168,6 +171,7 @@ function PdfReader({
       tab: initialTab as "ask" | "translate" | "info",
     }),
   );
+  const [mode, setMode] = useState(() => readLocal("mode." + paper.id, "read"));
   const [zoom, setZoom] = useState(session.zoom),
     [smart, setSmart] = useState(session.smart),
     [outline, setOutline] = useState(session.outline),
@@ -200,7 +204,7 @@ function PdfReader({
   const [pendingPage, setPendingPage] = useState(0);
   const [attachment, setAttachment] = useState<Excerpt | null>(null);
   const [tool, setTool] = useState<"select" | "pan" | "pen" | "eraser">(
-    "select",
+    mode === "edit" ? "pen" : "select",
   );
   const [autoTranslate, setAuto] = useState(() =>
     readLocal("reader.autoTranslate", true),
@@ -270,6 +274,18 @@ function PdfReader({
     navigation.current?.go(next, fraction);
     if (narrow) setPanel("auto");
   }
+  useDestination(destination, !!doc, go);
+  function switchMode(next: string) {
+    setMode(next);
+    try {
+      saveLocal("mode." + paper.id, next);
+    } catch {}
+    setTool(next === "edit" ? "pen" : "select");
+    setPanel(next === "ai" ? "open" : "closed");
+    if (next === "ai") setTab("ask");
+    if (next === "focus") setOutline(false);
+    setMenu(null);
+  }
   function onSelection(excerpt: Excerpt) {
     const s = excerpt.text;
     if (tool !== "select" || !s) return;
@@ -322,7 +338,7 @@ function PdfReader({
     window.getSelection()?.removeAllRanges();
   }
   return (
-    <div className="reader">
+    <div className="reader" data-mode={mode}>
       <div className="reader-work">
         {outline && (
           <ReaderOutline
@@ -510,6 +526,18 @@ function PdfReader({
             </div>
           )}
           <footer className="doc-foot">
+            <select
+              className="reader-mode"
+              aria-label="阅读模式"
+              title="阅读模式"
+              value={mode}
+              onChange={(e) => switchMode(e.target.value)}
+            >
+              <option value="read">标准阅读</option>
+              <option value="focus">专注阅读</option>
+              <option value="edit">批注编辑</option>
+              <option value="ai">AI 精读</option>
+            </select>
             <PageNavigation
               page={page}
               total={doc?.numPages || paper.pages}

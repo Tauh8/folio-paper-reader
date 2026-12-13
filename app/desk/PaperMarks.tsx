@@ -164,6 +164,8 @@ export default function PaperMarks({
   );
   const [hidden, hide] = useState(false);
   const [search, setSearch] = useState("");
+  const [range, setRange] = useState("all");
+  const [confirmBulk, setConfirmBulk] = useState(false);
   const [filter, setFilter] = useState("");
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   function changeBrush(update: Partial<Brush>) {
@@ -280,6 +282,8 @@ export default function PaperMarks({
   function close() {
     lookup.current?.abort();
     setRemoval(null);
+    setConfirmBulk(false);
+    setRange("all");
     setDialog(null);
     setErr("");
   }
@@ -449,6 +453,10 @@ export default function PaperMarks({
     (m) =>
       (!noteIds || noteIds.includes(m.id)) &&
       (!filter || m.kind === filter) &&
+      (range === "all" ||
+        (range === "page"
+          ? m.segments.some((s) => s.page === page)
+          : !!m.text.trim())) &&
       (m.text + " " + m.quote)
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -860,13 +868,19 @@ export default function PaperMarks({
                       placeholder="搜索批注或原文"
                       aria-label="搜索批注或原文"
                       value={search}
-                      onChange={(e) => setSearch(e.target.value)}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setConfirmBulk(false);
+                      }}
                     />
                   </label>
                   <select
                     aria-label="筛选标记"
                     value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
+                    onChange={(e) => {
+                      setFilter(e.target.value);
+                      setConfirmBulk(false);
+                    }}
                   >
                     <option value="">全部类型</option>
                     {Object.entries(markNames).map(([k, v]) => (
@@ -875,6 +889,48 @@ export default function PaperMarks({
                       </option>
                     ))}
                   </select>
+                </div>
+                <div className="mark-bulk">
+                  <select
+                    aria-label="批注范围"
+                    value={range}
+                    onChange={(e) => {
+                      setRange(e.target.value);
+                      setConfirmBulk(false);
+                    }}
+                  >
+                    <option value="all">所有页</option>
+                    <option value="page">当前页</option>
+                    <option value="notes">含笔记</option>
+                  </select>
+                  <button
+                    disabled={
+                      writing > 0 || !listed.length || listed.length > 512
+                    }
+                    title="每批最多 512 条，可通过撤销恢复"
+                    onClick={async () => {
+                      if (!confirmBulk) {
+                        setConfirmBulk(true);
+                        return;
+                      }
+                      if (
+                        await commit(
+                          listed.map((before) => ({ before })),
+                          setErr,
+                        )
+                      ) {
+                        setConfirmBulk(false);
+                        notify("已批量移除标记，可撤销");
+                      }
+                    }}
+                  >
+                    {confirmBulk
+                      ? "确认移除 " + listed.length + " 条"
+                      : "移除筛选结果"}
+                  </button>
+                  {confirmBulk && (
+                    <button onClick={() => setConfirmBulk(false)}>取消</button>
+                  )}
                 </div>
                 <div className="mark-summary">
                   <span>{listed.length} 条</span>

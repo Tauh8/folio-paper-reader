@@ -80,6 +80,7 @@ export async function loadPdf(
   const pdf = await pdfLib();
   const task = pdf.getDocument({
     ...pdfOptions,
+    rangeChunkSize: 512 * 1024,
     ...options,
     ...(typeof source === "string"
       ? { url: source }
@@ -103,8 +104,31 @@ export async function openPdf(
 ) {
   const fileUrl = libraryUrl(p.id);
   const copy = await fetch(fileUrl + "/file", { signal, cache: "no-store" });
-  if (copy.ok && copy.headers.get("content-type")?.includes("application/pdf"))
+  if (
+    copy.ok &&
+    copy.headers.get("content-type")?.includes("application/pdf")
+  ) {
+    if (
+      desktopStore() &&
+      Number(copy.headers.get("content-length")) > 32 * 1024 * 1024 &&
+      copy.headers.get("accept-ranges") === "bytes"
+    ) {
+      await copy.body?.cancel();
+      const task = await loadPdf(fileUrl + "/file", {
+        disableStream: true,
+        disableAutoFetch: true,
+      });
+      const stop = () => void task.destroy();
+      if (signal.aborted) stop();
+      signal.addEventListener("abort", stop, { once: true });
+      try {
+        return await task.promise;
+      } finally {
+        signal.removeEventListener("abort", stop);
+      }
+    }
     return parsePdf(await copy.blob());
+  }
   let b = await fileGet(p.id);
   if (!b) {
     if (!p.pdfUrl) throw new Error("此浏览器中找不到该文件，请重新导入 PDF。");

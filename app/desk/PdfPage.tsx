@@ -100,7 +100,8 @@ export default function PdfPage(props: Props) {
         annotationMode: 0,
         removePageBorders: true,
         enableDetailCanvas: false,
-        maxCanvasPixels: 16000000,
+        // Bound backing-store memory on long documents and high DPI displays.
+        maxCanvasPixels: doc.numPages > 120 ? 8000000 : 16000000,
       };
       const v = new PDFViewer(viewerOptions);
       viewer = v;

@@ -10,6 +10,9 @@ import {
 } from "react";
 import {
   LibraryBig,
+  Moon,
+  Sun,
+  FileSearch,
   Clock3,
   Star,
   Folder,
@@ -50,7 +53,8 @@ import { useStoredRecord } from "./useStoredRecord";
 import { streamAI } from "./translationStream";
 import Recovery from "./Recovery";
 import { trash } from "./organize";
-import { issue } from "./workspace";
+import { issue, desktopStore } from "./workspace";
+import Find, { type Destination } from "./Find";
 import { importPdfs } from "./pdfDocument";
 import { Modal, ImportDialog } from "./Dialogs";
 import SettingsModal, { type SettingsTab } from "./SettingsModal";
@@ -194,6 +198,13 @@ function Workspace({
     window.addEventListener("folio-storage", sync);
     return () => window.removeEventListener("folio-storage", sync);
   }, []);
+  const [dark, setDark] = useState(
+    () => ready && readLocal<string>("theme", "light") === "dark",
+  );
+  const [destination, setDestination] = useState<Destination>();
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }, [dark]);
   const [state, updateLibrary] = useStoredRecord(
     "library",
     defaultState,
@@ -233,6 +244,16 @@ function Workspace({
   }, [ready]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (document.querySelector("dialog[open]")) return;
+      if (
+        desktopStore() &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "f"
+      ) {
+        e.preventDefault();
+        setDialog(e.shiftKey ? "fulltext" : "find");
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         if (location.hash) setRoute("");
@@ -270,6 +291,7 @@ function Workspace({
     setSelected([]);
   }
   function open(p: Paper, tab: "translate" | "ask" = "translate") {
+    setDestination(undefined);
     setInitialTab(tab);
     setMenu("");
     setMobileNav(false);
@@ -750,6 +772,29 @@ function Workspace({
           }}
         />
         <div className="head-right">
+          <button
+            className="icon-btn"
+            aria-label={dark ? "切换浅色模式" : "切换深色模式"}
+            title={dark ? "浅色模式" : "深色模式"}
+            onClick={() => {
+              setDark(!dark);
+              try {
+                saveLocal("theme", dark ? "light" : "dark");
+              } catch {}
+            }}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+          {desktopStore() && paper?.availability !== "reference" && paper && (
+            <button
+              className="icon-btn"
+              title="文内查找 (⌘F)"
+              aria-label="文内查找"
+              onClick={() => setDialog("find")}
+            >
+              <FileSearch />
+            </button>
+          )}
           {paper && (
             <button
               type="button"
@@ -801,6 +846,16 @@ function Workspace({
               </button>
               <div className="side-body">
                 <h2>文献阅读</h2>
+                {desktopStore() && (
+                  <button
+                    className="nav-item"
+                    title="全文检索 (⇧⌘F)"
+                    onClick={() => setDialog("fulltext")}
+                  >
+                    <FileSearch />
+                    全文检索
+                  </button>
+                )}
                 {navItem("recent", "最近阅读", <Clock3 />)}
                 {navItem("all", "我的文献", <LibraryBig />)}
                 {navItem("stars", "星标文献", <Star />)}
@@ -856,7 +911,14 @@ function Workspace({
               showFolder={() =>
                 library(paper.folder ? "folder:" + paper.folder : "all")
               }
-              savedPage={state.visits[paper.id]?.page || 1}
+              destination={
+                destination?.id === paper.id ? destination : undefined
+              }
+              savedPage={
+                destination?.id === paper.id
+                  ? destination.page
+                  : state.visits[paper.id]?.page || 1
+              }
               initialTab={initialTab}
               source={source}
               settings={() => {
@@ -1423,6 +1485,24 @@ function Workspace({
           )}
         </main>
       </div>
+      {(dialog === "fulltext" || dialog === "find") && (
+        <Find
+          papers={papers}
+          paper={
+            dialog === "find" && paper?.availability !== "reference"
+              ? paper
+              : undefined
+          }
+          close={() => setDialog("")}
+          jump={(d) => {
+            const p = byId.get(d.id);
+            if (!p) return;
+            if (p.id !== active) open(p);
+            setDestination(d);
+            setDialog("");
+          }}
+        />
+      )}
       {storageError && (
         <div className="storage-alert" role="alert">
           {storageError}

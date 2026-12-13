@@ -210,13 +210,27 @@ pub fn search(path: &FilePath, query: &str, cancel: &CancellationToken) -> Resul
         Ok(json!(hits))
     })
 }
-fn fold(s: &str) -> String {
+pub fn fold(s: &str) -> String {
     s.nfkc()
         .flat_map(char::to_lowercase)
         .filter(|c| !c.is_whitespace() && !matches!(c, '-' | '\u{ad}' | '\x02'))
         .collect()
 }
+pub fn text_batch(path: &FilePath, first: u32) -> Result<(u32, Vec<String>)> {
+    open(path, |doc| {
+        let mut pages = Vec::new();
+        for n in first..=doc.len().min(first.saturating_add(11)) {
+            let page = doc.page(n)?;
+            let raw = page.text()?.plain(500000);
+            pages.push(raw.split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+        Ok((doc.len(), pages))
+    })
+}
 pub fn locate(path: &FilePath, page: u32, quote: &str) -> Result<Vec<[f64; 4]>> {
+    matched(path, page, quote, true)
+}
+pub fn matched(path: &FilePath, page: u32, quote: &str, unique: bool) -> Result<Vec<[f64; 4]>> {
     let needle = fold(quote);
     if needle.is_empty() || quote.chars().count() > 18000 {
         return Err(bad("引文无效"));
@@ -233,18 +247,19 @@ pub fn locate(path: &FilePath, page: u32, quote: &str) -> Result<Vec<[f64; 4]>> 
             offsets.resize(hay.len(), i);
         }
         let fail = || bad("引文无法唯一定位，请提供可辨认的原句");
-        let pos = hay
-            .find(&needle)
-            .filter(|p| Some(*p) == hay.rfind(&needle))
-            .ok_or_else(fail)?;
-        let (first, last) = (offsets[pos], offsets[pos + needle.len() - 1]);
+        if unique && hay.find(&needle) != hay.rfind(&needle) {
+            return Err(fail());
+        }
         let mut rects = vec![];
-        for i in 0..api().FPDFText_CountRects(text.0, first, last - first + 1) {
-            let (mut l, mut b, mut r, mut t) = (0., 0., 0., 0.);
-            if api().FPDFText_GetRect(text.0, i, &mut l, &mut t, &mut r, &mut b) != 0 {
-                let rect = space.rect(l, b, r, t);
-                if rect[0] < rect[2] && rect[1] < rect[3] {
-                    rects.push(rect)
+        for (pos, _) in hay.match_indices(&needle).take(500) {
+            let (first, last) = (offsets[pos], offsets[pos + needle.len() - 1]);
+            for i in 0..api().FPDFText_CountRects(text.0, first, last - first + 1) {
+                let (mut l, mut b, mut r, mut t) = (0., 0., 0., 0.);
+                if api().FPDFText_GetRect(text.0, i, &mut l, &mut t, &mut r, &mut b) != 0 {
+                    let rect = space.rect(l, b, r, t);
+                    if rect[0] < rect[2] && rect[1] < rect[3] {
+                        rects.push(rect)
+                    }
                 }
             }
         }

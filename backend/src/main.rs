@@ -6,6 +6,7 @@ mod marks;
 mod model;
 mod pdf;
 mod roadmap;
+mod search;
 mod skill;
 mod workspace;
 
@@ -176,6 +177,7 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Result<R
 fn routes(app: App, web: PathBuf) -> Router {
     let library = Router::new()
         .route("/catalog", get(library::catalog))
+        .route("/search", post(search::run))
         .route(
             "/workspace",
             post(workspace::workspace).layer(DefaultBodyLimit::max(48 * 1024 * 1024)),

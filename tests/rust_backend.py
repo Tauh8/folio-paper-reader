@@ -334,6 +334,38 @@ class RustService(unittest.TestCase):
         self.request(snapshots, recover, status=422)
         self.assertEqual(recovered, self.request(api, {"op": "open", "seed": {}}))
 
+    def test_text_index(self):
+        path = "/api/library/search"
+        payload = {"op": "find", "ids": ["xlj-2"], "query": "related work"}
+        self.assertIn("xlj-2", self.request(path, payload)["todo"])
+        for _ in range(8):
+            if self.request(path, {"op": "index", "id": "xlj-2"})["done"]:
+                break
+        result = self.request(path, payload)
+        self.assertEqual(result["todo"], [])
+        self.assertIn(2, [x["page"] for x in result["hits"]])
+        other = self.request(path, {**payload, "ids": ["xlj-1", "xlj-2"]})
+        self.assertEqual(other["hits"], result["hits"])
+        hit = self.request(
+            path,
+            {
+                "op": "locate",
+                "id": "xlj-2",
+                "page": 2,
+                "query": "Related Work",
+                "unique": True,
+            },
+        )
+        self.assertGreater(len(hit["rects"]), 0)
+        self.request(
+            path,
+            {"op": "locate", "id": "xlj-2", "page": 2, "query": "invented text"},
+            status=422,
+        )
+        self.assertEqual(self.request(path, {**payload, "ids": ["xlj-1"]})["hits"], [])
+        os.utime(self.home / "library/papers/2.pdf")
+        self.assertEqual(self.request(path, payload)["indexed"], 0)
+
     def test_boundaries(self):
         self.assertIn(b'<div id="root">', self.request("/"))
         self.request(BASE + "/import", b"", action=False, status=403)

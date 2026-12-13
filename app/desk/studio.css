@@ -189,3 +189,293 @@
   accent-color: var(--green);
   min-width: 0;
 }
+
+.find-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 12px;
+}
+.find-field:focus-within {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px var(--green-soft);
+}
+.find-field svg {
+  width: 17px;
+  color: var(--muted);
+}
+.native .find-field input[type="search"] {
+  padding-left: 0;
+  border: none;
+  outline: none;
+}
+.studio .hit {
+  display: flex;
+  text-align: left;
+  width: 100%;
+  padding: 13px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  gap: 14px;
+  line-height: 1.6;
+  font-weight: 400;
+}
+.studio .hit span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.studio .hit svg {
+  color: var(--muted);
+  flex: none;
+}
+.found-text {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+}
+.found-text i {
+  position: absolute;
+  background: #f6b71866;
+  outline: 1px solid #d6921766;
+  border-radius: 2px;
+}
+.found-text i:first-child {
+  background: #f7991477;
+  outline: 2px solid #e39031;
+}
+.mark-bulk,
+.reader-mode {
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+.mark-bulk {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 10px 0;
+}
+.mark-bulk select {
+  margin-right: auto;
+  background: transparent;
+  color: inherit;
+}
+.mark-bulk button:hover {
+  color: #be4531;
+}
+.reader-mode {
+  color: var(--green);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 6px;
+  max-width: 106px;
+  font-weight: 550;
+  flex-shrink: 0;
+}
+.reader[data-mode="focus"] .doc-tools :is(.paper-mark-tools, .star, .smart) {
+  display: none;
+}
+.reader[data-mode="focus"] .doc-tools > i:nth-last-of-type(1) {
+  display: none;
+}
+.reader[data-mode="edit"] .doc-tools {
+  box-shadow: inset 0 -2px var(--green-soft);
+}
+@container document (max-width:590px) {
+  .reader-mode {
+    max-width: 68px;
+    font-size: 11px;
+  }
+  .doc-foot .layout-status {
+    display: none;
+  }
+}
+/* The PDF itself keeps its source colors. The canvas surround, controls,
+   floating menus and editor all use the same semantic surfaces. */
+html[data-theme="dark"],
+html[data-theme="dark"] .app-shell.native {
+  color-scheme: dark;
+  --paper: #1b2423;
+  --white: #1b2423;
+  --side: #16201f;
+  --ink: #e7efec;
+  --ink-secondary: #c7d5d0;
+  --muted: #a0b4ad;
+  --line: #324340;
+  --line-strong: #475b56;
+  --surface-subtle: #25312f;
+  --surface-canvas: #101817;
+  --soft: #23453c;
+  --green: #7ed7ba;
+  --green-soft: #20473c;
+  --hover: #2a3c37;
+  color: var(--ink);
+  background: var(--paper);
+}
+html[data-theme="dark"]
+  .native
+  :is(
+    .app-header,
+    .workspace,
+    .library,
+    .library-content,
+    .library-tools,
+    .library-filters,
+    .native-table,
+    .native-row,
+    .doc-tools,
+    .doc-foot,
+    .translation-options select,
+    .assistant-panel,
+    .tool-rail,
+    .translation-pane,
+    .translate-modes button[aria-pressed="true"],
+    .assistant-panel .ask-intro button,
+    .selection-actions,
+    .chat-input,
+    .chat-composer,
+    .ask-composer,
+    .ask-form,
+    .pagination,
+    dialog,
+    .popover-content,
+    .popup,
+    .zoom-menu,
+    .outline,
+    .tabs-menu,
+    .brush-bar,
+    .selection-toolbar,
+    .mark-palette,
+    .info-panel,
+    .mark-list,
+    .modal-head,
+    .paper-card,
+    .folder-filter,
+    .search,
+    .desk-control,
+    .quiet-btn,
+    .studio,
+    .margin-leaf,
+    .side-toggle,
+    .translation-result,
+    .source-text,
+    .translation-body,
+    .chat-slot,
+    .chat-shell,
+    .settings-body,
+    .settings-form,
+    .settings-sidebar,
+    .settings-content,
+    .load-paper,
+    .reader-outline,
+    .native-sidebar .nav-item:not(.active),
+    .dialog-body,
+    .dialog-actions,
+    .reader-roadmap-steps button
+  ) {
+  --paper: #1b2423;
+  color: var(--ink);
+  background: var(--paper);
+  border-color: var(--line);
+}
+html[data-theme="dark"]
+  .native
+  :is(
+    .native-sidebar,
+    .native-sidebar .nav-item:not(.active),
+    .reader,
+    .native-thead,
+    .translate-modes,
+    .bubble.user,
+    .native-row:hover,
+    .mark-item,
+    .library-filters .search,
+    .outline,
+    .tab-item:hover,
+    .ask-input,
+    .selection-toolbar .mark-palette,
+    .composer,
+    .chat-composer:focus-within,
+    input:not([type="checkbox"]),
+    textarea,
+    select
+  ) {
+  background: var(--surface-subtle);
+  color: var(--ink);
+  border-color: var(--line);
+}
+html[data-theme="dark"]
+  .native
+  :is(
+    .nav-item:hover,
+    .nav-item.active,
+    .tabs-menu button:hover,
+    .paper-row.checked,
+    .reader-roadmap-pill,
+    .popup button:hover,
+    .tool:hover,
+    .icon-btn:hover,
+    .tab.active,
+    .paper-tab.active,
+    .selection-toolbar button:hover,
+    .translate-modes button[aria-pressed="true"],
+    .native-row:hover,
+    .paper-kind,
+    .active-tab,
+    .user-message
+  ) {
+  background: var(--green-soft);
+  color: var(--green);
+}
+html[data-theme="dark"]
+  .native
+  :is(
+    .native-paper-title,
+    .library-path h1,
+    .paper-row .native-paper-title,
+    .modal h2,
+    .mark-summary,
+    .info-panel strong,
+    .paper-card h3,
+    .layout-status,
+    .doc-tools .tool,
+    .tool-rail button,
+    .translated-title,
+    .table-folder,
+    .message,
+    .markdown,
+    .ask-thread,
+    .chat-message,
+    .tabs,
+    .home-tab,
+    .doc-tab,
+    .tab,
+    .pagination button,
+    .head-right .icon-btn,
+    .reader-mode,
+    .icon-btn,
+    .nav-item,
+    .selection-toolbar button,
+    .folder-filter,
+    .tool-rail button span
+  ) {
+  color: var(--ink-secondary);
+}
+html[data-theme="dark"] .native .primary {
+  background: #15745a;
+  color: white;
+}
+html[data-theme="dark"] .native .canvas-area {
+  background: var(--surface-canvas);
+}
+html[data-theme="dark"] .wordmark img {
+  filter: brightness(0) invert(0.94);
+}
+html[data-theme="dark"] .native ::placeholder {
+  color: var(--muted);
+}
