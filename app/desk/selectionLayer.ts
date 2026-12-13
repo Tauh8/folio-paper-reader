@@ -15,6 +15,7 @@ export function createSelectionLayers(
   pdf: Pdf,
   read: ReturnType<typeof createPageLayouts>,
   signal: AbortSignal,
+  beforeReplace: () => void,
 ) {
   const jobs = new WeakMap<HTMLElement, object>();
   // Key by the installed element so PDF.js can release offscreen pages.
@@ -78,6 +79,11 @@ export function createSelectionLayers(
       });
       await layer.render();
       if (!current()) return;
+      // An in-flight canvas can finish twice at the same scale. Protect
+      // the current range before swapping its nodes, but never transfer
+      // a selection between optimized and raw reading order.
+      if (old?.isConnected && old.dataset.smart === el.dataset.smart)
+        beforeReplace();
       const status = mountLayer(slot, el, layer, layout, smart);
       mounted.set(el, { canvas, scale, status });
     } catch (error) {

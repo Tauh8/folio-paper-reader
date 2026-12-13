@@ -103,7 +103,16 @@ export default function PdfPage(props: Props) {
         // Bound backing-store memory on long documents and high DPI displays.
         maxCanvasPixels: doc.numPages > 120 ? 8000000 : 16000000,
       };
-      const v = new PDFViewer(viewerOptions);
+      // PDF.js refreshes twice on a pinch. The delayed repaint can
+      // remove a newly restored text layer without another zoom event.
+      // Bookmark at the actual invalidation, including same-scale redraws.
+      class ReaderViewer extends PDFViewer {
+        override refresh(...args: Parameters<PDFViewer["refresh"]>) {
+          selection.remember();
+          super.refresh(...args);
+        }
+      }
+      const v = new ReaderViewer(viewerOptions);
       viewer = v;
       links.setViewer(v);
       links.setDocument(doc);
@@ -120,7 +129,6 @@ export default function PdfPage(props: Props) {
           origin = [b.left + b.width / 2, b.top + b.height / 2];
         }
         position.beforeZoom(origin[1], refit);
-        selection.remember();
         v.updateScale({
           scaleFactor: scale / v.currentScale,
           origin,
@@ -129,7 +137,12 @@ export default function PdfPage(props: Props) {
         position.align();
         latest.current.onZoom(factor);
       }
-      const layers = createSelectionLayers(pdf, layouts, ac.signal);
+      const layers = createSelectionLayers(
+        pdf,
+        layouts,
+        ac.signal,
+        selection.remember,
+      );
       function pageReady(page: HTMLElement) {
         const view = v.getPageView(Number(page.dataset.pageNumber) - 1);
         // The same toolbar percentage can span several fit widths. An

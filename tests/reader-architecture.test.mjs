@@ -391,6 +391,7 @@ test("old text layers cannot replace a restored mode or survive a zoom or unmoun
           : null,
     appendChild: (el) => {
       visible = el;
+      el.isConnected = true;
     },
   };
   const view = { div: slot, pdfPage: page(1), scale: 1 };
@@ -423,8 +424,19 @@ test("old text layers cannot replace a restored mode or survive a zoom or unmoun
     order: [],
     recognized: false,
   });
-  const layers = createSelectionLayers({ TextLayer }, read, ctrl.signal);
+  const captured = [];
+  const layers = createSelectionLayers({ TextLayer }, read, ctrl.signal, () => {
+    captured.push(visible);
+  });
   await layers.render(view, true, 100);
+  const first = visible;
+  canvas = { isConnected: true };
+  await layers.render(view, true, 100);
+  assert.notEqual(visible, first);
+  assert.deepEqual(captured, [first]);
+  await layers.render(view, false, 100);
+  await layers.render(view, true, 100);
+  assert.deepEqual(captured, [first]);
   const original = visible;
   assert.equal(original.dataset.smart, "true");
   assert.equal(layers.status(view, false), null);

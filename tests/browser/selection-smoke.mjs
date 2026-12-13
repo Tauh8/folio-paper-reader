@@ -157,6 +157,7 @@ try {
   assert(Math.abs(opened.openOffset) <= 1, "Saved page must open in view");
   assert(opened.zoomShift > 860, "Zoom must also move the preceding pages");
   assert.equal(opened.pinchDrift.length, 2);
+  assert.equal(opened.repeatedRefresh, true);
   assert(
     opened.pinchDrift.every((delta) => Math.abs(delta) <= 1),
     "Repeated pinch steps must retain the same point on the page",

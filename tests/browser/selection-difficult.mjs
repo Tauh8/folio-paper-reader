@@ -372,6 +372,34 @@ async function pinch(host, getLayer, original, record) {
   // Wait at the peak so a stale 100% layer cannot pass the return check.
   let previous = 100;
   record.pinchDrift = [];
+  // Capture this isolated test viewer without adding a debug API to Folio.
+  const { PDFViewer } = await import("pdfjs-dist/web/pdf_viewer.mjs");
+  const scale = PDFViewer.prototype.updateScale;
+  let refresh;
+  PDFViewer.prototype.updateScale = function (...args) {
+    PDFViewer.prototype.updateScale = scale;
+    refresh = () => this.refresh();
+    return scale.apply(this, args);
+  };
+  const check = (stage) => {
+    const text = copy(host);
+    const bands = page.querySelectorAll(".selection-bands rect").length;
+    const collapsed = window.getSelection().isCollapsed;
+    if (
+      text !== original.text ||
+      bands !== original.bands.length ||
+      collapsed
+    ) {
+      record.lost = {
+        stage,
+        zoom: previous,
+        characters: text.length,
+        bands,
+        collapsed,
+      };
+      throw Error("pinch lost selection");
+    }
+  };
   for (const direction of [1, -1]) {
     for (let i = 0; i < 16; i++) {
       const next = previous + 2 * direction;
@@ -394,13 +422,22 @@ async function pinch(host, getLayer, original, record) {
     );
     const after = page.getBoundingClientRect();
     record.pinchDrift.push(after.top + fraction * after.height - y);
-    if (
-      copy(host) !== original.text ||
-      page.querySelectorAll(".selection-bands rect").length !==
-        original.bands.length
-    )
-      throw Error("pinch lost selection");
+    check("zoom");
   }
+  // A deferred canvas refresh can arrive after the new layer is usable.
+  // Force that exact order even on runners where painting is very fast.
+  const repaint = async () => {
+    const before = getLayer();
+    refresh();
+    await wait(() => getLayer() && getLayer() !== before, host.parentElement);
+  };
+  await repaint();
+  check("late repaint");
+  window.getSelection().removeAllRanges();
+  await repaint();
+  if (copy(host) || page.querySelector(".selection-bands rect"))
+    throw Error("repaint revived a cleared selection");
+  record.repeatedRefresh = true;
 }
 async function stress(host, getLayer, nav, spec, original, record) {
   record.transitions = [];
