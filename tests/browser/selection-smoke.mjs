@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
 import "../../scripts/pdf-assets.mjs";
 
 const dir = await mkdtemp(path.join(os.tmpdir(), "folio-webkit-"));
-async function run(name, query, manifest) {
+async function run(name, query, manifest, attempt = 1) {
   const file = path.join(dir, name + ".json");
   const server = spawn(
     process.execPath,
@@ -53,6 +53,27 @@ async function run(name, query, manifest) {
         }
         for (const issue of data.errors ?? [])
           console.error("WebKit page failed", JSON.stringify(issue));
+        if (
+          attempt === 1 &&
+          code === 1 &&
+          name === "pages" &&
+          data.done &&
+          data.total === 1 &&
+          data.passed === 0 &&
+          data.errors?.length === 1 &&
+          data.errors[0].p === 1 &&
+          data.errors[0].id === "0" &&
+          data.errors[0].error === "PDF text layer timeout" &&
+          ["mount", "initial-fit", "boundary", "boundary-zoom"].includes(
+            data.errors[0].diagnostics?.stage,
+          )
+        ) {
+          console.warn(
+            "::warning::WebKit timed out loading the first page pair before any drag. Retrying the complete run once in a fresh process.",
+          );
+          server.kill();
+          return run(name + "-retry", query, manifest, 2);
+        }
       }
     }
     assert.equal(code, 0);

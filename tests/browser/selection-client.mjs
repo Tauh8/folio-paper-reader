@@ -30,12 +30,36 @@ function update() {
     all.done ? "完成" : "验证中",
   ].join("  ·  ");
 }
-const wait = async (fn, slot) => {
+const wait = async (fn, slot, stage = "render") => {
   const t = performance.now();
   while (!fn()) {
     const error = slot.querySelector(".pdf-error");
     if (error) throw Error(error.textContent);
-    if (performance.now() - t > 45000) throw Error("PDF text layer timeout");
+    if (performance.now() - t > 45000) {
+      const host = slot.matches(".continuous")
+        ? slot
+        : slot.querySelector(".continuous");
+      const visible = [...(host?.querySelectorAll(".page") ?? [])]
+        .filter((el) => {
+          const b = el.getBoundingClientRect();
+          return b.bottom > 0 && b.top < innerHeight;
+        })
+        .map((el) => ({
+          number: el.dataset.pageNumber,
+          canvas: !!el.querySelector("canvas"),
+          zoom: el.querySelector(".paper-selection")?.dataset.zoom,
+          size: [el.clientWidth, el.clientHeight],
+        }));
+      throw Object.assign(Error("PDF text layer timeout"), {
+        diagnostics: {
+          stage,
+          visible,
+          scroll: host?.scrollTop,
+          viewport: [host?.clientWidth, host?.clientHeight],
+          visibility: document.visibilityState,
+        },
+      });
+    }
     await new Promise((resume) => {
       const guard = setTimeout(resume, 120);
       requestAnimationFrame(() => {
@@ -222,6 +246,7 @@ async function reflow(host, nav, pair, text) {
     await wait(
       () => layers().every((layer, n) => layer && layer !== before[n]),
       host.parentElement,
+      "reflow-" + step,
     );
     const data = new DataTransfer();
     host.dispatchEvent(
@@ -319,7 +344,11 @@ async function checkMiddlePage(host, pages, release) {
     for (const page of order) {
       const tail = page === first;
       center(page, tail ? 0.85 : 0.15);
-      await wait(() => layer(page), host);
+      await wait(
+        () => layer(page),
+        host,
+        "offscreen-" + page.dataset.pageNumber,
+      );
       fire(
         page === order[0] ? "pointerdown" : "pointerup",
         point(endpoint(layer(page), tail), tail ? 0.35 : 0.6),
@@ -337,7 +366,7 @@ async function checkMiddlePage(host, pages, release) {
   if (host.picked || host.pendingPage !== 5)
     throw Error("partial reverse excerpt skipped a loading middle page");
   release();
-  await wait(() => layer(middle), host);
+  await wait(() => layer(middle), host, "middle-release");
   const text = host.picked?.text;
   if (
     host.pendingPage ||
@@ -393,7 +422,7 @@ async function checkLifecycle(host, nav, pages, release) {
   fire("pointerup", drop());
   if (host.picked) throw Error("partial excerpt before target loaded");
   release();
-  await wait(() => layer(third), host);
+  await wait(() => layer(third), host, "third-release");
   if (
     !host.picked ||
     !pages.every((_, i) => host.picked.anchors.some((a) => a.page === i + 1))
@@ -411,7 +440,7 @@ async function checkLifecycle(host, nav, pages, release) {
   const picked = host.picked;
   nav.current.zoom(1.15);
   const zoomed = (p) => layer(p)?.dataset.zoom === "115";
-  await wait(() => zoomed(third), host);
+  await wait(() => zoomed(third), host, "third-zoom");
   const validate = (page) => {
     if (
       copy() !== late ||
@@ -422,15 +451,15 @@ async function checkLifecycle(host, nav, pages, release) {
   };
   validate(third);
   center(rect(second).top);
-  await wait(() => zoomed(first) && zoomed(second), host);
+  await wait(() => zoomed(first) && zoomed(second), host, "neighbors-zoom");
   validate(first);
   center(rect(third).top);
-  await wait(() => zoomed(third) && zoomed(second), host);
+  await wait(() => zoomed(third) && zoomed(second), host, "neighbors-zoom");
   validate(third);
   all.lifecycleChecks++;
   window.getSelection().removeAllRanges();
   nav.current.zoom(1);
-  await wait(() => layer(third)?.dataset.zoom === "100", host);
+  await wait(() => layer(third)?.dataset.zoom === "100", host, "third-reset");
 
   // Return to the selected sentence and close the sidebar. A center-based
   // resize used to push the line back under the toolbar.
@@ -464,17 +493,22 @@ async function checkLifecycle(host, nav, pages, release) {
     canvas: first.querySelector(".canvasWrapper canvas"),
   });
   const refitted = (previous, narrow) =>
-    wait(() => {
-      const { text, canvas } = surface();
-      const isNarrow = rect(first).width < host.parentElement.clientWidth * 0.8;
-      return (
-        text?.dataset.zoom === "100" &&
-        text !== previous.text &&
-        canvas &&
-        canvas !== previous.canvas &&
-        isNarrow === narrow
-      );
-    }, host);
+    wait(
+      () => {
+        const { text, canvas } = surface();
+        const isNarrow =
+          rect(first).width < host.parentElement.clientWidth * 0.8;
+        return (
+          text?.dataset.zoom === "100" &&
+          text !== previous.text &&
+          canvas &&
+          canvas !== previous.canvas &&
+          isNarrow === narrow
+        );
+      },
+      host,
+      narrow ? "fit-narrow" : "fit-wide",
+    );
   const wide = surface();
   host.style.right = "28%";
   // A horizontal scrollbar can temporarily reduce the height at the jump.
@@ -504,7 +538,11 @@ async function checkLifecycle(host, nav, pages, release) {
   } finally {
     first.style.minHeight = "";
   }
-  await wait(() => rect(first).height < previousHeight * 0.8, host);
+  await wait(
+    () => rect(first).height < previousHeight * 0.8,
+    host,
+    "release-height",
+  );
   await checkReturn("delayed fit", narrowHeight);
   const narrow = surface();
   host.style.right = "";
@@ -584,14 +622,23 @@ async function run(queue) {
           }
           const first = p,
             second = p + 1;
-          await wait(() => pageAt(first) && pageAt(second), slot);
+          await wait(() => pageAt(first) && pageAt(second), slot, "mount");
+          // PDF.js creates placeholder divs before it has finished applying
+          // the initial scale and scroll. Centre the actual boundary only
+          // after the first fitted page is ready, just as a reader would.
+          if (p === 1 && params.has("lifecycle"))
+            await wait(() => layer(pageAt(first), true), slot, "initial-fit");
           const pair = [pageAt(first), pageAt(second)];
           const bounds = host.getBoundingClientRect();
           host.scrollTop +=
             pair[1].getBoundingClientRect().top -
             bounds.top -
             bounds.height / 2;
-          await wait(() => pair.every((page) => layer(page, true)), slot);
+          await wait(
+            () => pair.every((page) => layer(page, true)),
+            slot,
+            "boundary",
+          );
           if (pair[0] !== pageAt(first) || pair[1] !== pageAt(second))
             throw Error("page replaced while waiting for text");
           for (const page of pair)
@@ -610,7 +657,11 @@ async function run(queue) {
             raw = true;
             all.raw.push([id, p]);
             render(false);
-            await wait(() => pair.every((page) => layer(page, false)), slot);
+            await wait(
+              () => pair.every((page) => layer(page, false)),
+              slot,
+              "original-order",
+            );
           }
           const ink =
             params.has("checkInk") &&
@@ -621,6 +672,7 @@ async function run(queue) {
               () =>
                 pair.every((page) => layer(page, !raw)?.dataset.zoom === "79"),
               slot,
+              "boundary-zoom",
             );
           }
           const [l1, l2] = pair.map((page) => layer(page, !raw));
@@ -648,7 +700,12 @@ async function run(queue) {
         } catch (err) {
           release?.();
           middle?.();
-          all.errors.push({ id, p, error: err.message });
+          all.errors.push({
+            id,
+            p,
+            error: err.message,
+            diagnostics: err.diagnostics,
+          });
           if (err.message.includes("timeout")) break;
         } finally {
           window.getSelection()?.removeAllRanges();
