@@ -209,6 +209,7 @@ function Workspace({
   const [choices, choose] = useState<string[]>([]);
   function research(start: ResearchTab, ids: string[]) {
     choose(ids);
+    setMobileNav(false);
     setResearchTab(start);
     setMenu("");
     setDialog("research");
@@ -896,14 +897,7 @@ function Workspace({
                 {desktopStore() && (
                   <button
                     className="nav-item"
-                    onClick={() =>
-                      research(
-                        jobs.tasks.some((t) => t.status === "running")
-                          ? "任务中心"
-                          : "联合研究",
-                        selected,
-                      )
-                    }
+                    onClick={() => research("联合研究", selected)}
                   >
                     <BookOpenCheck />
                     研究工作台
@@ -1546,17 +1540,19 @@ function Workspace({
           )}
         </main>
       </div>
-      {dialog === "research" && (
+      {(dialog === "research" || dialog === "research-settings") && (
         <Research
           jobs={jobs}
           initial={researchTab}
           chosen={choices.filter((id) => byId.has(id))}
-          papers={papers}
+          papers={papers.map((p) =>
+            titles[p.id] ? { ...p, translatedTitle: titles[p.id] } : p,
+          )}
           source={source}
           close={() => setDialog("")}
           settings={() => {
             setSettingsTab("model");
-            setDialog("settings");
+            setDialog("research-settings");
           }}
           jump={(d) => {
             const p = byId.get(d.id);
@@ -1620,7 +1616,7 @@ function Workspace({
           }}
         />
       )}
-      {dialog === "settings" && (
+      {(dialog === "settings" || dialog === "research-settings") && (
         <SettingsModal
           initialTab={settingsTab}
           source={source}
@@ -1635,7 +1631,9 @@ function Workspace({
             if (onRefreshCatalog) await onRefreshCatalog();
           }}
           notify={notify}
-          onClose={() => setDialog("")}
+          onClose={() =>
+            setDialog(dialog === "research-settings" ? "research" : "")
+          }
         />
       )}
       {dialog === "import" && (

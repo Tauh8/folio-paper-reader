@@ -3,7 +3,7 @@
 > 面向双栏学术论文的自托管桌面 & Web 论文工作台 —— 跨栏划词翻译、原生 PDF 批注、多 Agent 研究路线图、macOS 原生桌面端，以及开放给外部 AI 工具的 Agent Skill。
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-0f6b54.svg)
-![Version](https://img.shields.io/badge/Version-0.7.0-111827.svg)
+![Version](https://img.shields.io/badge/Version-0.7.1-111827.svg)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows%20(preview)-475569.svg)
 
 ## 快速了解 Folio
@@ -14,11 +14,11 @@
 
 ---
 
-## 桌面版 0.7.0
+## 桌面版 0.7.1
 
 - 从文献库的「全文检索」建立本机索引，随时暂停或继续。⌘/Ctrl + F 查找当前文献，⇧⌘/Ctrl + F 检索全库。索引只使用 PDF 自带的文字层。点击结果回到原文，临时高亮不会写入 PDF。
 - 在页脚切换专注阅读、批注编辑和 AI 精读。顶部月亮按钮切换界面深浅，PDF 保留原色。路线图进度按各篇最远到达的页码估计。
-- 选中文献后打开「研究与引用」，也可点侧栏「研究工作台」。可整理本地批注、导出 Markdown 和 BibTeX。新导入的文献会尝试从 PDF 提取作者、标题、DOI 和年份，导出前请核对书目。
+- 在首页打开「研究工作台」，或选中文献后点击「研究与引用」。底部选择文献和模式，按 Enter 核对发送范围，Shift + Enter 换行。右上角可展开任务、笔记、引用和用量面板。可整理本地批注、导出 Markdown 和 BibTeX。新导入的文献会尝试从 PDF 提取作者、标题、DOI 和年份，导出前请核对书目。
 - 联合研究每次最多 6 篇，确认后向所选模型发送问题和每篇至多 4 段、共 5,000 字的原文。长文从前 96 页与末 12 页中提取。任务中心会标出能唯一核对原文的证据。关闭整个应用会中断未完成的任务，可重新提问。用量面板按本机日期限制模型调用次数，估算结果仅供参考。
 - 升级时保留原 PDF、目录和本机配置。桌面端首次打开时把当前工作区复制到 `state/workspace.sqlite3`，保留旧的浏览器记录。回收站可恢复文献，合并会补全主记录的缺失字段并将副本移入回收站，批注仍在各自的文件里。
 - 「回收与备份」可创建、校验和恢复本机快照。自动备份在打开工作区时检查，距离上次至少 24 小时生成一份，保留最近 3 份。快照包含目录、PDF、原件、阅读卡片和工作区。密钥、模型连接配置、检索缓存和用量记录独立保留。恢复时同名文件及工作区会被覆盖，新增文件保留在磁盘。请定期把整个数据目录复制到其他磁盘。
@@ -67,7 +67,7 @@ macOS 客户端使用 Swift、AppKit 和 WKWebView。一个 Rust 进程提供静
 
 ### macOS 客户端（推荐）
 
-支持 macOS 13.0 及以上系统：
+支持 macOS 13.0 及以上系统。应用版本可在「系统设置 → 通用」中查看。当前需从 GitHub 手动下载更新，退出 Folio 后替换应用即可。文献和设置默认保存在独立的 `~/.local/share/folio` 目录。
 
 1. 前往 [GitHub Releases](https://github.com/Tauh8/folio-paper-reader/releases) 下载对应架构的 `.dmg` 安装包（Apple Silicon 选 `arm64`，Intel 选 `x86_64`）。
 2. 打开镜像，将 **Folio.app** 拖入 **Applications** 文件夹。

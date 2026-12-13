@@ -24,6 +24,7 @@ export function Dialog({
       className={className}
       aria-label={title}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}

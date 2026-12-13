@@ -480,53 +480,6 @@ html[data-theme="dark"] .native ::placeholder {
   color: var(--muted);
 }
 
-.studio.research {
-  width: min(730px, 96vw);
-}
-.research > section,
-.research-scope,
-.research-item {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-items: stretch;
-}
-.research > section > * {
-  flex-shrink: 0;
-}
-.research > section {
-  min-height: min(340px, 60vh);
-}
-.research-scope,
-.research-item {
-  padding: 2px 0 16px;
-  border-bottom: 1px solid var(--line);
-  gap: 10px;
-}
-.studio .scope-chips {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.scope-chips:empty {
-  display: none;
-}
-.studio .scope-chips button {
-  max-width: 100%;
-  background: var(--green-soft);
-  color: var(--green);
-  border: none;
-  padding: 5px 9px;
-}
-.scope-chips span {
-  max-width: 38ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.scope-chips svg {
-  flex: none;
-}
 .research-text {
   line-height: 1.75;
   white-space: pre-wrap;
