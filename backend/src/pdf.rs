@@ -230,6 +230,53 @@ pub fn text_batch(path: &FilePath, first: u32) -> Result<(u32, Vec<String>)> {
 pub fn locate(path: &FilePath, page: u32, quote: &str) -> Result<Vec<[f64; 4]>> {
     matched(path, page, quote, true)
 }
+// Some subset fonts have usable advances but no ink bounds. PDFium
+// returns a successful all-zero run rectangle for these fonts. Use its
+// character cells only for that occurrence, never guess another location.
+fn push_cell(cells: &mut Vec<[f64; 4]>, rect: [f64; 4]) {
+    let [x, y, r, b] = rect;
+    if x >= r || y >= b || !rect.iter().all(|v| v.is_finite()) {
+        return;
+    }
+    if let Some(prev) = cells.last_mut() {
+        let h = (prev[3] - prev[1]).min(b - y);
+        let overlap = prev[3].min(b) - prev[1].max(y);
+        let gap = x.max(prev[0]) - r.min(prev[2]);
+        if overlap >= h * 0.65 && gap <= h * 0.65 {
+            *prev = [
+                prev[0].min(x),
+                prev[1].min(y),
+                prev[2].max(r),
+                prev[3].max(b),
+            ];
+            return;
+        }
+    }
+    cells.push(rect);
+}
+fn cells(text: &Text, space: Space, first: i32, last: i32) -> Vec<[f64; 4]> {
+    let mut result = vec![];
+    for index in first..=last {
+        let mut cell = FS_RECTF {
+            left: 0.,
+            right: 0.,
+            bottom: 0.,
+            top: 0.,
+        };
+        if api().FPDFText_GetLooseCharBox(text.0, index, &mut cell) != 0 {
+            push_cell(
+                &mut result,
+                space.rect(
+                    cell.left.into(),
+                    cell.bottom.into(),
+                    cell.right.into(),
+                    cell.top.into(),
+                ),
+            );
+        }
+    }
+    result
+}
 pub fn matched(path: &FilePath, page: u32, quote: &str, unique: bool) -> Result<Vec<[f64; 4]>> {
     let needle = fold(quote);
     if needle.is_empty() || quote.chars().count() > 18000 {
@@ -253,6 +300,7 @@ pub fn matched(path: &FilePath, page: u32, quote: &str, unique: bool) -> Result<
         let mut rects = vec![];
         for (pos, _) in hay.match_indices(&needle).take(500) {
             let (first, last) = (offsets[pos], offsets[pos + needle.len() - 1]);
+            let prior = rects.len();
             for i in 0..api().FPDFText_CountRects(text.0, first, last - first + 1) {
                 let (mut l, mut b, mut r, mut t) = (0., 0., 0., 0.);
                 if api().FPDFText_GetRect(text.0, i, &mut l, &mut t, &mut r, &mut b) != 0 {
@@ -261,6 +309,9 @@ pub fn matched(path: &FilePath, page: u32, quote: &str, unique: bool) -> Result<
                         rects.push(rect)
                     }
                 }
+            }
+            if prior == rects.len() {
+                rects.extend(cells(&text, space, first, last))
             }
         }
         if rects.is_empty() {
@@ -391,6 +442,21 @@ mod tests {
                 assert!((u - x).abs() < 1e-9 && (v - y).abs() < 1e-9);
             }
         }
+    }
+    #[test]
+    fn fallback_cells_separate_columns_and_baselines() {
+        let mut rows = vec![];
+        for cell in [
+            [0., 0., 0., 0.],
+            [0.1, 0.1, 0.14, 0.12],
+            [0.145, 0.1, 0.16, 0.12],
+            [0.49, 0.1, 0.53, 0.12],
+            [0.49, 0.125, 0.525, 0.145],
+        ] {
+            push_cell(&mut rows, cell);
+        }
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0], [0.1, 0.1, 0.16, 0.12]);
     }
     #[test]
     fn quote_matching_joins_discretionary_breaks_and_ligatures() {
