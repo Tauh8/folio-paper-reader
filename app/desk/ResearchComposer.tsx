@@ -1,5 +1,5 @@
 "use client";
-import { useState, type RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   ArrowUp,
   BookOpen,
@@ -7,18 +7,19 @@ import {
   Files,
   MessagesSquare,
   Columns2,
-  ShieldCheck,
   SlidersHorizontal,
+  Square,
+  X,
 } from "lucide-react";
 import FolioSpark from "./FolioSpark";
 import { type Paper, type Source } from "./data";
-import { Dialog } from "./Dialogs";
 import { researchModes, scopeError, type ResearchMode } from "./researchScope";
 
 type Props = {
   input: RefObject<HTMLTextAreaElement | null>;
   selected: Paper[];
   choose: () => void;
+  clear: () => void;
   kind: ResearchMode;
   changeMode: (kind: ResearchMode) => void;
   question: string;
@@ -29,12 +30,16 @@ type Props = {
   running: number;
   permissions: () => void;
   run: () => void;
+  stop?: () => void;
+  children?: ReactNode;
+  status: string;
 };
 
 export default function ResearchComposer({
   input,
   selected,
   choose,
+  clear,
   kind,
   changeMode,
   question,
@@ -45,41 +50,46 @@ export default function ResearchComposer({
   running,
   permissions,
   run,
+  stop,
+  children,
+  status,
 }: Props) {
-  const [review, setReview] = useState(false);
-  const [hint, setHint] = useState(false);
-  const scopeIssue = scopeError(kind, selected);
-  const blocked = !enabled
-    ? "已暂停 AI 调用，请在用量与权限中开启。"
-    : running >= 2
-      ? "已有两项任务在运行，请稍后再试。"
-      : "";
+  const issue = scopeError(kind, selected);
+  const full = running >= 2 && !stop;
+  const attached = selected.length > 0;
   const selection =
     selected.length === 1
       ? selected[0].title
-      : selected.length
-        ? `已选 ${selected.length} 篇文献`
-        : "选择文献";
+      : "已选 " + selected.length + " 篇文献";
+  const hint =
+    "将问题和同一范围内最近 6 轮问答发送给 " +
+    source.model +
+    (attached
+      ? "，附带所选文献片段。每篇最多 4 段、5,000 字，从前 96 页与末 12 页中选取。"
+      : "，不读取文献库。");
   function submit() {
-    if (!question.trim()) {
-      setHint(true);
-      input.current?.focus();
-    } else if (scopeIssue) choose();
+    if (!question.trim() || stop || full) return;
+    if (issue) choose();
     else if (!enabled) permissions();
     else if (!source.configured) settings();
-    else if (!blocked) setReview(true);
+    else {
+      run();
+      input.current?.focus();
+    }
   }
   return (
     <div className="research-main">
-      <div className="research-welcome">
-        <div className="research-symbol">
-          <BookOpen strokeWidth={1.55} />
-          <FolioSpark />
+      {children || (
+        <div className="research-welcome">
+          <div className="research-symbol">
+            <BookOpen strokeWidth={1.55} />
+            <FolioSpark />
+          </div>
+          <h1>
+            {kind === "compare" ? "想对比哪些研究观点？" : "今天想聊点什么？"}
+          </h1>
         </div>
-        <h1>
-          {kind === "compare" ? "想对比哪些研究观点？" : "今天想研究什么问题？"}
-        </h1>
-      </div>
+      )}
       <form
         className="research-compose"
         onSubmit={(e) => {
@@ -87,40 +97,62 @@ export default function ResearchComposer({
           submit();
         }}
       >
-        {(blocked ||
-          (hint && !question.trim()) ||
-          (selected.length > 0 && scopeIssue)) && (
+        {(status || issue || !enabled || full) && (
           <p role="status">
-            {blocked ||
-              (hint && !question.trim() ? "请先输入研究问题。" : scopeIssue)}
+            {issue ||
+              (!enabled
+                ? "已暂停 AI 调用，请在用量与权限中开启。"
+                : full
+                  ? "已有两段对话正在生成，请稍后再试。"
+                  : status)}
           </p>
         )}
         <div className="research-box">
-          <button
-            type="button"
-            className="research-sources"
-            title={selection}
-            aria-label={selected.length ? "选择文献，" + selection : selection}
-            onClick={choose}
-          >
-            {selected.length ? <Files /> : <FilePlus2 />}
-            <span>{selection}</span>
-          </button>
+          {attached && (
+            <div className="research-attachments">
+              <div className="research-chip">
+                <button
+                  type="button"
+                  className="research-sources"
+                  title={selected.map((p) => p.title).join("\n")}
+                  aria-label={"选择文献，" + selection}
+                  onClick={choose}
+                >
+                  <Files />
+                  <span>{selection}</span>
+                </button>
+                <button
+                  type="button"
+                  title="移除全部文献"
+                  aria-label="移除全部文献"
+                  onClick={() => {
+                    clear();
+                    input.current?.focus();
+                  }}
+                >
+                  <X />
+                </button>
+              </div>
+              <span title={hint}>发送时附带原文片段</span>
+            </div>
+          )}
           <textarea
             ref={input}
-            rows={2}
+            rows={1}
             maxLength={1800}
             aria-label="研究问题"
+            aria-describedby="research-context"
             placeholder={
               kind === "compare"
                 ? "想比较哪些方法、实验或结论？"
-                : "围绕所选文献提问…"
+                : children
+                  ? "继续提问…"
+                  : attached
+                    ? "围绕所选文献提问…"
+                    : "给 Folio 发消息…"
             }
             value={question}
-            onChange={(e) => {
-              setHint(false);
-              changeQuestion(e.target.value);
-            }}
+            onChange={(e) => changeQuestion(e.target.value)}
             onKeyDown={(e) => {
               if (
                 e.key !== "Enter" ||
@@ -134,84 +166,70 @@ export default function ResearchComposer({
             }}
           />
           <div className="research-actions">
-            <div className="folio-segment" role="group" aria-label="研究模式">
-              {(["ask", "compare"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={kind === mode}
-                  onClick={() => changeMode(mode)}
-                >
-                  {mode === "ask" ? <MessagesSquare /> : <Columns2 />}
-                  {researchModes[mode]}
-                </button>
-              ))}
-            </div>
+            {selected.length < 2 ? (
+              <button
+                type="button"
+                className="research-add"
+                onClick={choose}
+                aria-label="选择文献"
+                title="从当前文献库选择 PDF"
+              >
+                <FilePlus2 />
+                添加文献
+              </button>
+            ) : (
+              <div className="folio-segment" role="group" aria-label="研究模式">
+                {(["ask", "compare"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={kind === mode}
+                    onClick={() => changeMode(mode)}
+                  >
+                    {mode === "ask" ? <MessagesSquare /> : <Columns2 />}
+                    {researchModes[mode]}
+                  </button>
+                ))}
+              </div>
+            )}
             {question.length >= 1600 && <small>{question.length}/1800</small>}
             <button
               type="button"
               className="research-model"
-              title="模型设置"
+              aria-label="模型设置"
+              title={source.configured ? hint : "设置模型"}
               onClick={settings}
             >
               <SlidersHorizontal />
               <span>{source.configured ? source.model : "设置模型"}</span>
             </button>
-            <button
-              type="submit"
-              className="research-send"
-              aria-label="确认发送范围"
-              title="发送前确认 · Enter，Shift + Enter 换行"
-              disabled={running >= 2}
-            >
-              <ArrowUp />
-            </button>
+            {stop ? (
+              <button
+                type="button"
+                className="research-send"
+                aria-label="停止生成"
+                title="停止生成"
+                onClick={stop}
+              >
+                <Square fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="research-send"
+                aria-label="发送消息"
+                title="发送 · Enter，Shift + Enter 换行"
+                disabled={full || !question.trim()}
+              >
+                <ArrowUp />
+              </button>
+            )}
           </div>
+          <span hidden id="research-context">
+            {hint}
+          </span>
         </div>
       </form>
-      {review && (
-        <Dialog
-          className="studio research-review"
-          title="确认发送范围"
-          onClose={() => setReview(false)}
-        >
-          <header>
-            <ShieldCheck />
-            <h2>确认发送范围</h2>
-          </header>
-          <section>
-            <strong>{question.trim()}</strong>
-            <p>
-              本次将问题和以下文献的原文片段发送给 {source.model}。每篇最多 4
-              段，共 5,000 字。长文从前 96 页与末 12 页中选取。
-            </p>
-            <ol>
-              {selected.map((p) => (
-                <li key={p.id}>{p.title}</li>
-              ))}
-            </ol>
-            <small>研究任务只读，关闭工作台后仍会继续运行。</small>
-          </section>
-          <footer>
-            <button onClick={() => setReview(false)}>取消</button>
-            <button
-              className="primary"
-              disabled={
-                !!scopeIssue ||
-                !!blocked ||
-                !source.configured ||
-                !question.trim()
-              }
-              onClick={() => {
-                setReview(false);
-                run();
-              }}
-            >
-              允许本次发送并开始研究
-            </button>
-          </footer>
-        </Dialog>
-      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ export type Scope = ResearchMode | "notes" | "citations";
 export const maxPapers = 6;
 
 export function scopeError(scope: Scope, papers: Paper[]) {
-  if (scope === "citations") return "";
+  if (scope === "citations" || (scope === "ask" && !papers.length)) return "";
   if (papers.some((paper) => paper.availability === "reference"))
     return "请移除仅有书目信息的文献。";
   const min = scope === "compare" ? 2 : 1;

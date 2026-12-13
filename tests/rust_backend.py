@@ -42,6 +42,36 @@ class Model(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def stream_reply(self, events, reason, query):
+        if query != "truncated":
+            events.append({})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        try:
+            for i, event in enumerate(events):
+                if i == 1 and query == "slow-chat":
+                    time.sleep(4)
+                final = i == len(events) - 1 and query != "truncated"
+                payload = (
+                    b"data: "
+                    + encode(
+                        {
+                            "choices": [
+                                {
+                                    "delta": event,
+                                    "finish_reason": reason if final else None,
+                                }
+                            ]
+                        }
+                    )
+                    + b"\r\n\r\n"
+                )
+                for offset in range(0, len(payload), 7):
+                    self.wfile.write(payload[offset : offset + 7])
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if (
@@ -52,6 +82,16 @@ class Model(BaseHTTPRequestHandler):
         self.requests.append(body)
         messages = body["messages"]
         system = messages[0]["content"]
+        if "Folio AI 助手" in system:
+            query = messages[-1]["content"]
+            if query == "reject":
+                return self.send_error(401)
+            parts = (
+                ["你好！", "今天想聊些什么？"]
+                if len(messages) == 2
+                else ["你上一条消息是", messages[-3]["content"]]
+            )
+            return self.stream_reply([{"content": s} for s in parts], "stop", query)
         if "tools" in body:
             query = json.loads(
                 next(m["content"] for m in reversed(messages) if m["role"] == "user")
@@ -140,37 +180,18 @@ class Model(BaseHTTPRequestHandler):
                 )
             events.extend({"content": part} for part in parts)
             reason = "tool_calls" if calls else "stop"
-            if query != "truncated":
-                events.append({})
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.end_headers()
-            try:
-                for i, event in enumerate(events):
-                    final = i == len(events) - 1 and query != "truncated"
-                    payload = (
-                        b"data: "
-                        + encode(
-                            {
-                                "choices": [
-                                    {
-                                        "delta": event,
-                                        "finish_reason": reason if final else None,
-                                    }
-                                ]
-                            }
-                        )
-                        + b"\r\n\r\n"
-                    )
-                    for offset in range(0, len(payload), 7):
-                        self.wfile.write(payload[offset : offset + 7])
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            return
+            return self.stream_reply(events, reason, query)
         if "slow-card" in messages[-1]["content"]:
             time.sleep(2)
         if "联合研究助手" in system:
-            docs = json.loads(messages[-1]["content"])["documents"]
+            payload = json.loads(messages[-1]["content"])
+            if payload["question"] == "你好":
+                return self.stream_reply(
+                    [{"content": "你好！"}, {"content": "今天想聊些什么？"}],
+                    "stop",
+                    "greeting",
+                )
+            docs = payload["documents"]
             evidence = []
             for doc in docs:
                 for page in doc["pages"]:
@@ -377,6 +398,62 @@ class RustService(unittest.TestCase):
         self.request("/api/library/research", data, status=429)
         self.request(api, {**pref, "rev": 2, "value": {"enabled": True}})
 
+    def test_conversation(self):
+        path = "/api/library/research"
+        data = {
+            "job": str(uuid4()),
+            "ids": [],
+            "question": "你好",
+            "kind": "ask",
+            "stream": True,
+        }
+        events = self.request(path, data)
+        self.assertEqual([e["type"] for e in events], ["running", "running", "done"])
+        result = events[-1]["result"]
+        self.assertEqual(result["answer"], "你好！今天想聊些什么？")
+        self.assertEqual(result["evidence"], [])
+        request = Model.requests[-1]
+        self.assertNotIn("tools", request)
+        self.assertEqual(len(request["messages"]), 2)
+        self.assertEqual(request["messages"][-1], {"role": "user", "content": "你好"})
+        self.request(path, {**data, "kind": "compare"}, status=422)
+        history = (
+            [{"role": "system", "content": "x" * 4300}] * 13
+            + request["messages"][1:]
+            + [{"role": "assistant", "content": result["answer"]}]
+        )
+        answer = self.request(
+            path, {**data, "history": history, "question": "我刚才说了什么？"}
+        )
+        self.assertEqual(answer[-1]["result"]["answer"], "你上一条消息是你好")
+        turns = Model.requests[-1]["messages"]
+        self.assertEqual(len(turns), 14)
+        self.assertEqual(len(turns[1]["content"]), 4000)
+        self.assertNotIn("system", [m["role"] for m in turns[1:]])
+        before = len(Model.requests)
+        error = self.request(path, {**data, "target": ["changed", "test-model"]})
+        self.assertEqual(error[-1]["type"], "error")
+        self.assertEqual(before, len(Model.requests))
+        self.assertEqual(
+            self.request(path, {**data, "question": "reject"})[-1]["type"], "error"
+        )
+
+    def test_stop_conversation(self):
+        path = "/api/library/research"
+        data = {"job": str(uuid4()), "ids": [], "question": "slow-chat", "stream": True}
+        req = Request(
+            self.url + path,
+            encode(data),
+            headers={"X-Reader-Action": "1", "Content-Type": "application/json"},
+        )
+        with urlopen(req, timeout=6) as stream:
+            self.assertEqual(json.loads(stream.readline())["type"], "running")
+            self.request(path + "/" + data["job"] + "/stop", {})
+            self.assertEqual(json.loads(stream.readline())["type"], "stopped")
+        self.assertEqual(
+            self.request(path, {**data, "question": "你好"})[-1]["type"], "done"
+        )
+
     def test_multi_research(self):
         data = {
             "job": str(uuid4()),
@@ -386,6 +463,25 @@ class RustService(unittest.TestCase):
         }
         self.request("/api/library/research", data, status=403)
         result = self.request("/api/library/research", {**data, "share": True})
+        events = self.request(
+            "/api/library/research", {**data, "share": True, "stream": True}
+        )
+        self.assertEqual(events[-1]["result"], result)
+        self.assertEqual("".join(e["text"] for e in events[:-1]), result["answer"])
+        self.assertNotIn("fabricated passage", str(events))
+        greeting = self.request(
+            "/api/library/research",
+            {
+                **data,
+                "share": True,
+                "stream": True,
+                "ids": ["xlj-2"],
+                "kind": "ask",
+                "question": "你好",
+            },
+        )
+        self.assertEqual(greeting[-1]["result"]["answer"], "你好！今天想聊些什么？")
+        self.assertEqual(greeting[-1]["result"]["evidence"], [])
         self.assertEqual(result["unverified"], 1)
         self.assertEqual({e["id"] for e in result["evidence"]}, set(data["ids"]))
         self.assertTrue(all(e["rects"] for e in result["evidence"]))

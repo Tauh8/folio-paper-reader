@@ -60,7 +60,8 @@ import { streamAI } from "./translationStream";
 import Recovery from "./Recovery";
 import { trash } from "./organize";
 import { issue, desktopStore } from "./workspace";
-import Research, { useResearch, type ResearchTab } from "./Research";
+import Research, { type ResearchTab } from "./Research";
+import { useResearch } from "./useResearch";
 import Find, { type Destination } from "./Find";
 import { importPdfs } from "./pdfDocument";
 import { Modal, ImportDialog } from "./Dialogs";
@@ -213,7 +214,7 @@ function Workspace({
   const [dark, setDark] = useState(
     () => ready && readLocal<string>("theme", "light") === "dark",
   );
-  const jobs = useResearch(notify);
+  const jobs = useResearch();
   const [researchTab, setResearchTab] = useState<ResearchTab>("联合研究");
   const [choices, choose] = useState<string[]>([]);
   function research(start: ResearchTab, ids: string[]) {

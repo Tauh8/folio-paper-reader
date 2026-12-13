@@ -477,11 +477,6 @@ html[data-theme="dark"] .native ::placeholder {
   color: var(--muted);
 }
 
-.research-text {
-  line-height: 1.75;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .studio .hit.evidence {
   border-left: 3px solid var(--green);
   border-radius: 2px 9px 9px 2px;

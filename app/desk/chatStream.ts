@@ -7,15 +7,17 @@ type Update = {
   error?: string;
 };
 export class RequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
+  readonly status: number;
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
-async function read(response: Response, onUpdate: (event: Update) => void) {
+export async function readEvents<T extends { type: string }>(
+  response: Response,
+  onUpdate: (event: T) => void,
+) {
   if (!response.ok || !response.body) {
     const data = (await response.json().catch(() => null)) as {
       error?: string;
@@ -26,7 +28,7 @@ async function read(response: Response, onUpdate: (event: Update) => void) {
   let tail = "",
     finished = false;
   function consume(line: string) {
-    if (!line.trim()) return;
+    if (finished || !line.trim()) return;
     const event = JSON.parse(line);
     if (event.type === "heartbeat") return;
     if (!["running", "done", "error", "stopped"].includes(event.type)) return;
@@ -70,7 +72,7 @@ export async function followAnswer(
         cache: "no-store",
       });
       if (r.ok) create = false;
-      await read(r, onUpdate);
+      await readEvents(r, onUpdate);
       return;
     } catch (e) {
       if (

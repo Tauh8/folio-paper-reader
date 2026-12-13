@@ -52,6 +52,8 @@ export default memo(function Markdown({
           ]}
           components={{
             pre: CodeBlock,
+            // Do not load tracking pixels or URLs suggested by document text.
+            img: ({ alt }) => (alt ? <span>{alt}</span> : null),
             a: ({ href, children, title }) =>
               href && /^#page-\d+$/.test(href) && go ? (
                 <button

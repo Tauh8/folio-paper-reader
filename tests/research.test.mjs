@@ -2,6 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scopeError, matchPapers } from "../app/desk/researchScope.ts";
 
+import {
+  conversations,
+  providerId,
+  recentHistory,
+} from "../app/desk/researchChat.ts";
+import { readEvents } from "../app/desk/chatStream.ts";
 const local = {
   id: "local",
   title: "Training Transformers",
@@ -24,7 +30,7 @@ test("research and notes only use up to six local PDFs, comparisons need two", (
     id: String(i),
   }));
   for (const kind of ["ask", "compare", "notes"]) {
-    assert.ok(scopeError(kind, []));
+    assert.equal(!!scopeError(kind, []), kind !== "ask");
     assert.ok(scopeError(kind, [...papers.slice(0, 2), ref]));
     assert.equal(scopeError(kind, papers.slice(0, 2)), "");
     assert.equal(scopeError(kind, papers.slice(0, 6)), "");
@@ -43,4 +49,96 @@ test("the picker searches the displayed and translated titles, authors, folders,
   assert.deepEqual(matchPapers(all, "10.1122/mixedcase"), [ref]);
   assert.deepEqual(matchPapers(all, "   "), all);
   assert.deepEqual(matchPapers(all, "something missing"), []);
+});
+
+function message(n, extra = {}) {
+  return {
+    id: String(n),
+    thread: "a",
+    provider: "first",
+    ids: [],
+    status: "done",
+    question: "Q" + n,
+    result: { answer: "A" + n },
+    ...extra,
+  };
+}
+test("old single answers and multi-turn conversations are grouped in reading order", () => {
+  const legacy = message(1, { thread: undefined, provider: undefined });
+  const tasks = [message(4), message(3, { thread: "b" }), message(2), legacy];
+  const groups = conversations(tasks);
+  assert.deepEqual([...groups.keys()], ["a", "b", "1"]);
+  assert.deepEqual(
+    groups.get("a").map((x) => x.id),
+    ["2", "4"],
+  );
+  assert.equal(groups.get("1")[0], legacy);
+  assert.equal(tasks[0].id, "4");
+  assert.deepEqual(recentHistory(tasks, "1", [], "first"), []);
+});
+test("only six complete exchanges in this conversation can reach the next prompt", () => {
+  const tasks = [
+    message(13, { thread: "other" }),
+    message(12, { status: "failed" }),
+    message(11, { status: "stopped" }),
+    message(10, { status: "running" }),
+    ...Array.from({ length: 9 }, (_, i) => message(9 - i)),
+  ];
+  const history = recentHistory(tasks, "a", [], "first");
+  assert.equal(history.length, 12);
+  assert.deepEqual(history[0], { role: "user", content: "Q4" });
+  assert.deepEqual(history.at(-1), { role: "assistant", content: "A9" });
+  const long = message(14, { result: { answer: "🤖".repeat(4001) } });
+  assert.equal(
+    recentHistory([long], "a", [], "first")[1].content,
+    "🤖".repeat(4000),
+  );
+});
+test("removing, reordering or changing papers or providers cuts off older messages", async () => {
+  const doc = message(2, { ids: ["p", "q"] });
+  const tasks = [doc, message(1)];
+  for (const ids of [[], ["p"], ["q", "p"], ["p", "q", "r"]])
+    assert.deepEqual(recentHistory(tasks, "a", ids, "first"), []);
+  assert.equal(recentHistory(tasks, "a", doc.ids, "first").length, 2);
+  assert.deepEqual(recentHistory(tasks, "a", doc.ids, "other"), []);
+  assert.equal(
+    recentHistory([message(3), ...tasks], "a", [], "first").length,
+    2,
+  );
+  const key = await providerId({ base: "https://example.test", model: "one" });
+  assert.notEqual(
+    key,
+    await providerId({ base: "https://example.test", model: "two" }),
+  );
+  assert.notEqual(
+    key,
+    await providerId({ base: "https://other.test", model: "one" }),
+  );
+});
+test("chat streams survive split UTF-8, drop heartbeats and reject incomplete responses", async () => {
+  const parts = [
+    { type: "heartbeat" },
+    { type: "running", text: "你好🌍" },
+    { type: "done", result: { answer: "你好🌍" } },
+  ];
+  const bytes = new TextEncoder().encode(
+    parts.map((x) => JSON.stringify(x)).join("\n"),
+  );
+  const stream = new ReadableStream({
+    start(c) {
+      for (const b of bytes) c.enqueue(Uint8Array.of(b));
+      c.close();
+    },
+  });
+  const out = [];
+  await readEvents(new Response(stream), (event) => out.push(event));
+  assert.deepEqual(out, parts.slice(1));
+  await assert.rejects(
+    readEvents(new Response(JSON.stringify(parts[1])), () => {}),
+    /连接中断/,
+  );
+  await assert.rejects(
+    readEvents(new Response('{"error":"denied"}', { status: 403 }), () => {}),
+    /denied/,
+  );
 });

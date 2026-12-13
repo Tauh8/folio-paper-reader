@@ -367,7 +367,9 @@ pub async fn structured(app: &App, p: &Profile, prompt: &str, input: &Value) -> 
         json!({"role":"user","content":input.to_string()}),
     ];
     let reply = complete(app, p, &messages, &[], |_| {}).await?;
-    let s = &reply.text;
+    parse_structured(&reply.text)
+}
+pub fn parse_structured(s: &str) -> Result<Value> {
     let data = s
         .find('{')
         .zip(s.rfind('}'))

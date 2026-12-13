@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -8,7 +8,8 @@ import {
   Copy,
   Download,
   FilePlus2,
-  LoaderCircle,
+  SquarePen,
+  Trash2,
   Square,
 } from "lucide-react";
 import { readLocal, saveLocal, type Paper, type Source } from "./data";
@@ -19,12 +20,15 @@ import { type Destination, locate } from "./Find";
 import { Dialog } from "./Dialogs";
 import ResearchComposer from "./ResearchComposer";
 import ResearchPapers from "./ResearchPapers";
+import ResearchConversation from "./ResearchConversation";
 import {
-  researchModes,
-  scopeError,
-  type Scope,
-  type ResearchMode,
-} from "./researchScope";
+  conversations,
+  samePapers,
+  type Evidence,
+  type Task,
+} from "./researchChat";
+import type { useResearch } from "./useResearch";
+import { scopeError, type Scope, type ResearchMode } from "./researchScope";
 import { useQuestionInput } from "./useQuestionInput";
 import {
   handleTitlebarDoubleClick,
@@ -32,22 +36,11 @@ import {
 } from "../../lib/desktop-bridge";
 import { reference, bibtex, downloadText } from "./references";
 
-type Evidence = Destination & { point: string; quote: string };
-type Result = {
-  answer: string;
-  model: string;
-  evidence: Evidence[];
-  unverified: number;
-};
-type Task = {
-  id: string;
+type Composer = {
+  thread: string;
   ids: string[];
-  question: string;
   kind: ResearchMode;
-  time: number;
-  status: "running" | "stopped" | "failed" | "done";
-  error?: string;
-  result?: Result;
+  question: string;
 };
 type Note = {
   id: string;
@@ -67,84 +60,12 @@ type ModelUsage = {
 const defaults = { enabled: true, limit: 0, input: 0, output: 0 };
 type Policy = typeof defaults;
 const statuses = {
-  running: "分析中",
+  running: "生成中",
   failed: "未完成",
   stopped: "已停止",
   done: "已完成",
 };
-export function useResearch(notify: (message: string) => void) {
-  const [tasks, setTasks] = useState(() =>
-    readLocal<Task[]>("research.tasks", []).map((t) =>
-      t.status === "running" ? { ...t, status: "stopped" as const } : t,
-    ),
-  );
-  const jobs = useRef(new Map<string, AbortController>());
-  function change(update: (old: Task[]) => Task[]) {
-    const current = readLocal<Task[]>("research.tasks", []);
-    const next = update(
-      current.map((t) =>
-        t.status === "running" && !jobs.current.has(t.id)
-          ? { ...t, status: "stopped" }
-          : t,
-      ),
-    );
-    saveLocal("research.tasks", next);
-    setTasks(next);
-  }
-  async function run(ids: string[], kind: Task["kind"], question: string) {
-    const id = crypto.randomUUID(),
-      ac = new AbortController();
-    jobs.current.set(id, ac);
-    const item: Task = {
-      id,
-      ids,
-      kind,
-      question,
-      time: Date.now(),
-      status: "running",
-    };
-    change((old) => [item, ...old]);
-    try {
-      await flush();
-      const result = await localApi<Result>(
-        "research",
-        { ids, kind, question, job: id, share: true },
-        ac.signal,
-      );
-      if (!ac.signal.aborted) {
-        change((old) =>
-          old.map((t) => (t.id === id ? { ...t, status: "done", result } : t)),
-        );
-        notify("研究任务已完成，可在任务中心查看");
-      }
-    } catch (e) {
-      change((old) =>
-        old.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                status: ac.signal.aborted ? "stopped" : "failed",
-                error: ac.signal.aborted ? "" : (e as Error).message,
-              }
-            : t,
-        ),
-      );
-    } finally {
-      jobs.current.delete(id);
-    }
-  }
-  function stop(id: string) {
-    jobs.current.get(id)?.abort();
-    void localApi("research/" + id + "/stop", {}).catch(() => {});
-  }
-  return {
-    tasks,
-    run,
-    stop,
-    remove: (id: string) => change((old) => old.filter((t) => t.id !== id)),
-  };
-}
-const tabs = ["任务中心", "研究笔记", "引用", "用量与权限"] as const;
+const tabs = ["对话历史", "研究笔记", "引用", "用量与权限"] as const;
 type Tool = (typeof tabs)[number];
 export type ResearchTab = Tool | "联合研究";
 type Props = {
@@ -167,15 +88,50 @@ export default function Research({
   source,
   settings,
 }: Props) {
-  const [tab, setTab] = useState<ResearchTab>(initial),
-    [ids, setIds] = useState(chosen);
-  const [kind, setKind] = useState<Task["kind"]>("ask"),
-    [question, setQuestion] = useState(() =>
-      readLocal<string>("research.draft", ""),
+  const byId = new Map(papers.map((p) => [p.id, p]));
+  const groups = useMemo(() => conversations(jobs.tasks), [jobs.tasks]);
+  function restore(thread: string, requested?: string[]): Composer {
+    const last = groups.get(thread)?.at(-1);
+    const draft = readLocal<Record<string, Composer>>("research.inputs", {})[
+      thread
+    ];
+    const ids = (requested ?? draft?.ids ?? last?.ids ?? []).filter((id) =>
+      byId.has(id),
     );
+    return {
+      thread,
+      ids,
+      kind: ids.length < 2 ? "ask" : (draft?.kind ?? last?.kind ?? "ask"),
+      question:
+        draft?.question ??
+        (thread ? "" : readLocal<string>("research.draft", "")),
+    };
+  }
+  const [composer, setComposer] = useState(() => {
+    const saved = readLocal("research.active", "");
+    const previous = restore(groups.has(saved) ? saved : "");
+    return initial === "联合研究" &&
+      chosen.length &&
+      !samePapers(chosen, previous.ids)
+      ? restore("", chosen)
+      : previous;
+  });
+  const { thread, ids: attached, question, kind } = composer;
+  const turns = groups.get(thread) ?? [];
+  const last = turns.at(-1);
+  const [tab, setTab] = useState<ResearchTab>(initial);
+  // Selecting a bibliography or collecting notes must not attach those papers to chat.
+  const [toolIds, setToolIds] = useState<string[] | null>(
+    initial === "联合研究" ? null : chosen,
+  );
+  const ids = toolIds ?? attached;
+  const toPapers = (list: string[]) =>
+    list.map((id) => byId.get(id)).filter((p): p is Paper => !!p);
+  const selected = toPapers(ids);
+  const chatPapers = toPapers(attached);
   const questionInput = useQuestionInput(question);
   const [picker, setPicker] = useState<Scope | null>(null);
-  const lastTool = useRef<Tool>(initial === "联合研究" ? "任务中心" : initial);
+  const lastTool = useRef<Tool>(initial === "联合研究" ? "对话历史" : initial);
   const panel = tab !== "联合研究";
   const [status, setStatus] = useState(""),
     [query, setQuery] = useState("");
@@ -192,8 +148,6 @@ export default function Research({
     })),
     [usage, setUsage] = useState<ModelUsage[]>([]);
   const [busy, setBusy] = useState(false);
-  const byId = new Map(papers.map((p) => [p.id, p]));
-  const selected = ids.map((id) => byId.get(id)).filter((p): p is Paper => !!p);
   const running = jobs.tasks.filter((t) => t.status === "running").length;
   const toolScope =
     tab === "引用"
@@ -203,11 +157,58 @@ export default function Research({
         : null;
   useEffect(() => {
     if (!panel) questionInput.current?.focus();
-  }, [panel, questionInput]);
-  function changeQuestion(value: string) {
-    setQuestion(value);
-    saveLocal("research.draft", value);
+  }, [panel, thread, questionInput]);
+  function remember(id: string, value?: Composer) {
+    const drafts = {
+      ...readLocal<Record<string, Composer>>("research.inputs", {}),
+    };
+    if (value) drafts[id] = value;
+    else delete drafts[id];
+    saveLocal("research.inputs", drafts);
+    if (!id) saveLocal("research.draft", "");
   }
+  function updateComposer(patch: Partial<Composer>) {
+    const next = { ...composer, ...patch };
+    if (next.ids.length < 2) next.kind = "ask";
+    setComposer(next);
+    remember(thread, next);
+    saveLocal("research.active", thread);
+    if (!panel) setStatus("");
+  }
+  function openChat(id: string) {
+    setComposer(restore(id));
+    setToolIds(null);
+    saveLocal("research.active", id);
+    switchTab("联合研究");
+    questionInput.current?.focus();
+  }
+  function send(retry?: Task) {
+    const id = thread || crypto.randomUUID();
+    const papers = chatPapers.map((p) => p.id);
+    if (
+      !jobs.run(
+        id,
+        papers,
+        kind,
+        retry?.question ?? question.trim(),
+        source,
+        retry?.id,
+      )
+    )
+      return;
+    if (!retry) {
+      remember(thread);
+      setComposer({ ...composer, thread: id, question: "", ids: papers });
+    }
+    saveLocal("research.active", id);
+    if (tab === "对话历史") switchTab("联合研究");
+    setStatus("");
+  }
+  useEffect(() => {
+    if (!status || panel) return;
+    const timer = window.setTimeout(() => setStatus(""), 2600);
+    return () => clearTimeout(timer);
+  }, [status, panel]);
   useEffect(() => {
     if (tab !== "用量与权限") return;
     void localApi<{ models: ModelUsage[] }>("usage", {})
@@ -388,40 +389,76 @@ export default function Research({
         >
           <ArrowLeft /> 研究工作台
         </button>
-        <button
-          aria-label={panel ? "收起研究侧栏" : "展开研究侧栏"}
-          title={panel ? "收起研究侧栏" : "任务、笔记、引用与权限"}
-          aria-expanded={panel}
-          onClick={() => switchTab(panel ? "联合研究" : lastTool.current)}
-        >
-          {running > 0 && <small>{running} 项运行中</small>}
-          <PanelRight />
-        </button>
+        <div className="research-tools">
+          <button
+            aria-label="新对话"
+            title="新对话"
+            onClick={() => {
+              remember("");
+              openChat("");
+            }}
+          >
+            <SquarePen />
+            <span>新对话</span>
+          </button>
+          <button
+            aria-label={panel ? "收起研究侧栏" : "展开研究侧栏"}
+            title={panel ? "收起研究侧栏" : "对话历史、笔记、引用与权限"}
+            aria-expanded={panel}
+            onClick={() => switchTab(panel ? "联合研究" : lastTool.current)}
+          >
+            {running > 0 && <small>{running} 项运行中</small>}
+            <PanelRight />
+          </button>
+        </div>
       </header>
       <div className="research-body">
         <ResearchComposer
           input={questionInput}
-          selected={selected}
+          selected={chatPapers}
           choose={() => setPicker(kind)}
+          clear={() => updateComposer({ ids: [] })}
           kind={kind}
-          changeMode={setKind}
+          changeMode={(kind) => updateComposer({ kind })}
           question={question}
-          changeQuestion={changeQuestion}
+          changeQuestion={(question) => updateComposer({ question })}
           source={source}
           settings={settings}
           enabled={policy.enabled}
           running={running}
           permissions={() => switchTab("用量与权限")}
-          run={() => {
-            void jobs.run(
-              selected.map((p) => p.id),
-              kind,
-              question.trim(),
-            );
-            switchTab("任务中心");
-            changeQuestion("");
-          }}
-        />
+          run={() => send()}
+          stop={
+            last?.status === "running" ? () => jobs.stop(last.id) : undefined
+          }
+          status={panel ? "" : status}
+        >
+          {turns.length > 0 && (
+            <ResearchConversation
+              key={thread}
+              turns={turns}
+              live={jobs.live}
+              title={(id) => byId.get(id)?.title ?? "已移出文献库"}
+              evidence={evidence}
+              note={noteFrom}
+              copy={copy}
+              retry={
+                last &&
+                samePapers(
+                  last.ids,
+                  chatPapers.map((p) => p.id),
+                ) &&
+                last.kind === kind &&
+                !scopeError(kind, chatPapers) &&
+                policy.enabled &&
+                source.configured &&
+                running < 2
+                  ? send
+                  : undefined
+              }
+            />
+          )}
+        </ResearchComposer>
         {panel && (
           <aside className="research-panel" aria-label="研究侧栏">
             <nav className="folio-segment" aria-label="研究工具">
@@ -450,94 +487,61 @@ export default function Research({
                       : "选择文献"}
                   </button>
                   {selected.length > 0 && (
-                    <button onClick={() => setIds([])}>清空选择</button>
+                    <button onClick={() => setToolIds([])}>清空选择</button>
                   )}
                 </div>
               )}
-              {tab === "任务中心" && (
+              {tab === "对话历史" && (
                 <>
-                  {!jobs.tasks.length && (
-                    <p>
-                      还没有研究任务。选择文献并提问后，进度和结果会出现在这里。
-                    </p>
-                  )}
-                  {jobs.tasks.map((t) => (
-                    <article key={t.id} className="research-item">
-                      <small>
-                        {new Date(t.time).toLocaleString()} · {t.ids.length} 篇
-                        · {researchModes[t.kind]} · {statuses[t.status]}{" "}
-                        {t.result?.model}
-                      </small>
-                      <strong>{t.question}</strong>
-                      {t.ids.map((id, i) => (
-                        <small key={id}>
-                          [{i + 1}] {byId.get(id)?.title || "已移出文献库"}
-                        </small>
-                      ))}
-                      {t.status === "running" && (
-                        <button onClick={() => jobs.stop(t.id)}>
-                          <LoaderCircle className="spin" />
-                          停止
-                          <Square />
-                        </button>
-                      )}
-                      {t.error && <p role="alert">{t.error}</p>}
-                      {t.result && (
-                        <>
-                          <div className="research-text">{t.result.answer}</div>
+                  {!groups.size && <p>开始对话后，可以在这里继续提问。</p>}
+                  {Array.from(groups, ([id, dialog]) => {
+                    const latest = dialog.at(-1)!;
+                    return (
+                      <div className="research-history" key={id}>
+                        <button
+                          className="research-preview"
+                          aria-current={id === thread ? "true" : undefined}
+                          onClick={() => openChat(id)}
+                        >
+                          <strong>{dialog[0].question}</strong>
                           <small>
-                            可回查原文 {t.result.evidence.length} 条 · 覆盖{" "}
-                            {new Set(t.result.evidence.map((e) => e.id)).size}/
-                            {t.ids.length} 篇
+                            {new Date(latest.time).toLocaleString()} ·{" "}
+                            {dialog.length} 轮
+                            {latest.status !== "done" &&
+                              " · " + statuses[latest.status]}
                           </small>
-                          {(t.result.unverified > 0 ||
-                            new Set(t.result.evidence.map((e) => e.id)).size <
-                              t.ids.length) && (
-                            <p role="alert">
-                              部分证据无法核对，结论请以原文为准。未核对的引文已隐藏。
-                            </p>
-                          )}
-                          {evidence(t.result.evidence)}
-                        </>
-                      )}
-                      {t.status !== "running" && (
-                        <div className="studio-actions">
-                          {t.result && (
-                            <>
-                              <button onClick={() => noteFrom(t)}>
-                                <FilePlus2 />
-                                整理为笔记
-                              </button>
-                              <button
-                                onClick={() => void copy(t.result!.answer)}
-                              >
-                                复制
-                              </button>
-                            </>
-                          )}
+                        </button>
+                        {latest.status === "running" ? (
                           <button
+                            aria-label="停止生成"
+                            title="停止生成"
+                            onClick={() => jobs.stop(latest.id)}
+                          >
+                            <Square />
+                          </button>
+                        ) : (
+                          <button
+                            title="删除对话"
+                            aria-label={
+                              confirm === id ? "确认删除" : "删除对话"
+                            }
                             onClick={() => {
-                              setIds(t.ids.filter((id) => byId.has(id)));
-                              setKind(t.kind);
-                              changeQuestion(t.question);
-                              switchTab("联合研究");
+                              if (confirm !== id) {
+                                setConfirm(id);
+                                return;
+                              }
+                              jobs.remove(id);
+                              remember(id);
+                              if (thread === id) openChat("");
+                              setConfirm("");
                             }}
                           >
-                            重新提问
+                            {confirm === id ? "确认删除" : <Trash2 />}
                           </button>
-                          <button
-                            onClick={() =>
-                              confirm === t.id
-                                ? jobs.remove(t.id)
-                                : setConfirm(t.id)
-                            }
-                          >
-                            {confirm === t.id ? "确认删除" : "删除"}
-                          </button>
-                        </div>
-                      )}
-                    </article>
-                  ))}
+                        )}
+                      </div>
+                    );
+                  })}
                 </>
               )}
               {tab === "研究笔记" &&
@@ -662,7 +666,9 @@ export default function Research({
                       复制参考文献
                     </button>
                     {!selected.length && (
-                      <button onClick={() => setIds(papers.map((p) => p.id))}>
+                      <button
+                        onClick={() => setToolIds(papers.map((p) => p.id))}
+                      >
                         选择全库
                       </button>
                     )}
@@ -782,11 +788,17 @@ export default function Research({
       {picker && (
         <ResearchPapers
           papers={papers}
-          selected={selected}
+          selected={
+            picker === "notes" || picker === "citations" ? selected : chatPapers
+          }
           scope={picker}
           close={() => setPicker(null)}
           apply={(next) => {
-            setIds(next);
+            if (picker === "notes" || picker === "citations") setToolIds(next);
+            else {
+              updateComposer({ ids: next });
+              setToolIds(null);
+            }
             setPicker(null);
           }}
         />
