@@ -12,7 +12,8 @@ protocol NativeBridgeDelegate: AnyObject {
     func bridgeOpenConfigFile()
     func bridgeOpenLogsDirectory()
     func bridgePickPdfFiles()
-    func bridgeWebAppDidReady()
+    @MainActor func bridgeUpdate(_ command: String, value: Bool)
+    @MainActor func bridgeWebAppDidReady()
 }
 
 final class NativeBridge: NSObject, WKScriptMessageHandler {
@@ -29,7 +30,7 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
         webAppReady = false
     }
 
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    @MainActor func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == Self.handlerName,
               let body = message.body as? [String: Any],
               let action = body["action"] as? String
@@ -70,6 +71,10 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
                 pb.clearContents()
                 pb.setString(text, forType: .string)
             }
+        case "app.update":
+            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == "127.0.0.1",
+                  let command = payload["command"] as? String else { return }
+            delegate?.bridgeUpdate(command, value: payload["value"] as? Bool ?? false)
         case "app.ready":
             webAppReady = true
             delegate?.bridgeWebAppDidReady()

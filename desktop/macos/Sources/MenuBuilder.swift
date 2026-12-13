@@ -8,9 +8,12 @@ final class MenuBuilder {
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu(title: AppConfig.appName)
         appMenu.addItem(withTitle: "关于 \(AppConfig.appName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let check = NSMenuItem(title: "检查更新…", action: #selector(AppDelegate.menuCheckUpdates(_:)), keyEquivalent: "")
+        check.target = target
+        appMenu.addItem(check)
         appMenu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "翻译源设置…", action: #selector(AppDelegate.menuOpenSettings(_:)), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: "设置…", action: #selector(AppDelegate.menuOpenSettings(_:)), keyEquivalent: ",")
         settingsItem.target = target
         appMenu.addItem(settingsItem)
 

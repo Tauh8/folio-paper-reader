@@ -440,6 +440,9 @@ export default function Research({
               live={jobs.live}
               title={(id) => byId.get(id)?.title ?? "已移出文献库"}
               evidence={evidence}
+              go={(id, page) =>
+                void view({ id, page, quote: "", point: "", rects: [] })
+              }
               note={noteFrom}
               copy={copy}
               retry={

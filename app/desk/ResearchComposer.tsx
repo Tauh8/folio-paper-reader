@@ -11,6 +11,7 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { folderLabel } from "./researchScope";
 import FolioSpark from "./FolioSpark";
 import { type Paper, type Source } from "./data";
 import { researchModes, scopeError, type ResearchMode } from "./researchScope";
@@ -60,12 +61,12 @@ export default function ResearchComposer({
   const selection =
     selected.length === 1
       ? selected[0].title
-      : "已选 " + selected.length + " 篇文献";
+      : (folderLabel(selected) || "已选") + " · " + selected.length + " 篇文献";
   const hint =
     "将问题和同一范围内最近 6 轮问答发送给 " +
     source.model +
     (attached
-      ? "，附带所选文献片段。每篇最多 4 段、5,000 字，从前 96 页与末 12 页中选取。"
+      ? "。先在本机查找相关页，只发送命中文献的标题、页码和正文（最多 3 万字），PDF 文件留在本机。超过 6 篇时先用模型提炼检索词。"
       : "，不读取文献库。");
   function submit() {
     if (!question.trim() || stop || full) return;
@@ -114,7 +115,11 @@ export default function ResearchComposer({
                 <button
                   type="button"
                   className="research-sources"
-                  title={selected.map((p) => p.title).join("\n")}
+                  title={
+                    selected.length > 6
+                      ? "查看与调整范围"
+                      : selected.map((p) => p.title).join("\n")
+                  }
                   aria-label={"选择文献，" + selection}
                   onClick={choose}
                 >
@@ -133,7 +138,10 @@ export default function ResearchComposer({
                   <X />
                 </button>
               </div>
-              <span title={hint}>发送时附带原文片段</span>
+              <details className="scope-help">
+                <summary title={hint}>本机检索 · 按需发送</summary>
+                <div>{hint}</div>
+              </details>
             </div>
           )}
           <textarea
@@ -172,7 +180,7 @@ export default function ResearchComposer({
                 className="research-add"
                 onClick={choose}
                 aria-label="选择文献"
-                title="从当前文献库选择 PDF"
+                title="选择论文或整个文件夹"
               >
                 <FilePlus2 />
                 添加文献

@@ -48,3 +48,15 @@ python3.12 scripts/folio.py start
 ~~~
 
 回退会选回上一次通过检查的代码版本。当前启动器仅运行带 Rust 后端的版本。两个版本共享同一份文献和配置。将来如有数据格式变化，发布说明应附迁移和数据恢复方法。
+
+## macOS 签名更新
+
+Folio 0.8.2 起使用 [Sparkle](https://sparkle-project.org/documentation/publishing/) 检查独立的 Apple Silicon 和 Intel 更新清单。默认自动检查，后台下载需手动开启。更新仅替换应用，数据和配置目录独立。需要手动恢复时，退出 Folio，下载并验证上一版 DMG 后替换应用。回退前先备份文献库和设置。
+
+发布者在持有发布密钥的 Mac 上使用完整克隆。确认主分支检查通过后，在与远端主分支一致的干净工作区运行 `python3.12 scripts/publish-update.py --release`，一次完成打标签、等待 GitHub 构建和签发更新清单。已发布标签可在检出后单独执行以下签发命令。Python 需 3.12 或更新版本，私钥文件权限为 0600，通过环境变量 `FOLIO_SIGNING_KEY` 指定路径。
+
+~~~sh
+python3.12 scripts/publish-update.py --publish
+~~~
+
+脚本核对官方仓库、版本、架构、摘要和应用内公钥，在本机签名并验证安装包和两份 XML，最后将清单一起推至 `folio-updates` 分支。不带参数运行可演练签发。缺少清单或签名校验失败时不会更新。不要改写已经签名的发布物，修复请递增版本与构建号。私钥应在仓库外安全备份。Sparkle 更新签名和 Apple Developer ID 公证是独立的步骤。

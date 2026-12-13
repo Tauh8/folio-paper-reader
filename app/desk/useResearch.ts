@@ -11,7 +11,7 @@ import {
 } from "./researchChat";
 
 type Event =
-  | { type: "running"; text: string }
+  | { type: "running"; text: string; stage?: string }
   | { type: "error"; error: string }
   | { type: "stopped" }
   | { type: "done"; result: ResearchResult };
@@ -23,13 +23,16 @@ export class LiveReply {
   private listeners = new Set<() => void>();
   controller = new AbortController();
   snapshot = () => this.text;
+  private stage = "";
+  phase = () => this.stage;
   subscribe = (notify: () => void) => {
     this.listeners.add(notify);
     return () => {
       this.listeners.delete(notify);
     };
   };
-  append(delta: string) {
+  append(delta: string, stage?: string) {
+    if (stage) this.stage = stage;
     this.text += delta;
     for (const notify of this.listeners) notify();
   }
@@ -82,6 +85,7 @@ export function useResearch() {
           question,
           history,
           stream: true,
+          progress: true,
           share: ids.length > 0,
           target: [source.base, source.model],
         }),
@@ -90,7 +94,7 @@ export function useResearch() {
       });
       let result: ResearchResult | undefined;
       await readEvents<Event>(response, (event) => {
-        if (event.type === "running") live.append(event.text);
+        if (event.type === "running") live.append(event.text, event.stage);
         else if (event.type === "error") throw Error(event.error);
         else if (event.type === "stopped") live.controller.abort();
         else result = event.result;

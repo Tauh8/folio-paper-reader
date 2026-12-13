@@ -39,6 +39,19 @@ class Model(BaseHTTPRequestHandler):
     requests = []
     started = threading.Event()
 
+    def do_GET(self):
+        if (
+            self.path != "/v1/models"
+            or self.headers.get("Authorization") != "Bearer " + TOKEN
+        ):
+            return self.send_error(401)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(
+            encode({"data": [{"id": s} for s in ["z", "a", "a", TOKEN, ""]]})
+        )
+
     def log_message(self, *args):
         pass
 
@@ -82,6 +95,10 @@ class Model(BaseHTTPRequestHandler):
         self.requests.append(body)
         messages = body["messages"]
         system = messages[0]["content"]
+        if "提取关键词" in system:
+            return self.stream_reply(
+                [{"content": '{"terms":["Related Work","network"]}'}], "stop", "plan"
+            )
         if "Folio AI 助手" in system:
             query = messages[-1]["content"]
             if query == "reject":
@@ -454,6 +471,92 @@ class RustService(unittest.TestCase):
             self.request(path, {**data, "question": "你好"})[-1]["type"], "done"
         )
 
+    def test_model_connections(self):
+        path = "/api/reader/connections"
+        source = "/api/reader/source"
+        original = self.request(source)
+        result = self.request(path, {**original, "action": "models", "model": ""})
+        self.assertEqual(result, {"models": ["a", "z"]})
+        self.assertEqual(self.request(source), original)
+        before = len(Model.requests)
+        result = self.request(path, {**original, "action": "test", "model": "probe"})
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(Model.requests), before + 1)
+        self.assertEqual(
+            Model.requests[-1]["messages"],
+            [{"role": "user", "content": "Reply with OK only."}],
+        )
+        self.assertEqual(self.request(source), original)
+        a = {"kind": "custom", "base": "https://a.example/v1", "model": "a"}
+        b = {"kind": "custom", "base": "https://b.example/v1", "model": "b"}
+        try:
+            self.request(source, {**a, "key": "mock-key-a"})
+            self.request(source, b, status=422)
+            self.request(source, {**b, "key": "mock-key-b"})
+            self.request(source, {**a, "model": "updated", "key": ""})
+            items = self.request(path)["items"]
+            self.assertEqual(items[0]["model"], "updated")
+            self.assertEqual(len(items), 3)
+            self.assertNotIn("mock-key", str(items))
+            self.assertNotIn(TOKEN, str(items))
+            self.request(path, {**a, "action": "forget"}, status=422)
+            self.request(path, {**b, "action": "forget"})
+            self.request(source, b, status=422)
+            self.assertEqual(len(Model.requests), before + 1)
+        finally:
+            self.request(source, original)
+            self.request(path, {**a, "action": "forget"})
+        self.assertEqual(self.request(source), original)
+
+    def test_large_scope(self):
+        root = self.home / "library"
+        paths = [root / "uploads" / f"test-folder-{i}.pdf" for i in range(9)]
+        paths[0].parent.mkdir(exist_ok=True)
+        try:
+            for path in paths:
+                path.write_bytes((root / "papers" / "2.pdf").read_bytes())
+            question = "第 9 篇的第 2 页有什么相关工作？"
+            ids = [p.stem for p in paths]
+            events = self.request(
+                "/api/library/research",
+                {
+                    "job": str(uuid4()),
+                    "ids": ids,
+                    "question": question,
+                    "kind": "ask",
+                    "share": True,
+                    "stream": True,
+                    "progress": True,
+                },
+            )
+            self.assertTrue(any("9 / 9" in event.get("stage", "") for event in events))
+            context = events[-1]["result"]["context"]
+            self.assertEqual(context["scanned"], 9)
+            self.assertEqual(
+                context["sources"], [{"doc": 9, "pages": [2], "id": ids[8]}]
+            )
+            self.assertEqual(context["unavailable"], 0)
+            self.assertGreater(context["pages"], 9)
+            self.assertLessEqual(context["characters"], 30000)
+            plan = json.loads(Model.requests[-2]["messages"][-1]["content"])
+            self.assertEqual(plan, {"question": question, "previous": None})
+            docs = json.loads(Model.requests[-1]["messages"][-1]["content"])[
+                "documents"
+            ]
+            self.assertEqual(
+                context["characters"],
+                sum(len(p["text"]) for d in docs for p in d["pages"]),
+            )
+            self.assertEqual(
+                {s["id"] for s in context["sources"]}, {ids[d["doc"] - 1] for d in docs}
+            )
+            self.assertIn(
+                2, next(s["pages"] for s in context["sources"] if s["doc"] == 9)
+            )
+        finally:
+            for path in paths:
+                path.unlink(missing_ok=True)
+
     def test_multi_research(self):
         data = {
             "job": str(uuid4()),
@@ -482,6 +585,8 @@ class RustService(unittest.TestCase):
         )
         self.assertEqual(greeting[-1]["result"]["answer"], "你好！今天想聊些什么？")
         self.assertEqual(greeting[-1]["result"]["evidence"], [])
+        self.assertIsNone(greeting[-1]["result"]["context"])
+        self.assertEqual(Model.requests[-1]["messages"][-1]["content"], "你好")
         self.assertEqual(result["unverified"], 1)
         self.assertEqual({e["id"] for e in result["evidence"]}, set(data["ids"]))
         self.assertTrue(all(e["rects"] for e in result["evidence"]))
@@ -493,7 +598,7 @@ class RustService(unittest.TestCase):
             status=422,
         )
 
-    def test_text_index(self):
+    def test_initial_text_index(self):
         path = "/api/library/search"
         payload = {"op": "find", "ids": ["xlj-2"], "query": "related work"}
         self.assertIn("xlj-2", self.request(path, payload)["todo"])

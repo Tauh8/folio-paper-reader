@@ -9,16 +9,17 @@ import {
   LoaderCircle,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Terminal,
   X,
-  Zap,
 } from "lucide-react";
 import { version } from "../../package.json";
 import { Dialog } from "./Dialogs";
-import { defaultSource, type Source } from "./data";
+import type { Source } from "./data";
+import { UpdateSettings } from "./Updates";
+import type { UpdateState } from "../../lib/desktop-bridge";
+import ModelSettings from "./ModelSettings";
 import type { FolderRoadmap } from "./roadmap";
 
 export type SettingsTab = "model" | "skill" | "library" | "general";
@@ -42,33 +43,6 @@ type SkillInfo = {
   skillMarkdown: string;
 };
 
-const CUSTOM_PRESETS = [
-  {
-    id: "deepseek-api",
-    label: "DeepSeek API",
-    base: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
-  },
-  {
-    id: "openai",
-    label: "OpenAI",
-    base: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
-  },
-  {
-    id: "kimi",
-    label: "Kimi",
-    base: "https://api.moonshot.cn/v1",
-    model: "moonshot-v1-8k",
-  },
-  {
-    id: "qwen",
-    label: "通义千问",
-    base: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    model: "qwen-plus",
-  },
-];
-
 export default function SettingsModal({
   initialTab = "model",
   source,
@@ -76,12 +50,14 @@ export default function SettingsModal({
   folderCount,
   roadmaps,
   onSaveSource,
+  update,
   onRestoreRoadmapFolders,
   onRefreshCatalog,
   notify,
   onClose,
 }: {
   initialTab?: SettingsTab;
+  update?: UpdateState;
   source: Source;
   paperCount: number;
   folderCount: number;
@@ -93,16 +69,6 @@ export default function SettingsModal({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
-
-  // Model / Translation source form state
-  const [kind, setKind] = useState(source.kind);
-  const [base, setBase] = useState(source.kind === "custom" ? source.base : "");
-  const [model, setModel] = useState(
-    source.kind === "custom" ? source.model : "",
-  );
-  const [apiKey, setApiKey] = useState("");
-  const [savingSource, setSavingSource] = useState(false);
-  const [sourceErr, setSourceErr] = useState("");
 
   // External AI Skill state
   const [skillInfo, setSkillInfo] = useState<SkillInfo | null>(null);
@@ -135,38 +101,6 @@ export default function SettingsModal({
       cancelled = true;
     };
   }, []);
-
-  const retained =
-    source.configured &&
-    source.kind === "custom" &&
-    source.base === base.trim();
-
-  async function saveSource(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingSource(true);
-    setSourceErr("");
-    try {
-      const r = await fetch("/api/reader/source", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind,
-          base: base.trim(),
-          model: model.trim(),
-          key: apiKey,
-        }),
-      });
-      const v = (await r.json()) as Source & { error?: string };
-      if (!r.ok) throw new Error(v.error || "保存失败");
-      onSaveSource(v);
-      setApiKey("");
-      notify("模型与翻译源配置已保存");
-    } catch (e) {
-      setSourceErr((e as Error).message);
-    } finally {
-      setSavingSource(false);
-    }
-  }
 
   async function installSkillTo(targetId: string, label: string) {
     setInstallingTarget(targetId);
@@ -267,147 +201,8 @@ export default function SettingsModal({
 
         <section className="settings-pane">
           {tab === "model" && (
-            <form onSubmit={saveSource} className="settings-section">
-              <header className="settings-pane-head">
-                <h2>模型与翻译</h2>
-                <p>划词翻译、论文智能问答与多 Agent 路线图均共用此模型配置。</p>
-              </header>
-
-              <div className="settings-group">
-                <div className="settings-seg">
-                  <button
-                    type="button"
-                    className={kind === "deepseek" ? "active" : ""}
-                    onClick={() => {
-                      setKind("deepseek");
-                      setApiKey("");
-                    }}
-                  >
-                    <Zap size={14} />
-                    DeepSeek 官方
-                  </button>
-                  <button
-                    type="button"
-                    className={kind === "custom" ? "active" : ""}
-                    onClick={() => {
-                      setKind("custom");
-                      setApiKey("");
-                    }}
-                  >
-                    自定义兼容接口
-                  </button>
-                </div>
-
-                {kind === "deepseek" ? (
-                  <div className="settings-form-fields">
-                    <div className="settings-info-row">
-                      <div>
-                        <strong>DeepSeek API</strong>
-                        <small>
-                          {source.kind === "deepseek"
-                            ? source.model
-                            : defaultSource.model}
-                        </small>
-                      </div>
-                      {source.kind === "deepseek" && source.configured && (
-                        <span className="settings-status-pill ok">
-                          <Check size={12} />
-                          已配置
-                        </span>
-                      )}
-                    </div>
-                    <label className="settings-field">
-                      <span>API Key</span>
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
-                        placeholder="留空沿用已有的 DeepSeek 密钥"
-                      />
-                    </label>
-                  </div>
-                ) : (
-                  <div className="settings-form-fields">
-                    <div className="settings-preset-chips">
-                      {CUSTOM_PRESETS.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setApiKey("");
-                            setBase(p.base);
-                            setModel(p.model);
-                          }}
-                        >
-                          {p.label}
-                        </button>
-                      ))}
-                    </div>
-                    <label className="settings-field">
-                      <span>接口地址（Base URL）</span>
-                      <input
-                        required
-                        type="url"
-                        value={base}
-                        onChange={(e) => {
-                          setBase(e.target.value);
-                          setApiKey("");
-                        }}
-                        placeholder="https://api.openai.com/v1"
-                      />
-                    </label>
-                    <label className="settings-field">
-                      <span>模型名称（Model ID）</span>
-                      <input
-                        required
-                        value={model}
-                        onChange={(e) => setModel(e.target.value)}
-                        placeholder="输入服务商提供的模型 ID"
-                      />
-                    </label>
-                    <label className="settings-field">
-                      <span>API Key</span>
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        required={!retained}
-                        value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
-                        placeholder={
-                          retained
-                            ? "已安全保存，留空将沿用当前密钥"
-                            : "输入该服务商的 API Key"
-                        }
-                      />
-                    </label>
-                  </div>
-                )}
-
-                <p className="settings-hint">
-                  <ShieldCheck size={14} />
-                  桌面版将密钥保存在本机，仅向选定的模型接口发送密钥和本次任务所需的内容。
-                </p>
-
-                {sourceErr && (
-                  <p role="alert" className="error">
-                    {sourceErr}
-                  </p>
-                )}
-
-                <div className="settings-actions-row">
-                  <button
-                    type="submit"
-                    className="settings-primary-btn"
-                    disabled={savingSource}
-                  >
-                    {savingSource ? "保存中…" : "保存配置"}
-                  </button>
-                </div>
-              </div>
-            </form>
+            <ModelSettings source={source} onSaveSource={onSaveSource} />
           )}
-
           {tab === "skill" && (
             <div className="settings-section">
               <header className="settings-pane-head">
@@ -616,6 +411,7 @@ export default function SettingsModal({
                   </div>
                   <span className="settings-mono">v{version}</span>
                 </div>
+                {update && <UpdateSettings state={update} />}
                 <div className="settings-row">
                   <div>
                     <strong>外部工具自动同步</strong>

@@ -99,34 +99,60 @@ impl Profile {
 pub async fn source(State(app): State<App>) -> Json<Value> {
     app.profile.lock().unwrap().public()
 }
-pub async fn save(State(app): State<App>, Json(v): Json<Value>) -> Result<Json<Value>> {
-    let mut p = app.profile.lock().unwrap();
-    let kind = string(&v, "kind");
-    let mut key = string(&v, "key");
-    let (base, model) = match kind.as_str() {
-        "custom" => (
-            string(&v, "base").trim_end_matches('/').to_owned(),
-            string(&v, "model"),
-        ),
-        "deepseek" => (
-            BASE.to_owned(),
-            if app.default.base == BASE {
-                app.default.model.clone()
-            } else {
-                "deepseek-flash".into()
-            },
-        ),
+// Keep the legacy active fields at the top level so 0.8.1 can still open
+// model.json. Only this private file contains saved tokens.
+#[derive(Serialize, Deserialize)]
+struct Registry {
+    #[serde(flatten)]
+    current: Profile,
+    #[serde(default)]
+    saved: Vec<Profile>,
+}
+fn profiles(app: &Runtime, current: &Profile) -> Result<Vec<Profile>> {
+    let path = app.state.join("model.json");
+    let mut all = vec![current.clone()];
+    if path.exists() {
+        let stored: Registry = serde_json::from_slice(&fs::read(path)?)
+            .map_err(|_| bad("模型设置损坏，请先备份并检查 model.json"))?;
+        all.extend(stored.saved);
+    }
+    all.push(app.default.clone());
+    let mut bases = std::collections::HashSet::new();
+    all.retain(|p| p.configured() && bases.insert(p.base.clone()));
+    Ok(all)
+}
+fn candidate(app: &Runtime, v: &Value, all: &[Profile]) -> Result<Profile> {
+    let kind = string(v, "kind");
+    let mut model = string(v, "model");
+    let mut key = string(v, "key");
+    let base = match kind.as_str() {
+        "custom" => string(v, "base").trim_end_matches('/').to_owned(),
+        "deepseek" => {
+            if model.is_empty() {
+                model = if app.default.base == BASE {
+                    app.default.model.clone()
+                } else {
+                    "deepseek-flash".into()
+                };
+            }
+            BASE.to_string()
+        }
         _ => return Err(bad("请选择模型服务")),
     };
     endpoint(&base, base == app.default.base)?;
-    if key.is_empty() {
-        if base == p.base {
-            key.clone_from(&p.key)
-        } else if base == app.default.base {
-            key.clone_from(&app.default.key)
-        }
+    if key.is_empty()
+        && let Some(old) = all.iter().find(|p| p.base == base)
+    {
+        key.clone_from(&old.key);
     }
-    if model.is_empty() || model.len() > 160 || key.len() > 600 || key.chars().any(char::is_control)
+    if model.is_empty() && v["action"] == "models" {
+        model = "discovery".into();
+    }
+    if model.is_empty()
+        || model.len() > 160
+        || model.chars().any(char::is_control)
+        || key.len() > 600
+        || key.chars().any(char::is_control)
     {
         return Err(bad("请填写有效的模型名与 API Key"));
     }
@@ -139,12 +165,130 @@ pub async fn save(State(app): State<App>, Json(v): Json<Value>) -> Result<Json<V
     if !next.configured() {
         return Err(bad("请填写 API Key"));
     }
-    atomic(
-        &app.state.join("model.json"),
-        &serde_json::to_vec(&next).unwrap(),
-    )?;
-    *p = next;
-    Ok(p.public())
+    Ok(next)
+}
+fn persist(app: &Runtime, current: &Profile, mut saved: Vec<Profile>) -> Result<()> {
+    saved.retain(|p| {
+        p.base != current.base
+            && !(p.base == app.default.base
+                && p.key == app.default.key
+                && p.model == app.default.model)
+    });
+    let bytes = serde_json::to_vec(&Registry {
+        current: current.clone(),
+        saved,
+    })
+    .unwrap();
+    atomic(&app.state.join("model.json"), &bytes)
+}
+pub async fn save(State(app): State<App>, Json(v): Json<Value>) -> Result<Json<Value>> {
+    let mut active = app.profile.lock().unwrap();
+    let all = profiles(&app, &active)?;
+    if v.get("action").is_some() {
+        return Err(bad("不支持此设置操作"));
+    }
+    let next = candidate(&app, &v, &all)?;
+    persist(&app, &next, all)?;
+    *active = next;
+    Ok(active.public())
+}
+pub async fn connections(State(app): State<App>) -> Result<Json<Value>> {
+    let active = app.profile.lock().unwrap();
+    let list = profiles(&app, &active)?
+        .iter()
+        .map(|p| {
+            let mut info = p.public().0;
+            info["fromConfig"] = json!(p.base == app.default.base && p.key == app.default.key);
+            info
+        })
+        .collect::<Vec<_>>();
+    Ok(Json(json!({"items":list})))
+}
+pub async fn connection(State(app): State<App>, Json(v): Json<Value>) -> Result<Json<Value>> {
+    let profile = {
+        let active = app.profile.lock().unwrap();
+        let mut all = profiles(&app, &active)?;
+        match v["action"].as_str() {
+            Some("forget") => {
+                let base = string(&v, "base");
+                if active.base == base {
+                    return Err(bad("请先启用其他连接"));
+                }
+                all.retain(|p| p.base != base);
+                persist(&app, &active, all)?;
+                return Ok(Json(json!({"ok":true})));
+            }
+            Some("test" | "models") => candidate(&app, &v, &all)?,
+            _ => return Err(bad("未知的连接操作")),
+        }
+    };
+    if v["action"] == "models" {
+        return tokio::time::timeout(Duration::from_secs(15), discover(&app, &profile))
+            .await
+            .map_err(|_| err(504, "获取模型列表超时，可手动填写模型 ID"))?;
+    }
+    let started = Instant::now();
+    let messages = [json!({"role":"user","content":"Reply with OK only."})];
+    tokio::time::timeout(
+        Duration::from_secs(25),
+        complete(&app, &profile, &messages, &[], |_| {}),
+    )
+    .await
+    .map_err(|_| err(504, "连接超时，请检查网络和接口地址"))??;
+    Ok(Json(json!({"ok":true,"ms":started.elapsed().as_millis()})))
+}
+async fn client(app: &App, p: &Profile) -> Result<reqwest::Client> {
+    if p.base == app.default.base || p.base == BASE {
+        Ok(app.http.clone())
+    } else {
+        skill::public_client(&endpoint(&p.base, false)?).await
+    }
+}
+
+// Fetch only identifiers on request. Do not persist the list or activate a profile.
+async fn discover(app: &App, p: &Profile) -> Result<Json<Value>> {
+    let unavailable = || err(502, "该服务未提供可用模型列表，请手动填写模型 ID");
+    let mut request = client(app, p).await?.get(format!("{}/models", p.base));
+    if p.base == "https://api.anthropic.com/v1" {
+        request = request
+            .header("x-api-key", &p.key)
+            .header("anthropic-version", "2023-06-01");
+    } else if !p.key.is_empty() {
+        request = request.bearer_auth(&p.key);
+    }
+    let response = request.send().await.map_err(|_| unavailable())?;
+    match response.status().as_u16() {
+        200 => {}
+        401 | 403 => return Err(err(502, "无法列出模型，请检查 API Key 或手动填写模型 ID")),
+        _ => return Err(unavailable()),
+    }
+    let mut stream = response.bytes_stream();
+    let mut buf = Vec::new();
+    while let Some(data) = stream.next().await {
+        let chunk = data.map_err(|_| unavailable())?;
+        if buf.len() + chunk.len() > 2 * 1024 * 1024 {
+            return Err(unavailable());
+        }
+        buf.extend_from_slice(&chunk)
+    }
+    let result: Value = serde_json::from_slice(&buf).map_err(|_| unavailable())?;
+    let names = result["data"]
+        .as_array()
+        .ok_or_else(unavailable)?
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .filter(|name| {
+            !name.is_empty()
+                && name.len() <= 160
+                && !name.chars().any(char::is_control)
+                && (p.key.is_empty() || !name.contains(&p.key))
+        })
+        .take(1000)
+        .collect::<std::collections::BTreeSet<_>>();
+    if names.is_empty() {
+        return Err(unavailable());
+    }
+    Ok(Json(json!({"models":names})))
 }
 pub fn history(messages: &mut Vec<Value>, items: &[Value], limit: usize) {
     for v in items.iter().skip(items.len().saturating_sub(limit)) {
@@ -277,11 +421,7 @@ pub async fn complete(
     if !tools.is_empty() {
         body["tools"] = json!(tools)
     }
-    let http = if p.base == app.default.base || p.base == BASE {
-        app.http.clone()
-    } else {
-        skill::public_client(&endpoint(&p.base, false)?).await?
-    };
+    let http = client(app, p).await?;
     let meter = research::reserve(app, &p.model, &body).await?;
     let mut attempts = 0;
     let response = loop {

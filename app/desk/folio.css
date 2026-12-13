@@ -1335,3 +1335,336 @@ html[data-desktop-platform="windows"] .native.folio .paper-switcher {
     padding: 4px 7px;
   }
 }
+
+.folio .connections {
+  gap: 17px;
+  color: var(--ink);
+}
+.connections fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.connections header p i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--green);
+  border-radius: 50%;
+  margin: 0 6px 2px 0;
+}
+.connections .provider-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.connections .provider-tiles button {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--ink);
+  padding: 11px 8px;
+  position: relative;
+  background: var(--paper);
+  min-width: 0;
+}
+.provider-tiles b {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 7px;
+  flex: none;
+  color: white;
+  font: 600 14px/1 system-ui;
+}
+.connections .provider-tiles button:hover,
+.connections .saved-hosts button:hover {
+  background: var(--hover);
+}
+.connections .provider-tiles button[aria-pressed="true"] {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+.provider-tiles svg {
+  width: 13px;
+  height: 13px;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  color: var(--green);
+}
+.connections .connection-field {
+  display: grid;
+  gap: 7px;
+}
+.connection-field > div:first-child,
+.secret-field,
+.connections .settings-actions-row,
+.saved-hosts,
+.connection-field a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.connection-field > div:first-child {
+  justify-content: space-between;
+}
+.connection-field label {
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.connection-field small,
+.connection-field a,
+.connections [role="status"],
+.connections [role="alert"] {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
+}
+.connection-field a,
+.connections [role="status"] {
+  text-decoration: none;
+  color: var(--green);
+}
+.connections [role="alert"],
+.connections .forget-host {
+  color: #c86045;
+}
+.connections .forget-host {
+  margin-right: auto;
+  font-size: 12px;
+}
+.connection-field a {
+  gap: 2px;
+}
+.connections :is(a, button) svg {
+  width: 15px;
+  height: 15px;
+}
+.secret-field {
+  position: relative;
+}
+.secret-field button {
+  position: absolute;
+  right: 8px;
+  padding: 6px;
+  color: var(--muted);
+}
+.native.folio .connections input {
+  width: 100%;
+  height: 38px;
+  min-width: 0;
+  font-family: inherit;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--paper);
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.native.folio .connections .secret-field input {
+  padding-right: 44px;
+}
+.connections .saved-hosts {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.connections .saved-hosts button {
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border-radius: 9px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.connections .saved-hosts [aria-pressed="true"] {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.connections button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.connections .settings-actions-row {
+  flex-wrap: wrap;
+}
+.connections .settings-hint {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px) {
+  .connections .provider-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.folio .update-card {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 10010;
+  width: min(344px, calc(100vw - 36px));
+  padding: 17px 18px;
+  border-radius: 19px;
+  box-sizing: border-box;
+  text-align: left;
+  color: var(--ink);
+  background: var(--paper);
+  backdrop-filter: blur(26px) saturate(140%);
+  -webkit-backdrop-filter: blur(26px) saturate(140%);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 14px 44px #0e1b3e20,
+    0 2px 8px #1520400f;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.update-head,
+.update-actions,
+.update-card button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.update-head > span {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: var(--green-soft);
+  border-radius: 12px;
+  color: var(--green);
+  margin-right: 5px;
+}
+.update-head > span svg {
+  width: 21px;
+}
+.update-head strong {
+  font-size: 15px;
+  font-weight: 630;
+}
+.update-head small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.folio .update-card button {
+  padding: 7px 10px;
+  min-height: 28px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  border-radius: 10px;
+  gap: 2px;
+}
+.folio .update-card button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.folio .update-head button {
+  padding: 4px;
+  margin-left: auto;
+  align-self: flex-start;
+}
+.update-head button svg {
+  width: 16px;
+  height: 16px;
+}
+.folio .update-card p {
+  line-height: 1.65;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 12px 0 0;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+.update-card progress {
+  margin-top: 12px;
+  width: 100%;
+  accent-color: var(--green);
+}
+.update-actions:not(:empty) {
+  margin-top: 12px;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.folio .update-actions button:has(svg) {
+  margin-right: auto;
+  padding-left: 0;
+  color: var(--green);
+}
+.folio .update-actions .do-update,
+.folio .update-actions .do-update:hover {
+  background: var(--green);
+  color: var(--paper);
+  padding-inline: 14px;
+  font-weight: 570;
+}
+.update-actions button:disabled {
+  opacity: 0.55;
+}
+.folio .settings-row .update-switch {
+  appearance: none;
+  cursor: pointer;
+  width: 35px;
+  height: 21px;
+  padding: 2px;
+  background: var(--line-strong);
+  border: 0;
+  border-radius: 22px;
+  flex-shrink: 0;
+}
+.update-switch:before {
+  content: "";
+  display: block;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #04172532;
+}
+.folio .settings-row .update-switch:checked {
+  background: #168469;
+}
+.update-switch:checked:before {
+  transform: translateX(14px);
+}
+.update-switch:disabled {
+  opacity: 0.5;
+}
+.connections button.model-refresh {
+  color: var(--green);
+  background: none;
+  border: 0;
+  font-size: 12px;
+  padding: 1px 0;
+}
+.connections .model-refresh:disabled {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.connections .connection-field select {
+  width: 100%;
+  font-size: 13px;
+  background: var(--surface-subtle);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+}

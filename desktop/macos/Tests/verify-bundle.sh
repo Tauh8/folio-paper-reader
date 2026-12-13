@@ -32,6 +32,12 @@ if [[ -d "$RUNTIME" ]]; then
   fi
 fi
 
+test -f "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/Sparkle"
+test -f "$APP_BUNDLE/Contents/Resources/Sparkle-LICENSE.txt"
+for key in SURequireSignedFeed SUVerifyUpdateBeforeExtraction; do
+  test "$(plutil -extract "$key" raw "$APP_BUNDLE/Contents/Info.plist")" = true
+done
+plutil -extract SUFeedURL raw "$APP_BUNDLE/Contents/Info.plist" | grep -Eq '/folio-updates/folio-(arm64|x86_64)\.xml$'
 plutil -lint "${APP_BUNDLE}/Contents/Info.plist" >/dev/null
 codesign --verify --deep --strict "${APP_BUNDLE}"
 

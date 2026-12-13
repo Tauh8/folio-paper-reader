@@ -1,6 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scopeError, matchPapers } from "../app/desk/researchScope.ts";
+import {
+  providers,
+  defaultsFor,
+  providerFor,
+} from "../app/desk/modelProviders.ts";
+import {
+  scopeError,
+  matchPapers,
+  paperGroups,
+  folderLabel,
+  toggleGroup,
+} from "../app/desk/researchScope.ts";
 
 import {
   conversations,
@@ -24,7 +35,7 @@ const ref = {
   doi: "10.1122/MixedCase",
 };
 
-test("research and notes only use up to six local PDFs, comparisons need two", () => {
+test("research accepts folders, notes cap at six and comparisons require two", () => {
   const papers = Array.from({ length: 7 }, (_, i) => ({
     ...local,
     id: String(i),
@@ -34,7 +45,7 @@ test("research and notes only use up to six local PDFs, comparisons need two", (
     assert.ok(scopeError(kind, [...papers.slice(0, 2), ref]));
     assert.equal(scopeError(kind, papers.slice(0, 2)), "");
     assert.equal(scopeError(kind, papers.slice(0, 6)), "");
-    assert.ok(scopeError(kind, papers));
+    assert.equal(!!scopeError(kind, papers), kind === "notes");
   }
   assert.equal(scopeError("ask", [local]), "");
   assert.ok(scopeError("compare", [local]));
@@ -141,4 +152,43 @@ test("chat streams survive split UTF-8, drop heartbeats and reject incomplete re
     readEvents(new Response('{"error":"denied"}', { status: 403 }), () => {}),
     /denied/,
   );
+});
+
+test("folder selection includes descendants once, keeps exclusions and ignores reference-only records", () => {
+  const other = { ...local, id: "two", folder: "Reading / Models / Language" };
+  const all = [local, other, { ...ref, folder: "Reading" }];
+  const groups = new Map(paperGroups(all, "ask"));
+  assert.deepEqual(groups.get("Reading"), ["local", "two"]);
+  assert.deepEqual(groups.get("Reading / Models / Language"), ["two"]);
+  assert.equal(folderLabel([local, other]), "Models");
+  assert.deepEqual(toggleGroup(["outside", "two"], groups.get("Reading")), [
+    "outside",
+    "two",
+    "local",
+  ]);
+  assert.deepEqual(
+    toggleGroup(["outside", "two", "local"], groups.get("Reading")),
+    ["outside"],
+  );
+  assert.equal(new Map(paperGroups(all, "citations")).get("Reading").length, 3);
+  assert.equal(scopeError("ask", Array(10000).fill(local)), "");
+  assert.ok(scopeError("ask", Array(10001).fill(local)));
+});
+test("presets use HTTPS endpoints, remember per-host model and preserve custom endpoints", () => {
+  const list = providers.filter((p) => p.base);
+  assert.ok(list.length >= 7);
+  assert.equal(new Set(list.map((p) => p.base)).size, list.length);
+  for (const p of list) {
+    assert.ok(p.base.startsWith("https://") && p.models[0]);
+    assert.equal(providerFor(p.base).label, p.label);
+    assert.equal(
+      defaultsFor(p, [{ base: p.base, model: "saved" }]).model,
+      "saved",
+    );
+    assert.equal(
+      defaultsFor(p, [{ base: p.base + ".other", model: "saved" }]).model,
+      p.models[0],
+    );
+  }
+  assert.equal(providerFor("https://custom.example/v1").base, "");
 });

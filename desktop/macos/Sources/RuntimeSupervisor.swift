@@ -78,8 +78,31 @@ final class RuntimeSupervisor {
         )
 
         // Fast-path: attach directly if the Rust service is already healthy on the local port.
-        if probeHealthy(url: envConfig.healthURL, timeout: 0.25) {
+        if let version = probeVersion(url: envConfig.healthURL, timeout: 0.5) {
             ownsProcess = false
+            if !version.isEmpty && version != AppConfig.appVersion && isInstalledAgent(envConfig) {
+                emit(.checking(headline: "正在切换到新版服务", detail: AppConfig.appVersion), attemptId: attemptId)
+                let restart = Process()
+                restart.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+                restart.arguments = ["kickstart", "-k", "gui/\(getuid())/local.folio.reader"]
+                do {
+                    try restart.run()
+                    restart.waitUntilExit()
+                } catch {
+                    logLines.append(error.localizedDescription)
+                }
+                let deadline = Date().addingTimeInterval(12)
+                while Date() < deadline {
+                    if probeVersion(url: envConfig.healthURL, timeout: 0.5) == AppConfig.appVersion {
+                        emit(.ready(url: envConfig.webURL, attachedExisting: true), attemptId: attemptId)
+                        return
+                    }
+                    Thread.sleep(forTimeInterval: 0.25)
+                }
+                emit(.error(headline: "后台服务尚未更新", detail: "请重试连接，或重新登录 macOS。",
+                            checks: [], logs: logLines, setupCommand: ""), attemptId: attemptId)
+                return
+            }
             emit(.ready(url: envConfig.webURL, attachedExisting: true), attemptId: attemptId)
             return
         }
@@ -129,7 +152,7 @@ final class RuntimeSupervisor {
         let deadline = Date().addingTimeInterval(45.0)
         while Date() < deadline {
             if attemptId != activeAttemptId { return }
-            if probeHealthy(url: refreshedEnv.healthURL, timeout: 0.5) {
+            if probeVersion(url: refreshedEnv.healthURL, timeout: 0.5) != nil {
                 emit(.ready(url: refreshedEnv.webURL, attachedExisting: false), attemptId: attemptId)
                 return
             }
@@ -257,9 +280,24 @@ final class RuntimeSupervisor {
         ownsProcess = false
     }
 
-    private func probeHealthy(url: URL, timeout: TimeInterval) -> Bool {
+    // Only refresh our own installed launch agent, never a dev server or
+    // another instance connected on a user-specified port.
+    private func isInstalledAgent(_ env: FolioEnvConfig) -> Bool {
+        let root = "/Applications/Folio.app"
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let plist = home.appendingPathComponent("Library/LaunchAgents/local.folio.reader.plist")
+        guard Bundle.main.bundlePath == root, env.webPort == 17321,
+              config.homeDirectory.standardizedFileURL.path == home.appendingPathComponent(".local/share/folio").path,
+              let data = try? Data(contentsOf: plist),
+              let job = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              job["Label"] as? String == "local.folio.reader",
+              let args = job["ProgramArguments"] as? [String] else { return false }
+        return args.first == root + "/Contents/Resources/runtime/bin/folio"
+    }
+
+    private func probeVersion(url: URL, timeout: TimeInterval) -> String? {
         let semaphore = DispatchSemaphore(value: 0)
-        var healthy = false
+        var version: String?
 
         let sessionConfig = URLSessionConfiguration.ephemeral
         sessionConfig.timeoutIntervalForRequest = timeout
@@ -274,14 +312,14 @@ final class RuntimeSupervisor {
             if error == nil, let http = response as? HTTPURLResponse, http.statusCode == 200,
                let data, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                body["backend"] as? String == "folio-rust" {
-                healthy = true
+                version = body["version"] as? String ?? ""
             }
             semaphore.signal()
         }
         task.resume()
         _ = semaphore.wait(timeout: .now() + timeout + 0.25)
         session.invalidateAndCancel()
-        return healthy
+        return version
     }
 
     private func buildDiagnosticChecks(runtime: RuntimeCandidate?, envConfig: FolioEnvConfig) -> [RuntimeCheckItem] {

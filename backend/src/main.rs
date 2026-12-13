@@ -6,6 +6,7 @@ mod marks;
 mod model;
 mod pdf;
 mod research;
+mod retrieval;
 mod roadmap;
 mod search;
 mod skill;
@@ -216,6 +217,10 @@ fn routes(app: App, web: PathBuf) -> Router {
             }),
         )
         .nest("/api/library", library)
+        .route(
+            "/api/reader/connections",
+            get(model::connections).post(model::connection),
+        )
         .route("/api/reader/source", get(model::source).post(model::save))
         .route("/api/reader/{action}", post(model::reader))
         .route("/api/papers/{id}", get(library::seed))

@@ -24,12 +24,13 @@ function Streaming({ live, count }: { live: LiveReply; count: number }) {
   const text = useDeferredValue(
     useSyncExternalStore(live.subscribe, live.snapshot),
   );
+  const stage = useSyncExternalStore(live.subscribe, live.phase);
   return text ? (
     <Markdown text={text} pending />
   ) : (
     <div role="status" className="research-thinking">
       <LoaderCircle className="spin" />
-      {count ? "正在阅读 " + count + " 篇文献…" : "正在思考…"}
+      {stage || (count ? "正在阅读 " + count + " 篇文献…" : "正在思考…")}
     </div>
   );
 }
@@ -39,6 +40,7 @@ type Props = {
   live: (id: string) => LiveReply | undefined;
   title: (id: string) => string;
   evidence: (rows: Evidence[]) => ReactNode;
+  go: (id: string, page: number) => void;
   note: (turn: Task) => void;
   copy: (text: string) => void;
   retry?: (turn: Task) => void;
@@ -49,6 +51,7 @@ export default function ResearchConversation({
   live,
   title,
   evidence,
+  go,
   note,
   copy,
   retry,
@@ -112,7 +115,11 @@ export default function ResearchConversation({
                   {t.ids.length > 0 && (
                     <div
                       className="research-docs"
-                      title={t.ids.map(title).join("\n")}
+                      title={
+                        t.ids.length > 6
+                          ? undefined
+                          : t.ids.map(title).join("\n")
+                      }
                     >
                       <Files />
                       <span>
@@ -144,6 +151,40 @@ export default function ResearchConversation({
                     <p className="research-muted">已停止生成</p>
                   )}
                   {t.error && <p role="alert">{t.error}</p>}
+                  {result?.context && (
+                    <details className="research-evidence scope-report">
+                      <summary>
+                        检索 {result.context.scanned} 篇 · 发给模型{" "}
+                        {result.context.sources.length} 篇相关内容
+                      </summary>
+                      <p className="research-muted">
+                        本机检索 {result.context.pages.toLocaleString()}{" "}
+                        页，发送标题、页码与{" "}
+                        {result.context.characters.toLocaleString()} 字正文
+                        {result.context.unavailable > 0
+                          ? "，另有 " +
+                            result.context.unavailable +
+                            " 篇没有可读正文"
+                          : ""}
+                        。点击页码可回看。
+                      </p>
+                      {result.context.sources.map((s) => (
+                        <div key={s.id}>
+                          <span>
+                            [{s.doc}] {title(s.id)}
+                          </span>
+                          {s.pages.map((p) => (
+                            <button key={p} onClick={() => go(s.id, p)}>
+                              第 {p} 页
+                            </button>
+                          ))}
+                        </div>
+                      ))}
+                    </details>
+                  )}
+                  {result && result.context === null && t.ids.length > 0 && (
+                    <p className="research-muted">本轮未发送论文内容</p>
+                  )}
                   {result && result.evidence.length > 0 && (
                     <details className="research-evidence">
                       <summary>已核对 {result.evidence.length} 条原文</summary>

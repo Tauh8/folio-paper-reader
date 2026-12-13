@@ -563,3 +563,121 @@ html[data-desktop-platform="macos"]:not([data-desktop-fullscreen="true"])
   margin-top: 7px;
   font-size: 12px;
 }
+
+.scope-nav,
+.scope-help,
+.scope-folder,
+.scope-report > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.research-picker .scope-nav {
+  justify-content: space-between;
+  margin: 14px 20px 0;
+  flex-wrap: wrap;
+}
+.research-picker .scope-nav button {
+  border: none;
+  background: none;
+  font-size: 12px;
+}
+.research-picker .scope-nav > button {
+  color: var(--green);
+}
+.research-picker .scope-note {
+  margin: 10px 22px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.studio.research-picker .scope-folder {
+  display: flex;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 11px 9px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.scope-folder span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.scope-folder > svg,
+.scope-folder > i {
+  color: var(--green);
+  flex: none;
+}
+.scope-folder i {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.scope-folder i:has(svg) {
+  background: var(--green);
+  color: white;
+}
+.studio .scope-folder i svg {
+  width: 13px;
+  height: 13px;
+}
+.scope-help {
+  flex: none;
+  position: relative;
+  color: var(--muted);
+  font-size: 12px;
+}
+.scope-help summary {
+  cursor: pointer;
+  list-style: none;
+}
+.scope-help summary::-webkit-details-marker {
+  display: none;
+}
+.scope-help > div {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 0;
+  width: min(292px, 74vw);
+  background: var(--paper);
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--lift);
+  line-height: 1.6;
+  z-index: 3;
+  color: var(--ink);
+}
+.scope-report > div {
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.scope-report > div > span {
+  font-weight: 550;
+}
+.scope-report > div button {
+  color: var(--green);
+  background: var(--green-soft);
+  padding: 3px 7px;
+  font-size: 12px;
+  border: 0;
+}
+@media (max-width: 430px) {
+  .scope-help {
+    font-size: 10px;
+  }
+  .research-picker .scope-nav {
+    margin-inline: 10px;
+    gap: 3px;
+  }
+  .scope-nav button {
+    padding: 6px 5px;
+  }
+}

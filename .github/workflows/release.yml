@@ -64,7 +64,7 @@ jobs:
           PKG_VER="$(node -p 'require("./package.json").version')"
           TAG="${REQUESTED_TAG:-v${PKG_VER}}"
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then TAG="$GITHUB_REF_NAME"; fi
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$TAG" == "v${PKG_VER}" ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ && "$TAG" == "v${PKG_VER}" ]]
           [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
           [[ "$(uname -m)" == "$ARCH" ]]
           python3 -c 'import tomllib,sys; assert tomllib.load(open("backend/Cargo.toml","rb"))["package"]["version"] == sys.argv[1]' "$PKG_VER"
@@ -155,11 +155,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
+          EXTRA=()
+          if [[ "$TAG" == *-beta.* ]]; then EXTRA+=(--prerelease); fi
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" release-assets/* --clobber
-            gh release edit "${TAG}" --notes-file release-notes.md
+            echo "::error::This version is already published. Use a new version to keep signed updates valid."
+            exit 1
           else
-            gh release create "${TAG}" release-assets/* --verify-tag \
+            gh release create "${TAG}" release-assets/* --verify-tag "${EXTRA[@]}" \
               --title "${TAG}" --notes-file release-notes.md
           fi
           gh release view "${TAG}" --json url,assets --jq '{url, assets: [.assets[].name]}'
+          echo '发布者请在持有发布密钥的 Mac 上检出此标签，再运行 `python3.12 scripts/publish-update.py --publish` 签发两种架构的更新清单。' >> "$GITHUB_STEP_SUMMARY"

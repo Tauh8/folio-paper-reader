@@ -63,6 +63,10 @@
         "text": "string"
       }
     },
+    "app.update": {
+      "description": "macOS only. Respond to a pending signed update or change preferences.",
+      "payload": { "command": "string", "value": "boolean?" }
+    },
     "app.ready": {
       "description": "Web workspace notifies native shell that it is hydrated and ready to receive queued commands/files.",
       "payload": {
@@ -71,6 +75,10 @@
     }
   },
   "nativeToWebEvents": {
+    "updates": {
+      "description": "macOS update status and preferences.",
+      "payload": { "phase": "string", "version": "string", "progress": "number" }
+    },
     "command": {
       "description": "Invoke a workspace command triggered by native menu bar or global shortcut.",
       "payload": {

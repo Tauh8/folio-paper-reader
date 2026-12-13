@@ -22,6 +22,22 @@
   <string>__VERSION__</string>
   <key>CFBundleVersion</key>
   <string>__BUILD_NUMBER__</string>
+  <key>SUFeedURL</key>
+  <string>https://raw.githubusercontent.com/Tauh8/folio-paper-reader/folio-updates/folio-__ARCH__.xml</string>
+  <key>SUPublicEDKey</key>
+  <string>rfqgMgaDjwSvwRSQUnRzLrcyIYTG/FwJNSCVwy2uj8E=</string>
+  <key>SUVerifyUpdateBeforeExtraction</key>
+  <true/>
+  <key>SURequireSignedFeed</key>
+  <true/>
+  <key>SUSignedFeedFailureExpirationInterval</key>
+  <integer>0</integer>
+  <key>SUEnableAutomaticChecks</key>
+  <true/>
+  <key>SUAutomaticallyUpdate</key>
+  <false/>
+  <key>SUScheduledCheckInterval</key>
+  <integer>3600</integer>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key>

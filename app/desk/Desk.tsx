@@ -65,6 +65,7 @@ import { useResearch } from "./useResearch";
 import Find, { type Destination } from "./Find";
 import { importPdfs } from "./pdfDocument";
 import { Modal, ImportDialog } from "./Dialogs";
+import { UpdateCard } from "./Updates";
 import SettingsModal, { type SettingsTab } from "./SettingsModal";
 import Image from "next/image";
 import Reader from "./Reader";
@@ -89,6 +90,7 @@ import {
   handleTitlebarMouseDown,
   subscribeDesktopEvents,
   type DesktopEvent,
+  type UpdateState,
 } from "../../lib/desktop-bridge";
 type View = "all" | "recent" | "stars" | string;
 const noRoadmaps: RoadmapStore = {};
@@ -215,6 +217,7 @@ function Workspace({
     () => ready && readLocal<string>("theme", "light") === "dark",
   );
   const jobs = useResearch();
+  const [update, setUpdate] = useState<UpdateState>();
   const [researchTab, setResearchTab] = useState<ResearchTab>("联合研究");
   const [choices, choose] = useState<string[]>([]);
   function research(start: ResearchTab, ids: string[]) {
@@ -576,6 +579,7 @@ function Workspace({
     return failed;
   }
   const onDesktopEvent = useEffectEvent(async (envelope: DesktopEvent) => {
+    if (envelope.event === "updates") return setUpdate(envelope.payload);
     if (envelope.event === "command") {
       switch (envelope.payload?.name) {
         case "open-settings":
@@ -1056,6 +1060,29 @@ function Workspace({
                     <div className="library-tools">
                       <div className="library-path">
                         <h1 title={viewName}>{viewName}</h1>
+                        {folderView && !selected.length && desktopStore() && (
+                          <button
+                            className="select-action"
+                            title="包含子文件夹中的本地 PDF"
+                            onClick={() => {
+                              const ids = papers
+                                .filter(
+                                  (p) =>
+                                    p.availability !== "reference" &&
+                                    (p.folder === activeFolderPath ||
+                                      p.folder.startsWith(
+                                        activeFolderPath + " / ",
+                                      )),
+                                )
+                                .map((p) => p.id);
+                              if (ids.length) research("联合研究", ids);
+                              else notify("这个文件夹还没有本地 PDF");
+                            }}
+                          >
+                            <MessagesSquare size={15} />
+                            问这个文件夹
+                          </button>
+                        )}
                         {selected.length > 0 && desktopStore() && (
                           <button
                             className="select-action"
@@ -1733,6 +1760,7 @@ function Workspace({
       )}
       {(dialog === "settings" || dialog === "research-settings") && (
         <SettingsModal
+          update={update}
           initialTab={settingsTab}
           source={source}
           paperCount={papers.length}
@@ -1858,6 +1886,14 @@ function Workspace({
             </div>
           </div>
         </Modal>
+      )}
+      {update && update.phase !== "idle" && (
+        <UpdateCard
+          state={update}
+          working={
+            !!busyTitle.length || jobs.tasks.some((t) => t.status === "running")
+          }
+        />
       )}
       {toast && (
         <div role="status" className="toast">

@@ -105,6 +105,7 @@ SOURCES=("${MACOS_DIR}"/Sources/*.swift)
 BINARY_OUT="${BUILD_DIR}/${APP_NAME}"
 SDK_PATH="$(xcrun --show-sdk-path)"
 MIN_MACOS="13.0"
+SPARKLE_DIR="$(bash "$SCRIPT_DIR/sparkle.sh")"
 
 compile_arch() {
   local arch="$1"
@@ -112,6 +113,8 @@ compile_arch() {
   swiftc -O \
     -target "${arch}-apple-macos${MIN_MACOS}" \
     -sdk "${SDK_PATH}" \
+    -F "$SPARKLE_DIR" -framework Sparkle \
+    -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
     -framework Cocoa \
     -framework Security \
     -framework WebKit \
@@ -140,10 +143,14 @@ cp "${BINARY_OUT}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 rm -f "${BINARY_OUT}"
 
+mkdir -p "$APP_BUNDLE/Contents/Frameworks"
+ditto "$SPARKLE_DIR/Sparkle.framework" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+cp "$SPARKLE_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/Sparkle-LICENSE.txt"
 cp "${ICON_CACHE}" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 cp -R "${DESKTOP_DIR}/shared/splash/." "${APP_BUNDLE}/Contents/Resources/web/"
 
 sed \
+  -e "s/__ARCH__/$TARGET_ARCH/g" \
   -e "s/__VERSION__/${VERSION}/g" \
   -e "s/__BUILD_NUMBER__/${BUILD_NUMBER}/g" \
   "${MACOS_DIR}/Resources/Info.plist" > "${APP_BUNDLE}/Contents/Info.plist"
@@ -182,7 +189,7 @@ if [[ "${BUNDLE_RUNTIME}" == "true" ]]; then
     fi
   done
 fi
-codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+codesign --force --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
 codesign --verify --deep --strict "${APP_BUNDLE}"
 
 if [[ "${INSTALL_APPS}" == "true" ]]; then

@@ -173,3 +173,43 @@ pub async fn run(State(app): State<App>, Json(v): Json<Value>) -> Result<Json<Va
     })
     .await
 }
+
+// The same page cache serves the search panel and scoped conversations.
+// Never read rows for other papers, including stale copies of a replaced PDF.
+pub struct Pages(Connection);
+impl Pages {
+    pub fn open(app: &Runtime) -> Result<Self> {
+        Ok(Self(index(app)?))
+    }
+    pub fn visit(
+        &mut self,
+        app: &Runtime,
+        id: &str,
+        cancel: &CancellationToken,
+        mut accept: impl FnMut(u32, String),
+    ) -> Result<()> {
+        let path = app.paper(id, true)?;
+        let original = stamp(&path)?;
+        loop {
+            if cancel.is_cancelled() {
+                return Err(err(409, "已停止检索"));
+            }
+            if batch(app, &mut self.0, id)?["done"] == true {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        let mut q=self.0.prepare_cached("SELECT page, body FROM pages JOIN indexed USING(id) WHERE id=? AND stamp=? AND done=total ORDER BY page")?;
+        let mut rows = q.query(params![id, original])?;
+        while let Some(row) = rows.next()? {
+            if cancel.is_cancelled() {
+                return Err(err(409, "已停止检索"));
+            }
+            accept(row.get(0)?, row.get(1)?);
+        }
+        if stamp(&path)? != original {
+            return Err(err(409, "PDF 在检索时已更改"));
+        }
+        Ok(())
+    }
+}

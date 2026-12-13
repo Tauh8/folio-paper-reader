@@ -8,6 +8,13 @@ export type ResearchResult = {
   model: string;
   evidence: Evidence[];
   unverified: number;
+  context?: {
+    scanned: number;
+    unavailable: number;
+    pages: number;
+    characters: number;
+    sources: { id: string; doc: number; pages: number[] }[];
+  } | null;
 };
 export type Task = {
   id: string;

@@ -22,6 +22,7 @@ inline constexpr char kShellOpenLogs[] = "shell.openLogs";
 inline constexpr char kAppPickPdfs[] = "app.pickPdfs";
 inline constexpr char kRuntimeRetry[] = "runtime.retry";
 inline constexpr char kRuntimeCopyCommand[] = "runtime.copyCommand";
+inline constexpr char kAppUpdate[] = "app.update";  // reserved for macOS
 inline constexpr char kAppReady[] = "app.ready";
 }  // namespace action
 
@@ -29,6 +30,7 @@ inline constexpr char kAppReady[] = "app.ready";
 namespace event {
 inline constexpr char kCommand[] = "command";
 inline constexpr char kImportFiles[] = "import-files";
+inline constexpr char kUpdates[] = "updates";  // reserved for macOS
 inline constexpr char kWindowState[] = "window-state";
 inline constexpr char kRuntimeStatus[] = "runtime-status";
 }  // namespace event

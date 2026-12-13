@@ -16,7 +16,32 @@ export type DesktopIncomingFile = {
   base64: string;
 };
 
+export type UpdateState = {
+  phase:
+    | "idle"
+    | "checking"
+    | "available"
+    | "preparing"
+    | "downloading"
+    | "extracting"
+    | "ready"
+    | "restarting"
+    | "current"
+    | "error";
+  manual: boolean;
+  summary: string;
+  version: string;
+  message: string;
+  bytes: number;
+  progress: number;
+  automatic: boolean;
+  download: boolean;
+  beta: boolean;
+  lastCheck: number;
+};
+
 export type DesktopEvent =
+  | { v?: number; event: "updates"; payload: UpdateState }
   | {
       v?: number;
       event: "command";

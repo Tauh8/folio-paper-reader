@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
+    private var updates: Updates?
     private let config = AppConfig()
     private lazy var supervisor = RuntimeSupervisor(config: config)
     private var mainWindowController: MainWindowController?
@@ -32,6 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
             pendingOpenURLs.removeAll()
         }
 
+        let updates = Updates()
+        self.updates = updates
+        updates.emit = { [weak controller] state in
+            controller?.webHost.bridge.send(event: "updates", payload: state)
+        }
+        updates.start()
         supervisor.start()
     }
 
@@ -199,7 +206,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
         }
     }
 
-    func bridgeWebAppDidReady() {
+    @MainActor func bridgeUpdate(_ command: String, value: Bool) {
+        updates?.act(command, value: value)
+    }
+
+    @MainActor @objc func menuCheckUpdates(_ sender: Any?) {
+        mainWindowController?.showAndActivate()
+        updates?.act("check")
+    }
+
+    @MainActor func bridgeWebAppDidReady() {
+        updates?.refresh()
         guard let window = mainWindowController?.window else { return }
         mainWindowController?.webHost.bridge.sendWindowState(
             fullscreen: window.styleMask.contains(.fullScreen),
