@@ -332,11 +332,20 @@ async function checkMiddlePage(host, pages, release) {
   const fire = pointerFor(host);
   const center = (page, part) => {
     const r = page.getBoundingClientRect();
-    host.scrollTop +=
+    const deltaY =
       r.top +
       r.height * part -
       host.getBoundingClientRect().top -
       host.clientHeight / 2;
+    // Like a real scroll, interrupt a pending jump *before* moving. Synthetic
+    // wheels don't perform the default scroll, so apply that part ourselves.
+    const wheel = new WheelEvent("wheel", {
+      deltaY,
+      bubbles: true,
+      cancelable: true,
+    });
+    if (!host.dispatchEvent(wheel)) throw Error("Reader blocked wheel scroll");
+    host.scrollTop += deltaY;
   };
   const gesture = async (reverse = false) => {
     host.picked = null;
@@ -344,6 +353,19 @@ async function checkMiddlePage(host, pages, release) {
     for (const page of order) {
       const tail = page === first;
       center(page, tail ? 0.85 : 0.15);
+      // Allow ResizeObserver and its next-frame correction to run before
+      // pointerdown can cancel it. Fail on a lost scroll, not a layer timeout.
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const bounds = page.getBoundingClientRect();
+      const viewport = host.getBoundingClientRect();
+      if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom)
+        throw Error(
+          "Scroll reverted before selecting page " +
+            page.dataset.pageNumber +
+            " at scrollTop " +
+            host.scrollTop,
+        );
       await wait(
         () => layer(page),
         host,
@@ -557,7 +579,13 @@ async function checkLifecycle(host, nav, pages, release) {
     if (compact <= 0 || compact >= 600) throw Error("invalid compact viewport");
     nav.current.go(1, fraction);
     await checkReturn("compact", compact);
+
+    // Hold the first page just out of sync with its viewport at the last
+    // jump. The next user scroll must interrupt that outstanding correction.
+    first.style.minHeight = rect(first).height + 16 + "px";
+    nav.current.go(1, fraction);
   } finally {
+    first.style.minHeight = "";
     host.style.height = "";
   }
   all.lifecycleChecks++;
