@@ -2,13 +2,15 @@
 import { useState, type RefObject } from "react";
 import {
   ArrowUp,
-  ChevronDown,
-  Folder,
-  Laptop,
-  Plus,
+  BookOpen,
+  FilePlus2,
+  Files,
+  MessagesSquare,
+  Columns2,
   ShieldCheck,
-  Zap,
+  SlidersHorizontal,
 } from "lucide-react";
+import FolioSpark from "./FolioSpark";
 import { type Paper, type Source } from "./data";
 import { Dialog } from "./Dialogs";
 import { researchModes, scopeError, type ResearchMode } from "./researchScope";
@@ -70,19 +72,10 @@ export default function ResearchComposer({
   return (
     <div className="research-main">
       <div className="research-welcome">
-        <svg
-          width="52"
-          height="52"
-          viewBox="0 0 52 52"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M26 18c-5-4-12-5-19-4a2 2 0 0 0-2 2v23c0 1.2 1 2 2.2 1.9Q18 39 26 44q8-5 18.8-3.1C46 41 47 40 47 39V22M26 18v26M26 18l3-1.8" />
-          <path d="M39 3c1.4 7 3 8.6 10 10-7 1.4-8.6 3-10 10-1.4-7-3-8.6-10-10 7-1.4 8.6-3 10-10Z" />
-        </svg>
+        <div className="research-symbol">
+          <BookOpen strokeWidth={1.55} />
+          <FolioSpark />
+        </div>
         <h1>
           {kind === "compare" ? "想对比哪些研究观点？" : "今天想研究什么问题？"}
         </h1>
@@ -102,30 +95,26 @@ export default function ResearchComposer({
               (hint && !question.trim() ? "请先输入研究问题。" : scopeIssue)}
           </p>
         )}
-        <div className="research-context">
-          <span>
-            <Laptop />
-            本机文献库
-          </span>
+        <div className="research-box">
           <button
             type="button"
+            className="research-sources"
             title={selection}
             aria-label={selected.length ? "选择文献，" + selection : selection}
             onClick={choose}
           >
-            <Folder />
+            {selected.length ? <Files /> : <FilePlus2 />}
             <span>{selection}</span>
-            <ChevronDown />
           </button>
-        </div>
-        <div className="research-box">
           <textarea
             ref={input}
             rows={2}
             maxLength={1800}
             aria-label="研究问题"
             placeholder={
-              kind === "compare" ? "想比较哪些方法、实验或结论？" : "随心输入"
+              kind === "compare"
+                ? "想比较哪些方法、实验或结论？"
+                : "围绕所选文献提问…"
             }
             value={question}
             onChange={(e) => {
@@ -145,28 +134,19 @@ export default function ResearchComposer({
             }}
           />
           <div className="research-actions">
-            <button
-              type="button"
-              aria-label="添加文献"
-              title="添加文献"
-              onClick={choose}
-            >
-              <Plus />
-            </button>
-            <label className="research-mode">
-              <select
-                aria-label="研究模式"
-                value={kind}
-                onChange={(e) => changeMode(e.target.value as ResearchMode)}
-              >
-                {Object.entries(researchModes).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown />
-            </label>
+            <div className="folio-segment" role="group" aria-label="研究模式">
+              {(["ask", "compare"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={kind === mode}
+                  onClick={() => changeMode(mode)}
+                >
+                  {mode === "ask" ? <MessagesSquare /> : <Columns2 />}
+                  {researchModes[mode]}
+                </button>
+              ))}
+            </div>
             {question.length >= 1600 && <small>{question.length}/1800</small>}
             <button
               type="button"
@@ -174,16 +154,8 @@ export default function ResearchComposer({
               title="模型设置"
               onClick={settings}
             >
-              <Zap />
+              <SlidersHorizontal />
               <span>{source.configured ? source.model : "设置模型"}</span>
-            </button>
-            <button
-              type="button"
-              aria-label="查看用量与权限"
-              title="用量与权限"
-              onClick={permissions}
-            >
-              <ShieldCheck />
             </button>
             <button
               type="submit"

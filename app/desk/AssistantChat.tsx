@@ -9,7 +9,7 @@ import {
 import {
   ArrowDown,
   ChevronRight,
-  MessagesSquare,
+  Plus,
   NotebookPen,
   ArrowUp,
   Square,
@@ -22,6 +22,7 @@ import type { Segment } from "./marks";
 
 import { followAnswer, RequestError } from "./chatStream";
 import { mergeTurn, type Entry } from "./chatHistory";
+import FolioSpark from "./FolioSpark";
 import { useQuestionInput } from "./useQuestionInput";
 
 type ChatProps = {
@@ -31,6 +32,8 @@ type ChatProps = {
   quote: string;
   parts: Segment[];
   attach: boolean;
+  canInclude: boolean;
+  include: () => void;
   detach: () => void;
   go: (page: number, quote?: string) => void;
   note: (text: string, quote: string, parts: Segment[]) => void;
@@ -44,6 +47,8 @@ export default function AssistantChat({
   quote,
   parts,
   attach,
+  canInclude,
+  include,
   detach,
   go,
   note,
@@ -294,7 +299,7 @@ export default function AssistantChat({
           {!messages.length && (
             <div className="ask-intro">
               <span className="assistant-icon">
-                <MessagesSquare />
+                <FolioSpark />
               </span>
               <h3>向这篇论文提问</h3>
               {[
@@ -311,7 +316,15 @@ export default function AssistantChat({
           )}
           {messages.map((m, i) => (
             <div key={m.id || i} className={"message " + m.role}>
-              <small>{m.role === "user" ? "你" : "阅读助手"}</small>
+              <small>
+                {m.role === "user" ? (
+                  "你"
+                ) : (
+                  <>
+                    <FolioSpark /> 阅读助手
+                  </>
+                )}
+              </small>
               {m.content ? (
                 <Markdown
                   text={m.content}
@@ -423,6 +436,17 @@ export default function AssistantChat({
           }}
         />
         <div className="composer-actions">
+          {!attach && (
+            <button
+              className="add-excerpt"
+              onClick={include}
+              disabled={!canInclude}
+              title={canInclude ? "引用当前选段" : "请先在论文中选择文字"}
+            >
+              <Plus />
+              引用原文
+            </button>
+          )}
           <label title="允许助手按你的要求在这篇 PDF 上添加笔记">
             <input
               type="checkbox"
@@ -433,7 +457,7 @@ export default function AssistantChat({
               }}
             />
             <i aria-hidden="true" />
-            允许文中批注
+            允许批注
           </label>
           {draft.length > 2600 && <small>{draft.length}/3000</small>}
           {busy ? (

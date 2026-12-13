@@ -4,6 +4,7 @@ import "../../app/globals.css";
 import "../../app/desk/workspace.css";
 import "../../app/desk/studio.css";
 import "../../app/desk/research.css";
+import "../../app/desk/folio.css";
 
 import { bootstrap } from "../../app/desk/workspace";
 const root = createRoot(document.getElementById("root")!);

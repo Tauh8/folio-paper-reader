@@ -386,6 +386,7 @@ try {
   page.setDefaultTimeout(20000);
   page.on("pageerror", (err) => pageErrors.push(String(err)));
   await page.goto("/");
+  await page.click('button[aria-label="详细表格"]');
   await page.route("https://api.crossref.org/works/**", (route) =>
     route.fulfill({
       json: {

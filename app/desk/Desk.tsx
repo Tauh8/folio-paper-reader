@@ -10,6 +10,10 @@ import {
 } from "react";
 import {
   LibraryBig,
+  FileText,
+  List,
+  LayoutGrid,
+  Table2,
   BookOpenCheck,
   Quote,
   Moon,
@@ -152,7 +156,9 @@ function Workspace({
     [initialTab, setInitialTab] = useState<"translate" | "ask">("translate"),
     [query, setQuery] = useState(""),
     [sort, setSort] = useState("default"),
-    [viewMode, setViewMode] = useState<"table" | "grid" | "roadmap">("table"),
+    [viewMode, setViewMode] = useState<"list" | "table" | "grid" | "roadmap">(
+      "list",
+    ),
     [draftRoadmap, setDraftRoadmap] = useState<FolderRoadmap | null>(null),
     [focusPaperId, setFocusPaperId] = useState(""),
     [menu, setMenu] = useState(""),
@@ -189,6 +195,9 @@ function Workspace({
     ...(ready ? readLocal("translated-titles", {}) : {}),
   });
   const search = useRef<HTMLInputElement>(null);
+  const [readerControls, setReaderControls] = useState<HTMLDivElement | null>(
+    null,
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -420,12 +429,13 @@ function Workspace({
           p.folder.startsWith(roadmapRootFolder + " / "),
       )
     : [];
-  const effectiveViewMode: "table" | "grid" | "roadmap" =
-    viewMode === "roadmap" && activeRoadmap
-      ? "roadmap"
-      : viewMode === "grid"
-        ? "grid"
-        : "table";
+  const effectiveViewMode =
+    viewMode === "roadmap" && !activeRoadmap ? "table" : viewMode;
+  const compact = effectiveViewMode === "list";
+  const resume =
+    view === "all" && !query && compact && currentPage === 1
+      ? recent.filter((p) => p.availability !== "reference").slice(0, 3)
+      : [];
   const paperRoadmapMap = useMemo(
     () => indexRoadmapPapers(roadmaps),
     [roadmaps],
@@ -616,7 +626,7 @@ function Workspace({
               <BookOpen />
               {p.availability === "reference" ? "查看书目信息" : "打开阅读"}
             </button>
-            {(titles[p.id] || p.translatedTitle) && (
+            {(compact || titles[p.id] || p.translatedTitle) && (
               <button
                 disabled={busyTitle.includes(p.id)}
                 onClick={() => {
@@ -625,7 +635,11 @@ function Workspace({
                 }}
               >
                 <Languages />
-                {busyTitle.includes(p.id) ? "翻译中…" : "重新翻译标题"}
+                {busyTitle.includes(p.id)
+                  ? "翻译中…"
+                  : titles[p.id] || p.translatedTitle
+                    ? "重新翻译标题"
+                    : "翻译标题"}
               </button>
             )}
             {p.availability !== "reference" && (
@@ -688,13 +702,23 @@ function Workspace({
       </button>
     );
   }
-  function card(p: Paper, i: number) {
+  function card(p: Paper, i: number, continuing = false) {
+    const progress = Math.min(
+      1,
+      (state.visits[p.id]?.page || 0) / Math.max(p.pages, 1),
+    );
+
     const art = coverNames[p.id]
       ? p.id
       : ["attention", "bert", "resnet"][i % 3];
     const rmInfo = paperRoadmapMap.get(p.id);
     return (
-      <button key={p.id} className="shelf-card" onClick={() => open(p)}>
+      <button
+        key={p.id}
+        title={p.title}
+        className="shelf-card"
+        onClick={() => open(p)}
+      >
         <div
           className={"cover cover-" + art}
           style={{ backgroundImage: "url(/art/" + art + ".webp)" }}
@@ -711,7 +735,7 @@ function Workspace({
           </span>
         </div>
         <div className="card-info">
-          {rmInfo && (
+          {!continuing && rmInfo && (
             <span
               className={"card-roadmap-badge accent-" + rmInfo.stage.accent}
               title={`路线图：${rmInfo.roadmap.title}`}
@@ -721,15 +745,33 @@ function Workspace({
             </span>
           )}
           <h3>{p.title}</h3>
-          <p>
-            {authorLabel(p)}
-            <span className="dot-sep">·</span>
-            {p.availability === "reference"
-              ? "论文书目"
-              : state.visits[p.id]
-                ? "读至第 " + state.visits[p.id].page + " 页"
-                : p.pages + " 页"}
-          </p>
+          {continuing ? (
+            <>
+              <p>
+                第 {state.visits[p.id].page} 页
+                {p.pages > 0 && "，共 " + p.pages + " 页"}
+              </p>
+              <i
+                aria-hidden="true"
+                style={{
+                  background:
+                    "conic-gradient(var(--green) " +
+                    progress * 360 +
+                    "deg, var(--line) 0)",
+                }}
+              />
+            </>
+          ) : (
+            <p>
+              {authorLabel(p)}
+              <span className="dot-sep">·</span>
+              {p.availability === "reference"
+                ? "论文书目"
+                : state.visits[p.id]
+                  ? "读至第 " + state.visits[p.id].page + " 页"
+                  : p.pages + " 页"}
+            </p>
+          )}
         </div>
       </button>
     );
@@ -754,7 +796,7 @@ function Workspace({
   return (
     <div
       data-ready={ready}
-      className={"app-shell native " + (paper ? "reading" : "")}
+      className={"app-shell native folio " + (paper ? "reading" : "")}
     >
       <header
         className="app-header"
@@ -787,6 +829,7 @@ function Workspace({
         <DocumentTabs
           active={paper?.id ?? ""}
           papers={openPapers}
+          recent={recent.find((p) => openIds.includes(p.id))}
           home={() => library(view)}
           open={open}
           close={(p, next) => {
@@ -797,6 +840,12 @@ function Workspace({
           }}
         />
         <div className="head-right">
+          {paper && (
+            <>
+              {starBtn(paper)}
+              <div className="reader-controls" ref={setReaderControls} />
+            </>
+          )}
           {paper && desktopStore() && (
             <button
               className="icon-btn"
@@ -880,7 +929,7 @@ function Workspace({
                 <ChevronRight />
               </button>
               <div className="side-body">
-                <h2>文献阅读</h2>
+                <h2>资料库</h2>
                 {desktopStore() && (
                   <button
                     className="nav-item"
@@ -891,8 +940,8 @@ function Workspace({
                     全文检索
                   </button>
                 )}
-                {navItem("recent", "最近阅读", <Clock3 />)}
                 {navItem("all", "我的文献", <LibraryBig />)}
+                {navItem("recent", "最近阅读", <Clock3 />)}
                 {navItem("stars", "星标文献", <Star />)}
                 {desktopStore() && (
                   <button
@@ -954,6 +1003,7 @@ function Workspace({
           {paper ? (
             <Reader
               key={paper.id}
+              controls={readerControls}
               paper={paper}
               showFolder={() =>
                 library(paper.folder ? "folder:" + paper.folder : "all")
@@ -972,8 +1022,6 @@ function Workspace({
                 setSettingsTab("model");
                 setDialog("settings");
               }}
-              starred={state.stars.includes(paper.id)}
-              toggleStar={() => star(paper)}
               savePage={(n) =>
                 updateLibrary((s) => recordVisit(s, paper.id, n))
               }
@@ -1007,10 +1055,6 @@ function Workspace({
                     <div className="library-tools">
                       <div className="library-path">
                         <h1 title={viewName}>{viewName}</h1>
-                        <span className="library-count" aria-live="polite">
-                          {query ? "找到 " : ""}
-                          {filtered.length.toLocaleString("zh-CN")} 篇
-                        </span>
                         {selected.length > 0 && desktopStore() && (
                           <button
                             className="select-action"
@@ -1028,6 +1072,32 @@ function Workspace({
                           </button>
                         )}
                       </div>
+                      <label className="search">
+                        <Search />
+                        <input
+                          ref={search}
+                          value={query}
+                          onChange={(e) => {
+                            resetList();
+                            setQuery(e.target.value);
+                          }}
+                          placeholder="搜索标题、作者或年份"
+                          aria-label="搜索文献"
+                        />
+                        {!query && <kbd>⌘ K</kbd>}
+                        {query && (
+                          <button
+                            className="tiny-btn"
+                            aria-label="清除搜索"
+                            onClick={() => {
+                              resetList();
+                              setQuery("");
+                            }}
+                          >
+                            <X />
+                          </button>
+                        )}
+                      </label>
                       <div className="library-buttons">
                         <button
                           className="primary import"
@@ -1038,10 +1108,11 @@ function Workspace({
                         </button>
                         <button
                           className="desk-control"
+                          title="新建文件夹"
+                          aria-label="新建文件夹"
                           onClick={() => begin("folder")}
                         >
                           <Folder />
-                          新建文件夹
                         </button>
                         {folderView && (
                           <button
@@ -1072,98 +1143,87 @@ function Workspace({
                           </button>
                         )}
                       </div>
-                      <div className="library-filters">
-                        <label className="search">
-                          <Search />
-                          <input
-                            ref={search}
-                            value={query}
-                            onChange={(e) => {
-                              resetList();
-                              setQuery(e.target.value);
-                            }}
-                            placeholder="搜索标题、作者"
-                            aria-label="搜索文献"
-                          />
-                          {query && (
-                            <button
-                              className="tiny-btn"
-                              aria-label="清除搜索"
-                              onClick={() => {
-                                resetList();
-                                setQuery("");
-                              }}
-                            >
-                              <X />
-                            </button>
-                          )}
-                        </label>
-                        <select
-                          aria-label="按文件夹筛选"
-                          className="desk-control folder-filter"
-                          value={folderView ? view : ""}
-                          onChange={(e) => library(e.target.value || "all")}
-                        >
-                          <option value="">文件夹</option>
-                          {folders.map((f) => (
-                            <option key={f} value={"folder:" + f}>
-                              {f}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="menu-host">
-                          <button
-                            className="desk-control"
-                            onClick={() =>
-                              setMenu(menu === "sort" ? "" : "sort")
-                            }
-                          >
-                            <SlidersHorizontal />
-                            筛选排序
-                          </button>
-                          {menu === "sort" && (
-                            <div className="popup">
-                              {Object.entries({
-                                default: "默认排序",
-                                year: "发表年份",
-                                title: "文献标题",
-                                recent: "最近阅读",
-                              }).map(([v, t]) => (
-                                <button
-                                  key={v}
-                                  onClick={() => {
-                                    resetList();
-                                    setSort(v);
-                                    setMenu("");
-                                  }}
-                                >
-                                  {t}
-                                  {sort === v && <Check />}
-                                </button>
-                              ))}
-                              <button onClick={() => library("stars")}>
-                                <Star />
-                                仅星标文献
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                        <select
+                    </div>
+                    {resume.length > 0 && (
+                      <section className="resume-strip" aria-label="继续阅读">
+                        <h2>继续阅读</h2>
+                        <div>{resume.map((p, i) => card(p, i, true))}</div>
+                      </section>
+                    )}
+                    <div className="library-filters">
+                      <h2>
+                        文献<span aria-live="polite">{filtered.length}</span>
+                      </h2>
+                      <select
+                        aria-label="按文件夹筛选"
+                        className="desk-control folder-filter"
+                        value={folderView ? view : ""}
+                        onChange={(e) => library(e.target.value || "all")}
+                      >
+                        <option value="">文件夹</option>
+                        {folders.map((f) => (
+                          <option key={f} value={"folder:" + f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="menu-host">
+                        <button
                           className="desk-control"
-                          aria-label="文献视图"
-                          value={effectiveViewMode}
-                          onChange={(e) =>
-                            setViewMode(
-                              e.target.value as "table" | "grid" | "roadmap",
-                            )
-                          }
+                          onClick={() => setMenu(menu === "sort" ? "" : "sort")}
                         >
-                          <option value="table">表格视图</option>
-                          <option value="grid">书架视图</option>
-                          {activeRoadmap && (
-                            <option value="roadmap">路线图</option>
-                          )}
-                        </select>
+                          <SlidersHorizontal />
+                          筛选排序
+                        </button>
+                        {menu === "sort" && (
+                          <div className="popup">
+                            {Object.entries({
+                              default: "默认排序",
+                              year: "发表年份",
+                              title: "文献标题",
+                              recent: "最近阅读",
+                            }).map(([v, t]) => (
+                              <button
+                                key={v}
+                                onClick={() => {
+                                  resetList();
+                                  setSort(v);
+                                  setMenu("");
+                                }}
+                              >
+                                {t}
+                                {sort === v && <Check />}
+                              </button>
+                            ))}
+                            <button onClick={() => library("stars")}>
+                              <Star />
+                              仅星标文献
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <div
+                        className="folio-segment"
+                        role="group"
+                        aria-label="文献视图"
+                      >
+                        {(
+                          [
+                            { id: "list", label: "列表视图", Icon: List },
+                            { id: "table", label: "详细表格", Icon: Table2 },
+                            { id: "grid", label: "书架视图", Icon: LayoutGrid },
+                          ] as const
+                        ).map(({ id, label, Icon }) => (
+                          <button
+                            key={id}
+                            title={label}
+                            aria-label={label}
+                            aria-pressed={effectiveViewMode === id}
+                            onClick={() => setViewMode(id)}
+                          >
+                            <Icon />
+                          </button>
+                        ))}
                       </div>
                     </div>
                   </>
@@ -1324,11 +1384,15 @@ function Workspace({
                 ) : filtered.length ? (
                   effectiveViewMode === "grid" ? (
                     <div className="shelf-grid grid-results">
-                      {pageRows.map(card)}
+                      {pageRows.map((p, i) => card(p, i))}
                     </div>
                   ) : (
                     <div className="table-scroller">
-                      <div className="native-table">
+                      <div
+                        className={
+                          "native-table" + (compact ? " compact-list" : "")
+                        }
+                      >
                         <div className="native-row native-thead">
                           <input
                             type="checkbox"
@@ -1359,12 +1423,16 @@ function Workspace({
                               setSort(sort === "title" ? "default" : "title")
                             )}
                           >
-                            原文标题
+                            {compact ? "标题" : "原文标题"}
                             <ArrowUpDown />
                           </button>
-                          <span>译文标题</span>
-                          <span>类目</span>
-                          <span>文件夹</span>
+                          <span className={compact ? "list-venue" : undefined}>
+                            {compact ? "来源" : "译文标题"}
+                          </span>
+                          <span className={compact ? "list-year" : undefined}>
+                            {compact ? "年份" : "类目"}
+                          </span>
+                          {!compact && <span>文件夹</span>}
                           <span>操作</span>
                         </div>
                         {pageRows.map((p) => {
@@ -1396,38 +1464,84 @@ function Workspace({
                               />
                               <button
                                 className="native-paper-title"
+                                title={
+                                  titles[p.id] || p.translatedTitle || p.title
+                                }
                                 onClick={() => open(p)}
                               >
-                                {p.availability === "reference" ? (
-                                  <BookOpen size={16} aria-label="论文书目" />
+                                {compact ? (
+                                  <>
+                                    <i className="list-glyph">
+                                      {p.availability === "reference" ? (
+                                        <BookOpen aria-label="论文书目" />
+                                      ) : (
+                                        <FileText aria-label="PDF" />
+                                      )}
+                                    </i>
+                                    <span>
+                                      {p.title}
+                                      <small>
+                                        {titles[p.id] ||
+                                          p.translatedTitle ||
+                                          authorLabel(p)}
+                                        {p.availability === "reference" &&
+                                          " · 仅书目"}
+                                      </small>
+                                    </span>
+                                  </>
                                 ) : (
-                                  <PdfMark />
+                                  <>
+                                    {p.availability === "reference" ? (
+                                      <BookOpen
+                                        size={16}
+                                        aria-label="论文书目"
+                                      />
+                                    ) : (
+                                      <PdfMark />
+                                    )}
+                                    <span>{p.title}</span>
+                                  </>
                                 )}
-                                <span>{p.title}</span>
                               </button>
-                              <span className="translated-title">
-                                {titles[p.id] || p.translatedTitle || (
-                                  <button
-                                    onClick={() => translateTitle(p)}
-                                    disabled={busyTitle.includes(p.id)}
+                              {compact ? (
+                                <>
+                                  <span className="list-venue" title={p.venue}>
+                                    {p.venue || p.kind || "—"}
+                                  </span>
+                                  <span className="list-year">
+                                    {p.year || "—"}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="translated-title">
+                                    {titles[p.id] || p.translatedTitle || (
+                                      <button
+                                        onClick={() => translateTitle(p)}
+                                        disabled={busyTitle.includes(p.id)}
+                                      >
+                                        {busyTitle.includes(p.id)
+                                          ? "翻译中…"
+                                          : "翻译标题"}
+                                      </button>
+                                    )}
+                                  </span>
+                                  <span className="paper-kind">
+                                    {p.kind ||
+                                      (p.venue === "arXiv"
+                                        ? "预印本"
+                                        : p.venue
+                                          ? "会议论文"
+                                          : "PDF 文献")}
+                                  </span>
+                                  <span
+                                    className="table-folder"
+                                    title={p.folder}
                                   >
-                                    {busyTitle.includes(p.id)
-                                      ? "翻译中…"
-                                      : "翻译标题"}
-                                  </button>
-                                )}
-                              </span>
-                              <span className="paper-kind">
-                                {p.kind ||
-                                  (p.venue === "arXiv"
-                                    ? "预印本"
-                                    : p.venue
-                                      ? "会议论文"
-                                      : "PDF 文献")}
-                              </span>
-                              <span className="table-folder" title={p.folder}>
-                                {p.folder.split(" / ").pop() || "未分类"}
-                              </span>
+                                    {p.folder.split(" / ").pop() || "未分类"}
+                                  </span>
+                                </>
+                              )}
                               <div className="row-actions">
                                 <button
                                   className="row-read"

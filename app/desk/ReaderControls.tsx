@@ -12,12 +12,17 @@ import {
   ChevronRight,
   ExternalLink,
   ListTree,
+  GalleryVerticalEnd,
   X,
   Minus,
   Plus,
 } from "lucide-react";
 import { readLocal, saveLocal, type Paper } from "./data";
 import Popover from "./Popover";
+import type {
+  PDFDocumentProxy,
+  RenderTask,
+} from "pdfjs-dist/types/src/display/api";
 
 export function ZoomControls({
   zoom,
@@ -239,13 +244,89 @@ export function PanelGrip() {
     />
   );
 }
+// Thumbnails share the reader's PDF but never borrow its selection or text layers.
+function Thumbnails({
+  doc,
+  page,
+  open,
+}: {
+  doc: PDFDocumentProxy;
+  page: number;
+  open: (n: number) => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = host.current!;
+    const active = new Map<HTMLCanvasElement, { job?: RenderTask }>();
+    async function draw(canvas: HTMLCanvasElement) {
+      if (active.has(canvas)) return;
+      const entry: { job?: RenderTask } = {};
+      active.set(canvas, entry);
+      try {
+        const sheet = await doc.getPage(Number(canvas.dataset.num));
+        if (active.get(canvas) !== entry) return;
+        const unit = sheet.getViewport({ scale: 1 });
+        const viewport = sheet.getViewport({
+          scale: Math.min(192 / unit.width, 268 / unit.height),
+        });
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        entry.job = sheet.render({ canvas, viewport });
+        await entry.job.promise;
+      } catch {
+        // Keep the page number navigable even if a preview can't be drawn.
+      } finally {
+        entry.job = undefined;
+      }
+    }
+    function release(canvas: HTMLCanvasElement) {
+      active.get(canvas)?.job?.cancel();
+      active.delete(canvas);
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const canvas = entry.target as HTMLCanvasElement;
+          if (entry.isIntersecting) void draw(canvas);
+          else if (active.has(canvas)) release(canvas);
+        }
+      },
+      { root, rootMargin: "180px 0px" },
+    );
+    root.querySelectorAll("canvas").forEach((el) => observer.observe(el));
+    return () => {
+      observer.disconnect();
+      active.forEach((_, canvas) => release(canvas));
+    };
+  }, [doc]);
+  return (
+    <div className="reader-thumbnails" ref={host}>
+      {Array.from({ length: doc.numPages }, (_, i) => i + 1).map((n) => (
+        <button
+          key={n}
+          aria-label={"转到第 " + n + " 页"}
+          aria-current={page === n ? "page" : undefined}
+          className={page === n ? "current" : ""}
+          onClick={() => open(n)}
+        >
+          <canvas aria-hidden="true" data-num={n} width={0} height={0} />
+          <span>{n}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 export function ReaderOutline({
+  doc,
   paper,
   page,
   total,
   go,
   close,
 }: {
+  doc: PDFDocumentProxy | null;
   paper: Paper;
   page: number;
   total: number;
@@ -255,6 +336,7 @@ export function ReaderOutline({
   const panel = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const { outline } = paper;
+  const [thumbs, showThumbs] = useState(true);
   // Page-only outlines can contain multiple headings on one page.
   const index =
     selected !== null && outline[selected]?.page === page
@@ -301,54 +383,84 @@ export function ReaderOutline({
     panel.current
       ?.querySelector(".current")
       ?.scrollIntoView({ block: "nearest" });
-  }, [current, total]);
+  }, [current, total, thumbs, page]);
   return (
     <aside
-      className="outline"
+      className={"outline" + (thumbs ? " with-thumbs" : "")}
       id="reader-outline"
       aria-label="文献大纲"
       ref={panel}
     >
-      <div className="section-head">
-        <h3>
-          <ListTree />
-          文献大纲
-        </h3>
+      <div className="outline-modes">
+        <div className="folio-segment">
+          <button
+            aria-label="页面缩略图"
+            title="页面缩略图"
+            aria-pressed={thumbs}
+            onClick={() => showThumbs(true)}
+          >
+            <GalleryVerticalEnd />
+          </button>
+          <button
+            aria-label="章节大纲"
+            title="章节大纲"
+            aria-pressed={!thumbs}
+            onClick={() => showThumbs(false)}
+          >
+            <ListTree />
+          </button>
+        </div>
         <button className="icon-btn" onClick={close} aria-label="关闭大纲">
           <X />
         </button>
       </div>
-      <div className="outline-list">
-        {(outline.length
-          ? outline
-          : Array.from({ length: total }, (_, i) => ({
-              title: "第 " + (i + 1) + " 页",
-              page: i + 1,
-              level: 1,
-            }))
-        ).map((o, i) => (
-          <button
-            key={i}
-            className={i === current ? "current" : ""}
-            aria-current={i === current ? "location" : undefined}
-            style={{
-              paddingLeft: 12 + (Math.min(3, Math.max(1, o.level)) - 1) * 12,
-            }}
-            onClick={() => {
-              setSelected(i);
-              go(o.page);
+      {thumbs ? (
+        doc && (
+          <Thumbnails
+            doc={doc}
+            page={page}
+            open={(n) => {
+              go(n);
               if (window.innerWidth <= 1100) close();
             }}
-          >
-            {o.title}
-            {!!outline.length && <small>{o.page}</small>}
-          </button>
-        ))}
-      </div>
-      {paper.sourceUrl && (
-        <a href={paper.sourceUrl} target="_blank" rel="noreferrer">
-          论文来源 <ExternalLink size={14} />
-        </a>
+          />
+        )
+      ) : (
+        <>
+          <div className="outline-list">
+            {(outline.length
+              ? outline
+              : Array.from({ length: total }, (_, i) => ({
+                  title: "第 " + (i + 1) + " 页",
+                  page: i + 1,
+                  level: 1,
+                }))
+            ).map((o, i) => (
+              <button
+                key={i}
+                className={i === current ? "current" : ""}
+                aria-current={i === current ? "location" : undefined}
+                style={{
+                  paddingLeft:
+                    12 + (Math.min(3, Math.max(1, o.level)) - 1) * 12,
+                }}
+                onClick={() => {
+                  setSelected(i);
+                  go(o.page);
+                  if (window.innerWidth <= 1100) close();
+                }}
+              >
+                {o.title}
+                {!!outline.length && <small>{o.page}</small>}
+              </button>
+            ))}
+          </div>
+          {paper.sourceUrl && (
+            <a href={paper.sourceUrl} target="_blank" rel="noreferrer">
+              论文来源 <ExternalLink size={14} />
+            </a>
+          )}
+        </>
       )}
     </aside>
   );

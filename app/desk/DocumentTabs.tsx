@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, LibraryBig, X } from "lucide-react";
+import { BookOpen, Check, ChevronDown, LibraryBig, X } from "lucide-react";
 import type { Paper } from "./data";
 import Popover from "./Popover";
 
 type Props = {
   papers: Paper[];
+  recent?: Paper;
   active: string;
   home: () => void;
   open: (paper: Paper) => void;
@@ -13,97 +13,70 @@ type Props = {
 
 export default function DocumentTabs({
   papers,
+  recent,
   active,
   home,
   open,
   close,
 }: Props) {
-  const strip = useRef<HTMLDivElement>(null);
-  const [capacity, setCapacity] = useState(1);
-  useLayoutEffect(() => {
-    const el = strip.current;
-    if (!el) return;
-    // Reserve the overflow control before choosing a whole number of
-    // tabs. A clipped close button must never look like a separate action.
-    const adjust = () => {
-      const width = el.clientWidth;
-      const available = width - (papers.length * 150 > width ? 36 : 0);
-      setCapacity(Math.max(1, Math.floor(available / 150)));
-    };
-    adjust();
-    const observer = new ResizeObserver(adjust);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [papers.length]);
-  if (!papers.length) return null;
-  const cursor = Math.max(
-    0,
-    papers.findIndex((p) => p.id === active),
-  );
-  const first = Math.min(
-    Math.max(0, papers.length - capacity),
-    Math.floor(cursor / capacity) * capacity,
-  );
-  const shown = papers.slice(first, first + capacity);
+  const resume = recent ?? papers.at(-1);
+  if (!resume) return null;
+  const current = papers.find((p) => p.id === active);
   return (
     <nav className="document-tabs" aria-label="已打开的文献">
-      <button
-        className={"home-tab" + (!active ? " current" : "")}
-        aria-current={!active ? "page" : undefined}
-        title="返回文献库"
-        aria-label="文献库"
-        onClick={home}
+      {current ? (
+        <button
+          className="home-tab"
+          title="返回文献库"
+          aria-label="文献库"
+          onClick={home}
+        >
+          <LibraryBig />
+          <span>文献库</span>
+        </button>
+      ) : (
+        <button
+          className="home-tab"
+          title={resume.title}
+          aria-label="返回阅读"
+          onClick={() => open(resume)}
+        >
+          <BookOpen />
+          <span>返回阅读</span>
+        </button>
+      )}
+      <Popover
+        className="paper-switcher"
+        label="所有标签页"
+        triggerClass="paper-current"
+        trigger={
+          <>
+            <span>{current?.title ?? "已打开的文献 · " + papers.length}</span>
+            <ChevronDown />
+          </>
+        }
       >
-        <LibraryBig />
-        <span>文献库</span>
-      </button>
-      <div className="tab-window" ref={strip}>
-        <div className="tab-strip">
-          {shown.map((p, i) => (
-            <div
-              className={"doc-tab" + (active === p.id ? " current" : "")}
-              key={p.id}
+        {papers.map((p, i) => (
+          <div key={p.id} className="paper-choice">
+            <button
+              aria-current={p.id === active ? "page" : undefined}
+              title={p.title}
+              onClick={() => open(p)}
             >
-              <button
-                title={p.title}
-                aria-current={active === p.id ? "page" : undefined}
-                onClick={() => open(p)}
-              >
-                {p.title}
-              </button>
-              <button
-                className="tab-close"
-                aria-label={"关闭标签：" + p.title}
-                title="关闭标签"
-                onClick={() =>
-                  close(p, papers[first + i + 1] ?? papers[first + i - 1])
-                }
-              >
-                <X />
-              </button>
-            </div>
-          ))}
-        </div>
-        {papers.length > capacity && (
-          <Popover
-            className="tabs-menu"
-            label="所有标签页"
-            trigger={<ChevronDown />}
-          >
-            {papers.map((p) => (
-              <button
-                key={p.id}
-                title={p.title}
-                onClick={() => open(p)}
-                aria-current={active === p.id ? "page" : undefined}
-              >
-                <span>{p.title}</span>
-                {active === p.id && <Check />}
-              </button>
-            ))}
-          </Popover>
-        )}
-      </div>
+              {p.id === active && <Check />}
+              <span>{p.title}</span>
+            </button>
+            <button
+              className="tab-close"
+              aria-label={"关闭标签：" + p.title}
+              title="关闭标签"
+              onClick={() => close(p, papers[i + 1] ?? papers[i - 1])}
+            >
+              <X />
+            </button>
+          </div>
+        ))}
+      </Popover>
     </nav>
   );
 }

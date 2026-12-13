@@ -25,7 +25,7 @@ export async function checkLibraryTitles(page) {
     .filter({ hasText: "MultilingualRetrieval" });
   const original = row.locator(".native-paper-title > span:last-child");
   const translation = row.locator(".translated-title");
-  const view = page.getByLabel("文献视图");
+  await page.click('button[aria-label="详细表格"]');
   const folder = page.getByLabel("按文件夹筛选");
   await folder.selectOption({
     label: await row.locator(".table-folder").getAttribute("title"),
@@ -59,12 +59,12 @@ export async function checkLibraryTitles(page) {
   await page.getByRole("button", { name: "移动选中 1 篇" }).waitFor();
   await row.getByRole("checkbox").uncheck();
   await page.getByRole("button", { name: "原文标题" }).click();
-  await view.selectOption("grid");
+  await page.click('button[aria-label="书架视图"]');
   const cardTitle = page
     .locator(".card-info h3")
     .filter({ hasText: "MultilingualRetrieval" });
   assert.ok(await cardTitle.evaluate(textFits), "shelf title at 320");
-  await view.selectOption("table");
+  await page.click('button[aria-label="详细表格"]');
   await page.setViewportSize(previous);
   await folder.selectOption("");
   const sample = page.getByRole("button", {

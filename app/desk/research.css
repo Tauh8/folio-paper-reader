@@ -1,10 +1,5 @@
 /* Keep the native titlebar draggable even with the full-window dialog open. */
 .native .studio.research {
-  --desk-ink: #252629;
-  --desk-faint: #b6b9bc;
-  --desk-shelf: #f5f5f6;
-  --desk-border: #e7e8e9;
-  --desk-mode: #ad4518;
   width: 100%;
   height: 100%;
   max-height: none;
@@ -14,13 +9,6 @@
   box-shadow: none;
   font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
-}
-html[data-theme="dark"] .studio.research {
-  --desk-ink: var(--ink);
-  --desk-faint: #839590;
-  --desk-shelf: var(--surface-subtle);
-  --desk-border: var(--line);
-  --desk-mode: #ffb080;
 }
 .research > .research-bar {
   height: 49px;
@@ -60,191 +48,102 @@ html[data-desktop-platform="macos"]:not([data-desktop-fullscreen="true"])
   gap: 22px;
   justify-content: center;
   align-items: center;
-  color: var(--desk-faint);
 }
-.research-welcome > svg {
-  stroke-width: 2.6;
-  width: 52px;
-  height: 52px;
+.research-symbol {
+  position: relative;
+  color: var(--green);
+}
+.research-symbol > svg:first-child {
+  width: 46px;
+  height: 46px;
+  stroke-width: 1.5;
+}
+.research-symbol .folio-spark {
+  position: absolute;
+  top: -5px;
+  right: -8px;
+  width: 23px;
+  height: 23px;
+  background: var(--paper);
+  border-radius: 50%;
 }
 .research-welcome h1 {
   margin: 0;
-  color: var(--desk-ink);
+  color: var(--ink);
   font-size: clamp(22px, 2.15vw, 28px);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.35;
-  letter-spacing: 0.01em;
 }
 .research-compose {
   width: min(738px, 100%);
   flex: none;
+  margin-bottom: 6px;
 }
 .research-compose p[role="status"] {
   text-align: center;
   padding: 0 8px 10px;
-  color: var(--desk-mode);
-}
-.research-context,
-.research-context > span,
-.research-actions {
-  display: flex;
-  align-items: center;
-}
-.research-context {
-  margin: 0 14px -16px;
-  padding: 6px 15px 21px;
-  gap: 19px;
-  color: var(--desk-ink);
-  background: var(--desk-shelf);
-  border-radius: 16px 16px 0 0;
-  font-size: 13px;
-}
-.research-context > span {
-  flex: none;
-  gap: 6px;
-}
-.research-context svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-.research-bar button,
-.research-compose button,
-.research-mode select {
-  color: var(--desk-ink);
-  background: transparent;
-  border: 0;
-  padding: 6px;
-  text-align: left;
-  font-weight: 400;
-  font-size: 13.5px;
-  min-height: 30px;
-  flex: none;
-}
-.research-compose button:hover:enabled,
-.research-bar button:hover:enabled,
-.research-mode select:hover {
-  background: rgb(128 128 128 / 10%);
-  color: var(--desk-ink);
-}
-.research-bar button svg,
-.research-actions button svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.8;
-}
-.research-compose button span {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.research-context button,
-.research-actions .research-model {
-  min-width: 0;
-  flex-shrink: 1;
-}
-.research-context button svg:last-child,
-.research-mode svg {
-  width: 12px;
-  height: 12px;
-  flex: none;
   color: var(--muted);
 }
 .research-box {
+  padding: 12px;
   position: relative;
-  background: var(--paper);
-  border: 1px solid var(--desk-border);
-  border-radius: 24px;
-  box-shadow:
-    0 8px 44px #1518200a,
-    0 2px 7px #15182005;
-  padding: 12px 9px 7px;
 }
-.research-box:focus-within {
-  border-color: color-mix(in srgb, var(--desk-border), var(--desk-ink) 8%);
-  box-shadow:
-    0 8px 44px #1518200f,
-    0 2px 8px #15182005;
+.research-box button {
+  border: 0;
+  background: none;
+  min-width: 0;
+}
+.research-box button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.research-box svg {
+  flex: none;
+}
+.research-box .research-sources {
+  background: var(--surface-subtle);
+  border-radius: 16px;
+  max-width: 100%;
+  font-size: 12.5px;
+}
+.research-bar button svg {
+  width: 18px;
+  height: 18px;
 }
 .native .research .research-box textarea {
   display: block;
   resize: none;
   width: 100%;
-  padding: 0 6px;
-  border: none;
+  padding: 0 5px;
+  border: 0;
   outline: none;
   box-shadow: none;
   border-radius: 0;
-  color: var(--desk-ink);
+  color: var(--ink);
   background: transparent;
   font-size: 15px;
   line-height: 1.52;
   min-height: 46px;
   max-height: min(27vh, 210px);
-  margin: 0 0 4px;
-}
-html[data-theme="dark"] .native .studio.research .research-box textarea,
-html[data-theme="dark"] .native .studio.research .research-mode select {
-  background: transparent;
-  color: inherit;
-}
-.research-box textarea::placeholder {
-  color: #85898c;
+  margin: 11px 0 8px;
 }
 .research-actions {
-  gap: 5px;
-}
-.research-actions button:first-child svg {
-  width: 19px;
-  height: 19px;
-}
-.research-actions .research-mode {
-  position: relative;
-  flex: none;
-  color: var(--desk-mode);
-}
-.research-mode select {
-  appearance: none;
-  -webkit-appearance: none;
-  padding-inline: 4px 20px;
-  color: inherit;
-}
-.research-mode svg {
-  pointer-events: none;
-  position: absolute;
-  right: 4px;
-  color: currentColor;
-}
-.research-actions small {
-  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .research-actions .research-model {
+  flex-shrink: 1;
   margin-left: auto;
-  max-width: 45%;
-  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  max-width: 42%;
 }
-.research-model svg:first-child {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
+.research-panel nav {
+  margin-inline: auto;
 }
-.research-actions .research-send,
-.research-actions .research-send:hover:enabled {
-  color: var(--paper);
-  background: var(--desk-ink);
-  border-radius: 50%;
-  width: 30px;
-  height: 30px;
-}
-.research-actions .research-send:hover:enabled {
-  opacity: 0.82;
-}
-.research-actions .research-send svg {
-  stroke-width: 2.2;
-}
-
 .research-panel {
   flex: 0 0 clamp(408px, 37%, 590px);
   border-left: 1px solid var(--line);
@@ -354,24 +253,23 @@ html[data-theme="dark"] .native .studio.research .research-mode select {
   .research-main {
     padding-inline: 9px;
   }
-  .research-context {
-    padding-inline: 10px;
-    gap: 6px;
-    margin-inline: 8px;
-  }
   .research-actions {
-    gap: 1px;
+    gap: 4px;
   }
-  .research-actions button {
+  .research-actions .research-model {
     padding: 5px;
+  }
+  .research-actions .research-model span,
+  .research-actions .folio-segment svg {
+    display: none;
   }
   .research-actions small {
     position: absolute;
-    bottom: 100%;
+    top: 20px;
     right: 12px;
   }
-  .research-actions .research-model {
-    max-width: 40%;
+  .research-box:has(.research-actions small) .research-sources {
+    max-width: calc(100% - 80px);
   }
   .research-box {
     border-radius: 20px;

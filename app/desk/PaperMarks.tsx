@@ -64,6 +64,7 @@ export type MarkApi = {
   ) => void;
 };
 type Props = {
+  noteHost: HTMLDivElement | null;
   ink: Drawing;
   onDraw: (ink: Drawing) => void;
   pid: string;
@@ -147,6 +148,7 @@ function PenSize({
 }
 
 export default function PaperMarks({
+  noteHost,
   ink,
   onDraw,
   pid,
@@ -481,6 +483,13 @@ export default function PaperMarks({
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
   }
+  function openList() {
+    setSearch("");
+    setFilter("");
+    setNoteIds(null);
+    void refresh();
+    setDialog("list");
+  }
   const historyButtons = (["undo", "redo"] as const).map((dir) => {
     const label = dir === "undo" ? "撤销" : "重做";
     return (
@@ -557,13 +566,7 @@ export default function PaperMarks({
           className="tool"
           aria-label="文档批注"
           title="文档批注"
-          onClick={() => {
-            setSearch("");
-            setFilter("");
-            setNoteIds(null);
-            void refresh();
-            setDialog("list");
-          }}
+          onClick={openList}
         >
           <NotebookPen />
           <span>文档批注</span>
@@ -581,6 +584,37 @@ export default function PaperMarks({
           <span>文件位置</span>
         </button>
       </Popover>
+      {noteHost &&
+        createPortal(
+          <>
+            <div className="notes-title">
+              <strong>文档批注 · {ordered.length}</strong>
+              <button onClick={openList}>管理与导出</button>
+            </div>
+            {!ordered.length && (
+              <p>选中文字后添加高亮、划线或笔记，就能在这里回看。</p>
+            )}
+            {ordered.map((m) => (
+              <article key={m.id}>
+                <button
+                  onClick={() => go(m.segments[0].page, firstPosition(m))}
+                  title="定位原文"
+                >
+                  {pageLabel(m.segments)} · {markNames[m.kind]}
+                </button>
+                <button
+                  onClick={() => edit(m)}
+                  title="编辑批注"
+                  style={{ borderColor: m.color }}
+                >
+                  {m.quote && <span>{m.quote}</span>}
+                  {m.text || (!m.quote && markNames[m.kind])}
+                </button>
+              </article>
+            ))}
+          </>,
+          noteHost,
+        )}
       {frame &&
         notes.length > 0 &&
         createPortal(

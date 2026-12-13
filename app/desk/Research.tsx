@@ -386,7 +386,7 @@ export default function Research({
           title="关闭研究工作台"
           onClick={close}
         >
-          <ArrowLeft />
+          <ArrowLeft /> 研究工作台
         </button>
         <button
           aria-label={panel ? "收起研究侧栏" : "展开研究侧栏"}
@@ -424,7 +424,7 @@ export default function Research({
         />
         {panel && (
           <aside className="research-panel" aria-label="研究侧栏">
-            <nav aria-label="研究工具">
+            <nav className="folio-segment" aria-label="研究工具">
               {tabs.map((t) => (
                 <button
                   key={t}
@@ -457,7 +457,9 @@ export default function Research({
               {tab === "任务中心" && (
                 <>
                   {!jobs.tasks.length && (
-                    <p>还没有研究任务。从联合研究发起问答或对比。</p>
+                    <p>
+                      还没有研究任务。选择文献并提问后，进度和结果会出现在这里。
+                    </p>
                   )}
                   {jobs.tasks.map((t) => (
                     <article key={t.id} className="research-item">

@@ -537,7 +537,7 @@ button.layout-status:hover {
     gap: 6px;
   }
 }
-@container document (max-width: 674px) {
+@container document (max-width: 735px) {
   .doc-tools .mark-actions > button.tool {
     display: inline-flex;
   }
@@ -568,7 +568,7 @@ button.layout-status:hover {
     margin: 0 2px;
   }
 }
-@container document (max-width: 435px) {
+@container document (max-width: 488px) {
   .zoom-controls .zoom-control {
     display: none;
   }
