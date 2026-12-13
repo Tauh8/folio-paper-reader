@@ -10,6 +10,8 @@ import {
 } from "react";
 import {
   LibraryBig,
+  BookOpenCheck,
+  Quote,
   Moon,
   Sun,
   FileSearch,
@@ -54,6 +56,7 @@ import { streamAI } from "./translationStream";
 import Recovery from "./Recovery";
 import { trash } from "./organize";
 import { issue, desktopStore } from "./workspace";
+import Research, { useResearch, type ResearchTab } from "./Research";
 import Find, { type Destination } from "./Find";
 import { importPdfs } from "./pdfDocument";
 import { Modal, ImportDialog } from "./Dialogs";
@@ -201,6 +204,15 @@ function Workspace({
   const [dark, setDark] = useState(
     () => ready && readLocal<string>("theme", "light") === "dark",
   );
+  const jobs = useResearch(notify);
+  const [researchTab, setResearchTab] = useState<ResearchTab>("联合研究");
+  const [choices, choose] = useState<string[]>([]);
+  function research(start: ResearchTab, ids: string[]) {
+    choose(ids);
+    setResearchTab(start);
+    setMenu("");
+    setDialog("research");
+  }
   const [destination, setDestination] = useState<Destination>();
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -625,6 +637,18 @@ function Workspace({
                 notify={notify}
               />
             )}
+            {desktopStore() && (
+              <>
+                <button onClick={() => research("引用", [p.id])}>
+                  <Quote />
+                  复制或导出引用
+                </button>
+                <button onClick={() => research("研究笔记", [p.id])}>
+                  <BookOpenCheck />
+                  整理笔记
+                </button>
+              </>
+            )}
             <button onClick={() => begin("move", p)}>
               <FolderInput />
               移动到文件夹
@@ -772,6 +796,16 @@ function Workspace({
           }}
         />
         <div className="head-right">
+          {paper && desktopStore() && (
+            <button
+              className="icon-btn"
+              aria-label="研究工作台"
+              title="研究工作台"
+              onClick={() => research("联合研究", [paper.id])}
+            >
+              <BookOpenCheck />
+            </button>
+          )}
           <button
             className="icon-btn"
             aria-label={dark ? "切换浅色模式" : "切换深色模式"}
@@ -859,6 +893,25 @@ function Workspace({
                 {navItem("recent", "最近阅读", <Clock3 />)}
                 {navItem("all", "我的文献", <LibraryBig />)}
                 {navItem("stars", "星标文献", <Star />)}
+                {desktopStore() && (
+                  <button
+                    className="nav-item"
+                    onClick={() =>
+                      research(
+                        jobs.tasks.some((t) => t.status === "running")
+                          ? "任务中心"
+                          : "联合研究",
+                        selected,
+                      )
+                    }
+                  >
+                    <BookOpenCheck />
+                    研究工作台
+                    {jobs.tasks.some((t) => t.status === "running") && (
+                      <small>运行中</small>
+                    )}
+                  </button>
+                )}
                 <button
                   className="nav-item"
                   onClick={() => setDialog("recovery")}
@@ -964,6 +1017,14 @@ function Workspace({
                           {query ? "找到 " : ""}
                           {filtered.length.toLocaleString("zh-CN")} 篇
                         </span>
+                        {selected.length > 0 && desktopStore() && (
+                          <button
+                            className="select-action"
+                            onClick={() => research("联合研究", selected)}
+                          >
+                            研究与引用
+                          </button>
+                        )}
                         {selected.length > 0 && (
                           <button
                             className="select-action"
@@ -1485,6 +1546,27 @@ function Workspace({
           )}
         </main>
       </div>
+      {dialog === "research" && (
+        <Research
+          jobs={jobs}
+          initial={researchTab}
+          chosen={choices.filter((id) => byId.has(id))}
+          papers={papers}
+          source={source}
+          close={() => setDialog("")}
+          settings={() => {
+            setSettingsTab("model");
+            setDialog("settings");
+          }}
+          jump={(d) => {
+            const p = byId.get(d.id);
+            if (!p) return;
+            if (p.id !== active) open(p);
+            setDestination(d);
+            setDialog("");
+          }}
+        />
+      )}
       {(dialog === "fulltext" || dialog === "find") && (
         <Find
           papers={papers}

@@ -479,3 +479,172 @@ html[data-theme="dark"] .wordmark img {
 html[data-theme="dark"] .native ::placeholder {
   color: var(--muted);
 }
+
+.studio.research {
+  width: min(730px, 96vw);
+}
+.research > section,
+.research-scope,
+.research-item {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: stretch;
+}
+.research > section > * {
+  flex-shrink: 0;
+}
+.research > section {
+  min-height: min(340px, 60vh);
+}
+.research-scope,
+.research-item {
+  padding: 2px 0 16px;
+  border-bottom: 1px solid var(--line);
+  gap: 10px;
+}
+.studio .scope-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.scope-chips:empty {
+  display: none;
+}
+.studio .scope-chips button {
+  max-width: 100%;
+  background: var(--green-soft);
+  color: var(--green);
+  border: none;
+  padding: 5px 9px;
+}
+.scope-chips span {
+  max-width: 38ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scope-chips svg {
+  flex: none;
+}
+.research-text {
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.studio .hit.evidence {
+  border-left: 3px solid var(--green);
+  border-radius: 2px 9px 9px 2px;
+  background: var(--surface-subtle);
+}
+.studio .evidence small {
+  margin-top: 5px;
+}
+.studio .price-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+}
+.price-fields label {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.studio .research-status {
+  position: sticky;
+  top: 0;
+  background: var(--green-soft);
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--ink);
+}
+.studio textarea {
+  min-height: 100px;
+}
+.studio .research-item:last-child {
+  border-bottom: none;
+}
+
+html[data-theme="dark"]
+  .native
+  :is(
+    .library-scroll,
+    .chat-log,
+    .assistant-conversation,
+    .pagination button,
+    .translation-card,
+    .message-list,
+    .translation-options,
+    .translator-body,
+    .ask-intro,
+    .empty,
+    .trans-body,
+    .mark-filter,
+    .chat-latest,
+    .source-card,
+    .reader-settings,
+    .doc-tab,
+    .tabs-more,
+    .settings,
+    .folder-modal,
+    .translate-main,
+    .translation-result,
+    .translation-source,
+    .translation-modes,
+    .note-modal,
+    .mark-modal,
+    .smart-menu,
+    .info-roadmap-box,
+    .reader-tabs,
+    .settings-panel,
+    .rm-info-pop,
+    .roadmap-mode,
+    .rm-paper-item,
+    .nlm-paper-row,
+    .nlm-paper-drawer,
+    .roadmap-topbar
+  ) {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
+html[data-theme="dark"]
+  .native
+  :is(
+    .margin-body,
+    .margin-index,
+    .native-thead button,
+    .side-body .nav-item svg,
+    .side-label svg,
+    .chat-log :is(p, li, td, h2, h3),
+    .library-path h1,
+    .ask-intro h3,
+    .paper-markdown,
+    .paper-markdown th,
+    .reader-mode,
+    .panel-engine,
+    .composer-actions label,
+    .head-right button,
+    .assistant-panel .ask-intro button
+  ) {
+  color: var(--ink-secondary);
+}
+html[data-theme="dark"]
+  .native
+  :is(
+    .doc-tab.active,
+    .pagination button.active,
+    .citation,
+    .reader-mode,
+    .chat-log .user,
+    .assistant-panel .ask-intro button:hover
+  ) {
+  background: var(--green-soft);
+  color: var(--green);
+}
+html[data-theme="dark"] .native .paper-markdown :is(code, pre, th) {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+html[data-theme="dark"] .native .reader-mode {
+  border-color: var(--line);
+}

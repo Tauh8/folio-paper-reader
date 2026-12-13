@@ -5,6 +5,7 @@ mod library;
 mod marks;
 mod model;
 mod pdf;
+mod research;
 mod roadmap;
 mod search;
 mod skill;
@@ -178,6 +179,9 @@ fn routes(app: App, web: PathBuf) -> Router {
     let library = Router::new()
         .route("/catalog", get(library::catalog))
         .route("/search", post(search::run))
+        .route("/research", post(research::run))
+        .route("/research/{id}/stop", post(roadmap::stop))
+        .route("/usage", post(research::usage))
         .route(
             "/workspace",
             post(workspace::workspace).layer(DefaultBodyLimit::max(48 * 1024 * 1024)),

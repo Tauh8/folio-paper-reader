@@ -169,9 +169,11 @@ pub async fn workspace(State(app): State<App>, Json(v): Json<Value>) -> Result<J
             if let Err(e) = automatic(&app) {
                 eprintln!("备份未完成 {}", e.1);
                 *app.backup_error.lock().unwrap() = Some(e.1);
-                app.backing
-                    .store(false, std::sync::atomic::Ordering::SeqCst);
+            } else {
+                *app.backup_error.lock().unwrap() = None;
             }
+            app.backing
+                .store(false, std::sync::atomic::Ordering::SeqCst);
         });
     }
     Ok(result)

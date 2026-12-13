@@ -169,7 +169,32 @@ class Model(BaseHTTPRequestHandler):
             return
         if "slow-card" in messages[-1]["content"]:
             time.sleep(2)
-        if "阅读卡片" in system and "节选" in system:
+        if "联合研究助手" in system:
+            docs = json.loads(messages[-1]["content"])["documents"]
+            evidence = []
+            for doc in docs:
+                for page in doc["pages"]:
+                    text = page["text"]
+                    if len(text) > 80:
+                        evidence.append(
+                            {
+                                "doc": doc["doc"],
+                                "page": page["page"],
+                                "point": "本地证据",
+                                "quote": text[:72],
+                            }
+                        )
+                        break
+            evidence.append(
+                {
+                    "doc": 1,
+                    "page": 1,
+                    "quote": "fabricated passage",
+                    "point": "不存在的原文",
+                }
+            )
+            content = {"answer": "本地联合分析 [1] [2]", "evidence": evidence}
+        elif "阅读卡片" in system and "节选" in system:
             content = {"headline": "读懂索引", "methodFamily": "检索"}
         elif "两级" in system:
             content = {
@@ -333,6 +358,44 @@ class RustService(unittest.TestCase):
         )
         self.request(snapshots, recover, status=422)
         self.assertEqual(recovered, self.request(api, {"op": "open", "seed": {}}))
+        pref = {
+            "epoch": recovered["epoch"],
+            "key": "ai.policy",
+            "op": "save",
+            "value": {"enabled": False},
+            "rev": 0,
+        }
+        self.request(api, pref)
+        data = {
+            "job": str(uuid4()),
+            "ids": ["xlj-2"],
+            "question": "方法",
+            "share": True,
+        }
+        self.request("/api/library/research", data, status=403)
+        self.request(api, {**pref, "rev": 1, "value": {"enabled": True, "limit": 1}})
+        self.request("/api/library/research", data, status=429)
+        self.request(api, {**pref, "rev": 2, "value": {"enabled": True}})
+
+    def test_multi_research(self):
+        data = {
+            "job": str(uuid4()),
+            "ids": ["xlj-1", "xlj-2"],
+            "question": "比较两篇论文的方法",
+            "kind": "compare",
+        }
+        self.request("/api/library/research", data, status=403)
+        result = self.request("/api/library/research", {**data, "share": True})
+        self.assertEqual(result["unverified"], 1)
+        self.assertEqual({e["id"] for e in result["evidence"]}, set(data["ids"]))
+        self.assertTrue(all(e["rects"] for e in result["evidence"]))
+        meter = self.request("/api/library/usage", {})
+        self.assertGreater(meter["models"][0]["input"], 0)
+        self.request(
+            "/api/library/research",
+            {**data, "share": True, "ids": ["xlj-1", "xlj-1"]},
+            status=422,
+        )
 
     def test_text_index(self):
         path = "/api/library/search"

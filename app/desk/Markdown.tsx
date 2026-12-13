@@ -37,7 +37,7 @@ export default memo(function Markdown({
 }: {
   text: string;
   pending?: boolean;
-  go?: (page: number) => void;
+  go?: (page: number, quote?: string) => void;
 }) {
   return (
     <div className="paper-markdown">
@@ -52,11 +52,12 @@ export default memo(function Markdown({
           ]}
           components={{
             pre: CodeBlock,
-            a: ({ href, children }) =>
-              href?.startsWith("#page-") && go ? (
+            a: ({ href, children, title }) =>
+              href && /^#page-\d+$/.test(href) && go ? (
                 <button
                   className="citation"
-                  onClick={() => go(Number(href.slice(6)))}
+                  title={title || "跳到对应页"}
+                  onClick={() => go(Number(href.slice(6)), title || undefined)}
                 >
                   {children}
                 </button>

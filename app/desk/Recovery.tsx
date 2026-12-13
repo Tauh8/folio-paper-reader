@@ -147,7 +147,7 @@ export default function Recovery({
           <>
             <div className="studio-row">
               <p>
-                每天首次启动自动备份，保留最近 3
+                启动时检查，每隔至少 24 小时自动备份，保留最近 3
                 份。包含目录、PDF、批注、笔记和工作区，模型密钥独立保存。
               </p>
               <button disabled={!!busy} onClick={() => void backup()}>

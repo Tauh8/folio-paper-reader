@@ -34,7 +34,7 @@ import {
   readLocal,
   saveLocal,
 } from "./data";
-import { useDestination, type Destination } from "./Find";
+import { locate, useDestination, type Destination } from "./Find";
 import { openPdf } from "./pdfDocument";
 import TranslationPane, { type CaptureMode } from "./TranslationPane";
 import {
@@ -274,7 +274,32 @@ function PdfReader({
     navigation.current?.go(next, fraction);
     if (narrow) setPanel("auto");
   }
-  useDestination(destination, !!doc, go);
+  const [citation, showCitation] = useState<{
+    from: Destination | undefined;
+    target: Destination;
+  }>();
+  useDestination(
+    citation && citation.from === destination ? citation.target : destination,
+    !!doc,
+    go,
+  );
+  async function goToSource(page: number, quote?: string) {
+    if (!doc || page < 1 || page > doc.numPages) {
+      notify("引用页超出文献范围");
+      return;
+    }
+    if (!quote) {
+      go(page);
+      return;
+    }
+    try {
+      const target = await locate(paper.id, page, quote, true);
+      showCitation({ from: destination, target });
+    } catch {
+      go(page);
+      notify("未能唯一核对引文，已打开对应页");
+    }
+  }
   function switchMode(next: string) {
     setMode(next);
     try {
@@ -775,7 +800,7 @@ function PdfReader({
               parts={attachment ? segments(attachment.anchors) : []}
               attach={!!attachment}
               detach={() => setAttachment(null)}
-              go={go}
+              go={goToSource}
               note={(t, q, s) => markApi.current?.note(t, q, s)}
               refresh={(ids) => markApi.current?.refresh(ids)}
               notify={notify}

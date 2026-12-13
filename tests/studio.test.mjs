@@ -43,3 +43,24 @@ test("merge prefers a readable local copy and keeps the alternative restorable",
   assert.equal(local.authors, "");
   assert.equal(libraryPapers(restorePaper(next, "r"), [ref, local]).length, 2);
 });
+
+import { bibtex, reference } from "../app/desk/references.ts";
+test("BibTeX exports unique keys with escaped metadata and canonical DOI links", () => {
+  const paper = {
+    id: "one",
+    title: "100% & {more}",
+    authors: "Jane Doe, John Smith",
+    venue: "Research Conference",
+    year: 2025,
+    doi: "https://doi.org/10.1234/path",
+  };
+  const result = bibtex([paper, { ...paper, id: "one" }]);
+  assert.equal(
+    new Set([...result.matchAll(/@inproceedings\{([^,]+)/g)].map((m) => m[1]))
+      .size,
+    2,
+  );
+  assert.ok(result.includes("Jane Doe and John Smith"));
+  assert.ok(result.includes("100\\% \\& \\{more\\}"));
+  assert.ok(reference(paper).endsWith("https://doi.org/10.1234/path"));
+});

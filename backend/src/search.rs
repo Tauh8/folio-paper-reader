@@ -68,7 +68,8 @@ fn batch(app: &Runtime, db: &mut Connection, id: &str) -> Result<Value> {
     Ok(json!({"done":n==total,"page":n,"total":total}))
 }
 fn excerpt(body: &str, query: &str) -> String {
-    let norm = pdf::fold(body);
+    let body = body.replace(['\x02', '\u{ad}'], "");
+    let norm = pdf::fold(&body);
     let position = norm
         .find(query)
         .map_or(0, |pos| norm[..pos].chars().count());

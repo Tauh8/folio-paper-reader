@@ -617,7 +617,7 @@ export default function RoadmapView({
   papers: Paper[];
   existingFolders?: string[];
   titles: Record<string, string>;
-  visits: Record<string, { page: number; time: number }>;
+  visits: Record<string, { page: number; time: number; high?: number }>;
   stars: string[];
   focusPaperId?: string;
   initialFolderPath?: string;
@@ -746,13 +746,20 @@ export default function RoadmapView({
 
   const stats = useMemo(() => {
     const valid = allNodes.filter((n) => paperMap.has(n.paperId));
-    const readCount = valid.filter((n) => !!visits[n.paperId]).length;
+    const distance = (id: string) => {
+      const visit = visits[id];
+      if (!visit) return 0;
+      const pages = paperMap.get(id)?.pages;
+      return pages ? Math.min(1, (visit.high ?? visit.page) / pages) : 0;
+    };
+    const readCount = valid.filter((n) => distance(n.paperId) === 1).length;
+    const progress = valid.reduce((sum, n) => sum + distance(n.paperId), 0);
     const mustNodes = valid.filter((n) => n.priority === "must");
-    const mustRead = mustNodes.filter((n) => !!visits[n.paperId]).length;
+    const mustRead = mustNodes.filter((n) => distance(n.paperId) === 1).length;
     return {
       total: valid.length,
       read: readCount,
-      pct: valid.length ? Math.round((readCount / valid.length) * 100) : 0,
+      pct: valid.length ? Math.round((progress / valid.length) * 100) : 0,
       mustTotal: mustNodes.length,
       mustRead,
     };
@@ -1025,9 +1032,12 @@ export default function RoadmapView({
             #{String(node.order).padStart(2, "0")}
           </span>
           {visit && (
-            <span className="rm-read-pill" title={`已读至第 ${visit.page} 页`}>
+            <span
+              className="rm-read-pill"
+              title={`最远翻至第 ${visit.high ?? visit.page} 页`}
+            >
               <CheckCircle2 size={11} />
-              P.{visit.page}
+              P.{visit.high ?? visit.page}/{paper.pages || "?"}
             </span>
           )}
         </div>
@@ -1330,10 +1340,10 @@ export default function RoadmapView({
           {visit && (
             <span
               className="nlm-row-read-mark"
-              title={`已读至第 ${visit.page} 页`}
+              title={`最远翻至第 ${visit.high ?? visit.page} 页`}
             >
               <i aria-hidden="true">·</i>
-              已读 P.{visit.page}
+              P.{visit.high ?? visit.page}/{paper.pages || "?"}
             </span>
           )}
           {isStarred && <Star size={11} className="rm-star" />}
@@ -1526,7 +1536,7 @@ export default function RoadmapView({
                 <div className="rm-info-pop-progress">
                   <div className="roadmap-progress-head">
                     <span>
-                      精读进度 · 已读 {stats.read}/{stats.total} · 必读{" "}
+                      最远页进度 · 到达末页 {stats.read}/{stats.total} · 必读{" "}
                       {stats.mustRead}/{stats.mustTotal}
                     </span>
                     <strong>{stats.pct}%</strong>

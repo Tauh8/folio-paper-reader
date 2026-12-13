@@ -37,7 +37,7 @@ type ChatProps = {
   parts: Segment[];
   attach: boolean;
   detach: () => void;
-  go: (page: number) => void;
+  go: (page: number, quote?: string) => void;
   note: (text: string, quote: string, parts: Segment[]) => void;
   refresh: (ids: string[]) => void;
   notify: (s: string) => void;

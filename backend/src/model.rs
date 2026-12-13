@@ -177,6 +177,7 @@ impl Call {
 #[derive(Default)]
 pub struct Reply {
     pub text: String,
+    usage: Option<(u64, u64)>,
     pub calls: BTreeMap<u64, Call>,
     reasoning: String,
     finished: bool,
@@ -197,6 +198,12 @@ impl Reply {
         let v: Value = serde_json::from_str(raw).map_err(|_| upstream())?;
         if !v["error"].is_null() {
             return Err(upstream());
+        }
+        if let (Some(input), Some(output)) = (
+            v["usage"]["prompt_tokens"].as_u64(),
+            v["usage"]["completion_tokens"].as_u64(),
+        ) {
+            self.usage = Some((input, output));
         }
         let c = &v["choices"][0];
         if c.is_null() {
@@ -275,6 +282,7 @@ pub async fn complete(
     } else {
         skill::public_client(&endpoint(&p.base, false)?).await?
     };
+    let meter = research::reserve(app, &p.model, &body).await?;
     let mut attempts = 0;
     let response = loop {
         let mut request = http
@@ -350,6 +358,7 @@ pub async fn complete(
     {
         return Err(upstream());
     }
+    research::finish(app, meter, reply.usage, &reply.message().to_string()).await;
     Ok(reply)
 }
 pub async fn structured(app: &App, p: &Profile, prompt: &str, input: &Value) -> Result<Value> {
