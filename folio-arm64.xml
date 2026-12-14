@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Folio</title>
     <item>
-      <title>Folio 0.8.5</title>
-      <pubDate>Mon, 14 Dec 2026 08:02:27 +0000</pubDate>
-      <sparkle:version>66</sparkle:version>
-      <sparkle:shortVersionString>0.8.5</sparkle:shortVersionString>
+      <title>Folio 0.9.0</title>
+      <pubDate>Mon, 14 Dec 2026 10:07:28 +0000</pubDate>
+      <sparkle:version>68</sparkle:version>
+      <sparkle:shortVersionString>0.9.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="plain-text">阅读助手和科研工作台的流程图支持分支配色、中文换行和指标对齐。窄侧栏与放大视图各自排版，深色模式同步适配，旧对话直接生效。</description>
-      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v0.8.5/Folio-v0.8.5-macos-arm64.dmg" length="24719030" type="application/octet-stream" sparkle:edSignature="b3s6qmLg9/iIEj0NNAQABgaxKQc0Tl/qGhUGcyp5qCfKtABy9fAQtTFkqRux8JHsDDHU80BVr+RaBvjRmYJEAA=="></enclosure>
+      <description sparkle:format="plain-text">页边笔记和原文通过编号和颜色对应。宽屏可随段落对照，窄屏可在底部逐条翻阅。右侧「笔记」可搜原文、筛选本页、定位和编辑。</description>
+      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v0.9.0/Folio-v0.9.0-macos-arm64.dmg" length="24732334" type="application/octet-stream" sparkle:edSignature="+QgmgvmE2oiDiqGx+zMS+jkWI+TIR2igSKeoZIRNRwVxX5GRYJxnBY6Sg80NjIglNFDZ66d0jVMN2QJlU3m4CQ=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: iSYht/jl3q2hUR9srBuyaUvuds1HEtlNRxHfzUqzKDWGPyUaoxF608SaOqpC+RBedXeUs0EBUYuM39KPBn3YDw==
-length: 1273
+edSignature: pTMkVuBj6CjG2qxF3Z5DsJDkp5126A1wXnFGJ8dk18d2/MIw2i9NjjKdDzvvDVXAmyhOKIdxcxefvEGmf9k9Dg==
+length: 1267
 -->
