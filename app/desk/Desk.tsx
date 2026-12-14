@@ -36,6 +36,7 @@ import {
   X,
   SlidersHorizontal,
   Check,
+  Inbox,
   FolderInput,
   Trash2,
   ExternalLink,
@@ -73,6 +74,10 @@ import DocumentTabs from "./DocumentTabs";
 import FileActions from "./FileActions";
 import { paperAbstract } from "./paperAbstract";
 import FolderTree from "./FolderTree";
+import { useFiling } from "./useFiling";
+import { DirectoryBar, PaperMenu } from "./FileManager";
+import { leaf } from "./filing";
+import FolioSpark from "./FolioSpark";
 import RoadmapView, { RoadmapGeneratorDialog } from "./RoadmapView";
 import {
   PRIORITY_LABELS,
@@ -165,14 +170,14 @@ function Workspace({
     [draftRoadmap, setDraftRoadmap] = useState<FolderRoadmap | null>(null),
     [focusPaperId, setFocusPaperId] = useState(""),
     [menu, setMenu] = useState(""),
+    [menuAt, setMenuAt] = useState({ x: 0, y: 0, alignRight: false }),
     [dialog, setDialog] = useState(""),
     [settingsTab, setSettingsTab] = useState<SettingsTab>("model"),
-    [field, setField] = useState(""),
+    [recursive, setRecursive] = useState(true),
     [target, setTarget] = useState<Paper | null>(null),
     [source, setSource] = useState<Source>(defaultSource),
     [mobileNav, setMobileNav] = useState(false),
-    [toast, setToast] = useState(""),
-    [folderError, setFolderError] = useState("");
+    [toast, setToast] = useState("");
   const [openIds, setOpenIds] = useState<string[]>(() =>
       ready
         ? [
@@ -243,12 +248,31 @@ function Workspace({
     ready,
     notify,
   );
-  const folders = catalog
-    ? Array.from(new Set([...catalog.folders, ...state.folders]))
-    : state.folders;
   const papers = libraryPapers(state, catalog?.papers ?? samples);
   const byId = new Map(papers.map((p) => [p.id, p]));
   const paper = byId.get(active);
+  const filing = useFiling({
+    state,
+    catalog: catalog ?? { papers: samples, folders: [] },
+    papers,
+    path: view.startsWith("folder:") ? view.slice(7) : "",
+    selected,
+    select: setSelected,
+    library,
+    update: updateLibrary,
+    roadmaps,
+    saveMaps: persistRoadmaps,
+    draft: draftRoadmap,
+    setDraft: setDraftRoadmap,
+    source,
+    settings: () => {
+      setSettingsTab("model");
+      setDialog("settings");
+    },
+    notify,
+    reading: !!paper,
+  });
+  const { folders, actions } = filing;
   const openPapers = openIds
     .map((id) => byId.get(id))
     .filter((p): p is Paper => !!p);
@@ -268,36 +292,6 @@ function Workspace({
     window.addEventListener("hashchange", hash);
     return () => window.removeEventListener("hashchange", hash);
   }, [ready]);
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      if (document.querySelector("dialog[open]")) return;
-      if (
-        desktopStore() &&
-        (e.metaKey || e.ctrlKey) &&
-        e.key.toLowerCase() === "f"
-      ) {
-        e.preventDefault();
-        setDialog(e.shiftKey ? "fulltext" : "find");
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        if (location.hash) setRoute("");
-        setTimeout(() => search.current?.focus(), 50);
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
-        e.preventDefault();
-        setSettingsTab("model");
-        setDialog("settings");
-      }
-      if (e.key === "Escape") {
-        setMenu("");
-        setMobileNav(false);
-      }
-    }
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, []);
   useEffect(() => {
     if (!menu) return;
     function dismiss(e: PointerEvent) {
@@ -356,8 +350,10 @@ function Workspace({
       (view === "all" ||
         (view === "recent" && state.visits[p.id]) ||
         (view === "stars" && state.stars.includes(p.id)) ||
+        (view === "unsorted" && !p.folder) ||
         view === "folder:" + p.folder ||
-        (view.startsWith("folder:") &&
+        (recursive &&
+          view.startsWith("folder:") &&
           p.folder.startsWith(view.slice(7) + " / "))) &&
       [
         p.title,
@@ -397,7 +393,9 @@ function Workspace({
         ? "最近阅读"
         : view === "stars"
           ? "星标文献"
-          : view.replace("folder:", "");
+          : view === "unsorted"
+            ? "未分类"
+            : view.replace("folder:", "");
   const folderView = view.startsWith("folder:");
   const activeFolderPath = folderView ? view.slice(7) : "";
   const roadmapFolderSet = useMemo(
@@ -436,6 +434,55 @@ function Workspace({
   const effectiveViewMode =
     viewMode === "roadmap" && !activeRoadmap ? "table" : viewMode;
   const compact = effectiveViewMode === "list";
+  const selectAllPapers = useEffectEvent((e: KeyboardEvent) => {
+    if (
+      !paper &&
+      effectiveViewMode !== "roadmap" &&
+      (e.ctrlKey || e.metaKey) &&
+      e.key.toLowerCase() === "a" &&
+      !e.defaultPrevented &&
+      !(
+        e.target instanceof Element &&
+        e.target.closest(
+          "input:not([type=checkbox]),textarea,select,[contenteditable=true]",
+        )
+      )
+    ) {
+      e.preventDefault();
+      setSelected(filtered.map((p) => p.id));
+    }
+  });
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (document.querySelector("dialog[open]")) return;
+      selectAllPapers(e);
+      if (
+        desktopStore() &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "f"
+      ) {
+        e.preventDefault();
+        setDialog(e.shiftKey ? "fulltext" : "find");
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        if (location.hash) setRoute("");
+        setTimeout(() => search.current?.focus(), 50);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        setSettingsTab("model");
+        setDialog("settings");
+      }
+      if (e.key === "Escape") {
+        setMenu("");
+        setMobileNav(false);
+      }
+    }
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
   const resume =
     view === "all" && !query && compact && currentPage === 1
       ? recent.filter((p) => p.availability !== "reference").slice(0, 3)
@@ -470,13 +517,15 @@ function Workspace({
     const backup = rm.reorganizationBackup;
     if (!backup) return;
     updateLibrary((s) => {
-      const moved = { ...s.moved };
+      const moved = { ...s.moved },
+        moveOrigins = { ...s.moveOrigins };
       for (const [pid, prev] of Object.entries(backup.moved)) {
+        delete moveOrigins[pid];
         if (prev === null) delete moved[pid];
         else moved[pid] = prev;
       }
       const restoredPapers = libraryPapers(
-        { ...s, moved },
+        { ...s, moved, moveOrigins },
         catalog?.papers ?? samples,
       );
       const occupied = new Set(restoredPapers.map((p) => p.folder));
@@ -484,7 +533,7 @@ function Workspace({
       const nextFolders = s.folders.filter(
         (f) => !addedSet.has(f) || occupied.has(f),
       );
-      return { ...s, folders: nextFolders, moved };
+      return { ...s, folders: nextFolders, moved, moveOrigins };
     });
     persistRoadmaps((old) => ({
       ...old,
@@ -540,9 +589,13 @@ function Workspace({
   }
   function begin(name: string, p: Paper | null = null) {
     setTarget(p);
-    setField(name === "move" ? p?.folder || "" : "");
+    if (name === "move") {
+      setMenu("");
+      filing.move(p ?? undefined);
+      return;
+    }
     setDialog(name);
-    setFolderError("");
+
     setMenu("");
     setMobileNav(false);
   }
@@ -615,92 +668,110 @@ function Workspace({
     if (ready)
       return subscribeDesktopEvents((event) => void onDesktopEvent(event));
   }, [ready]);
+  function contextMenu(e: React.MouseEvent, p: Paper) {
+    e.preventDefault();
+    setMenuAt({ x: e.clientX, y: e.clientY, alignRight: false });
+    setMenu(p.id);
+  }
+  const menuPaper = byId.get(menu);
   function rowMenu(p: Paper) {
     return (
       <div className="menu-host row-menu">
         <button
           className="icon-btn"
           aria-label={"更多操作：" + p.title}
-          onClick={() => setMenu(menu === p.id ? "" : p.id)}
+          title="更多操作"
+          aria-expanded={menu === p.id}
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setMenuAt({ x: rect.right, y: rect.bottom + 3, alignRight: true });
+            setMenu(menu === p.id ? "" : p.id);
+          }}
         >
           <Ellipsis />
         </button>
-        {menu === p.id && (
-          <div className="popup">
-            <button onClick={() => open(p)}>
-              <BookOpen />
-              {p.availability === "reference" ? "查看书目信息" : "打开阅读"}
-            </button>
-            {(compact || titles[p.id] || p.translatedTitle) && (
-              <button
-                disabled={busyTitle.includes(p.id)}
-                onClick={() => {
-                  setMenu("");
-                  void translateTitle(p);
-                }}
-              >
-                <Languages />
-                {busyTitle.includes(p.id)
-                  ? "翻译中…"
-                  : titles[p.id] || p.translatedTitle
-                    ? "重新翻译标题"
-                    : "翻译标题"}
-              </button>
-            )}
-            {p.availability !== "reference" && (
-              <FileActions
-                pid={p.id}
-                showFolder={() =>
-                  library(p.folder ? "folder:" + p.folder : "all")
-                }
-                close={() => setMenu("")}
-                notify={notify}
-              />
-            )}
-            {desktopStore() && (
-              <>
-                <button onClick={() => research("引用", [p.id])}>
-                  <Quote />
-                  复制或导出引用
-                </button>
-                <button onClick={() => research("研究笔记", [p.id])}>
-                  <BookOpenCheck />
-                  整理笔记
-                </button>
-              </>
-            )}
-            <button onClick={() => begin("move", p)}>
-              <FolderInput />
-              移动到文件夹
-            </button>
-            {p.sourceUrl && (
-              <a
-                href={p.sourceUrl}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => setMenu("")}
-              >
-                <ExternalLink />
-                论文来源
-              </a>
-            )}
-            <button className="danger" onClick={() => begin("remove", p)}>
-              <Trash2 />
-              移出文献库
-            </button>
-          </div>
-        )}
       </div>
+    );
+  }
+  function paperActions(p: Paper) {
+    return (
+      <PaperMenu at={menuAt}>
+        <button onClick={() => open(p)}>
+          <BookOpen />
+          {p.availability === "reference" ? "查看书目信息" : "打开阅读"}
+        </button>
+        {(compact || titles[p.id] || p.translatedTitle) && (
+          <button
+            disabled={busyTitle.includes(p.id)}
+            onClick={() => {
+              setMenu("");
+              void translateTitle(p);
+            }}
+          >
+            <Languages />
+            {busyTitle.includes(p.id)
+              ? "翻译中…"
+              : titles[p.id] || p.translatedTitle
+                ? "重新翻译标题"
+                : "翻译标题"}
+          </button>
+        )}
+        <button
+          onClick={() => library(p.folder ? "folder:" + p.folder : "unsorted")}
+          title={p.folder || "未分类"}
+        >
+          <Folder />
+          显示所在文件夹
+        </button>
+        {p.availability !== "reference" && (
+          <FileActions pid={p.id} close={() => setMenu("")} notify={notify} />
+        )}
+        {desktopStore() && (
+          <>
+            <button onClick={() => research("引用", [p.id])}>
+              <Quote />
+              复制或导出引用
+            </button>
+            <button onClick={() => research("研究笔记", [p.id])}>
+              <BookOpenCheck />
+              整理笔记
+            </button>
+          </>
+        )}
+        <button onClick={() => begin("move", p)}>
+          <FolderInput />
+          {selected.includes(p.id) && selected.length > 1
+            ? "移动选中 " + selected.length + " 篇"
+            : "移动到文件夹"}
+        </button>
+        {p.sourceUrl && (
+          <a
+            href={p.sourceUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => setMenu("")}
+          >
+            <ExternalLink />
+            论文来源
+          </a>
+        )}
+        <button className="danger" onClick={() => begin("remove", p)}>
+          <Trash2 />
+          移出文献库
+        </button>
+      </PaperMenu>
     );
   }
   function starBtn(p: Paper) {
     return (
       <button
+        data-caption="星标"
         className={"icon-btn star " + (state.stars.includes(p.id) ? "on" : "")}
         aria-label={
           (state.stars.includes(p.id) ? "取消星标：" : "添加星标：") + p.title
         }
         aria-pressed={state.stars.includes(p.id)}
+        title={state.stars.includes(p.id) ? "取消星标" : "添加星标"}
         onClick={() => star(p)}
       >
         <Star />
@@ -721,8 +792,21 @@ function Workspace({
       <button
         key={p.id}
         title={p.title}
-        className="shelf-card"
-        onClick={() => open(p)}
+        className={
+          "shelf-card" + (selected.includes(p.id) ? " filing-checked" : "")
+        }
+        {...filing.drag(p)}
+        onContextMenu={(e) => contextMenu(e, p)}
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey) {
+            filing.check(
+              p,
+              event.shiftKey && !continuing,
+              !selected.includes(p.id),
+              filtered,
+            );
+          } else open(p);
+        }}
       >
         <div
           className={"cover cover-" + art}
@@ -812,6 +896,7 @@ function Workspace({
           <button
             className="mobile-menu icon-btn"
             aria-label="打开导航"
+            title="打开导航"
             onClick={() => setMobileNav(true)}
           >
             <Menu />
@@ -856,6 +941,7 @@ function Workspace({
               className="icon-btn"
               aria-label="研究工作台"
               title="研究工作台"
+              data-caption="工作台"
               onClick={() => research("联合研究", [paper.id])}
             >
               <BookOpenCheck />
@@ -865,6 +951,7 @@ function Workspace({
             className="icon-btn"
             aria-label={dark ? "切换浅色模式" : "切换深色模式"}
             title={dark ? "浅色模式" : "深色模式"}
+            data-caption={dark ? "浅色" : "深色"}
             onClick={() => {
               setDark(!dark);
               try {
@@ -878,6 +965,7 @@ function Workspace({
             <button
               className="icon-btn"
               title="文内查找 (⌘F)"
+              data-caption="查找"
               aria-label="文内查找"
               onClick={() => setDialog("find")}
             >
@@ -889,6 +977,7 @@ function Workspace({
               type="button"
               className="icon-btn header-search"
               title="搜索文献 (⌘K)"
+              data-caption="搜索"
               aria-label="搜索文献"
               onClick={() => {
                 library("all");
@@ -903,6 +992,7 @@ function Workspace({
             className="head-settings-btn"
             aria-label="系统设置"
             title="系统设置 (⌘,)"
+            data-caption="设置"
             onClick={() => {
               setSettingsTab("model");
               setDialog("settings");
@@ -929,6 +1019,7 @@ function Workspace({
               <button
                 className="side-toggle"
                 aria-label={sideFold ? "展开导航" : "收起导航"}
+                title={sideFold ? "展开导航" : "收起导航"}
                 onClick={() => setSideFold((active) => !active)}
               >
                 <ChevronRight />
@@ -968,22 +1059,39 @@ function Workspace({
                   回收与备份
                 </button>
                 <div className="nav-section">
-                  <div className="side-label">
+                  <div
+                    className="side-label"
+                    title="拖动文件夹到这里，移至顶层"
+                    {...actions.drop("", true)}
+                  >
                     我的文件夹
                     <button
                       className="tiny-btn"
-                      aria-label="新建文件夹"
-                      onClick={() => begin("folder")}
+                      title="新建顶层文件夹"
+                      aria-label="新建顶层文件夹"
+                      onClick={() => filing.create("")}
                     >
                       <Plus />
                     </button>
                   </div>
+                  <button
+                    className={
+                      "nav-item unsorted" +
+                      (view === "unsorted" ? " active" : "")
+                    }
+                    onClick={() => library("unsorted")}
+                    {...actions.drop("")}
+                  >
+                    <Inbox />
+                    <span>未分类</span>
+                    <small>{filing.uncategorized}</small>
+                  </button>
                   <FolderTree
                     ready={ready}
                     folders={folders}
                     active={view}
                     roadmapFolders={roadmapFolderSet}
-                    onOpen={(folder) => library("folder:" + folder)}
+                    actions={actions}
                   />
                 </div>
                 <div className="nav-section tools">
@@ -1011,7 +1119,7 @@ function Workspace({
               controls={readerControls}
               paper={paper}
               showFolder={() =>
-                library(paper.folder ? "folder:" + paper.folder : "all")
+                library(paper.folder ? "folder:" + paper.folder : "unsorted")
               }
               destination={
                 destination?.id === paper.id ? destination : undefined
@@ -1059,7 +1167,9 @@ function Workspace({
                   <>
                     <div className="library-tools">
                       <div className="library-path">
-                        <h1 title={viewName}>{viewName}</h1>
+                        <h1 title={viewName}>
+                          {folderView ? leaf(viewName) : viewName}
+                        </h1>
                         {folderView && !selected.length && desktopStore() && (
                           <button
                             className="select-action"
@@ -1117,6 +1227,7 @@ function Workspace({
                           <button
                             className="tiny-btn"
                             aria-label="清除搜索"
+                            title="清除搜索"
                             onClick={() => {
                               resetList();
                               setQuery("");
@@ -1138,9 +1249,10 @@ function Workspace({
                           className="desk-control"
                           title="新建文件夹"
                           aria-label="新建文件夹"
-                          onClick={() => begin("folder")}
+                          onClick={() => filing.create(activeFolderPath)}
                         >
                           <Folder />
+                          <span className="action-name">新建文件夹</span>
                         </button>
                         {folderView && (
                           <button
@@ -1178,23 +1290,45 @@ function Workspace({
                         <div>{resume.map((p, i) => card(p, i, true))}</div>
                       </section>
                     )}
+                    {(folderView || view === "all") && (
+                      <DirectoryBar
+                        key={view}
+                        path={activeFolderPath}
+                        folders={folders}
+                        actions={actions}
+                        recursive={recursive}
+                        change={(v) => {
+                          resetList();
+                          setRecursive(v);
+                        }}
+                      />
+                    )}
                     <div className="library-filters">
                       <h2>
                         文献<span aria-live="polite">{filtered.length}</span>
                       </h2>
-                      <select
-                        aria-label="按文件夹筛选"
-                        className="desk-control folder-filter"
-                        value={folderView ? view : ""}
-                        onChange={(e) => library(e.target.value || "all")}
-                      >
-                        <option value="">文件夹</option>
-                        {folders.map((f) => (
-                          <option key={f} value={"folder:" + f}>
-                            {f}
-                          </option>
-                        ))}
-                      </select>
+                      {filing.undo}
+                      {desktopStore() && (
+                        <button
+                          className="desk-control ai-file"
+                          disabled={!filtered.length && !selected.length}
+                          title="按照你的要求生成归档建议，确认后移动"
+                          onClick={() =>
+                            filing.beginAI(
+                              selected.length ? filing.picked : filtered,
+                              selected.length
+                                ? "已选文献"
+                                : query
+                                  ? "搜索结果"
+                                  : viewName,
+                              activeFolderPath,
+                            )
+                          }
+                        >
+                          <FolioSpark />
+                          AI 整理
+                        </button>
+                      )}
                       <div className="menu-host">
                         <button
                           className="desk-control"
@@ -1250,6 +1384,13 @@ function Workspace({
                             onClick={() => setViewMode(id)}
                           >
                             <Icon />
+                            <span className="action-name">
+                              {id === "list"
+                                ? "列表"
+                                : id === "grid"
+                                  ? "书架"
+                                  : "表格"}
+                            </span>
                           </button>
                         ))}
                       </div>
@@ -1473,20 +1614,36 @@ function Workspace({
                                 (rmInfo ? "has-roadmap" : "")
                               }
                               key={p.id}
-                              onContextMenu={(e) => {
-                                e.preventDefault();
-                                setMenu(p.id);
+                              {...filing.drag(p)}
+                              onClickCapture={(e) => {
+                                if (
+                                  (e.metaKey || e.ctrlKey || e.shiftKey) &&
+                                  !(e.target as Element).closest(
+                                    "input, .menu-host, .star, a",
+                                  )
+                                ) {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  filing.check(
+                                    p,
+                                    e.shiftKey,
+                                    !selected.includes(p.id),
+                                    filtered,
+                                  );
+                                }
                               }}
+                              onContextMenu={(e) => contextMenu(e, p)}
                             >
                               <input
                                 type="checkbox"
                                 aria-label={"选中：" + p.title}
                                 checked={selected.includes(p.id)}
                                 onChange={(e) =>
-                                  setSelected(
-                                    e.target.checked
-                                      ? [...selected, p.id]
-                                      : selected.filter((id) => id !== p.id),
+                                  filing.check(
+                                    p,
+                                    !!(e.nativeEvent as MouseEvent).shiftKey,
+                                    e.target.checked,
+                                    filtered,
                                   )
                                 }
                               />
@@ -1562,12 +1719,22 @@ function Workspace({
                                           ? "会议论文"
                                           : "PDF 文献")}
                                   </span>
-                                  <span
+                                  <button
                                     className="table-folder"
-                                    title={p.folder}
+                                    title={
+                                      "显示所在文件夹 · " +
+                                      (p.folder || "未分类")
+                                    }
+                                    onClick={() =>
+                                      library(
+                                        p.folder
+                                          ? "folder:" + p.folder
+                                          : "unsorted",
+                                      )
+                                    }
                                   >
-                                    {p.folder.split(" / ").pop() || "未分类"}
-                                  </span>
+                                    {leaf(p.folder) || "未分类"}
+                                  </button>
                                 </>
                               )}
                               <div className="row-actions">
@@ -1649,6 +1816,7 @@ function Workspace({
                     <button
                       disabled={currentPage <= 1}
                       aria-label="上一页文献"
+                      title="上一页文献"
                       onClick={() => setListPage(currentPage - 1)}
                     >
                       <ChevronLeft />
@@ -1657,6 +1825,7 @@ function Workspace({
                     <button
                       disabled={currentPage * perPage >= filtered.length}
                       aria-label="下一页文献"
+                      title="下一页文献"
                       onClick={() => setListPage(currentPage + 1)}
                     >
                       <ChevronRight />
@@ -1787,82 +1956,8 @@ function Workspace({
           onImport={addFiles}
         />
       )}
-      {(dialog === "folder" || dialog === "move") && (
-        <Modal
-          title={dialog === "folder" ? "新建文件夹" : "移动到文件夹"}
-          onClose={() => setDialog("")}
-        >
-          <form
-            className="dialog-body"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const name = field.trim();
-              if (dialog === "folder") {
-                if (!name || folders.includes(name)) {
-                  setFolderError("请输入未使用的文件夹名称。");
-                  return;
-                }
-                updateLibrary((s) => ({
-                  ...s,
-                  folders: Array.from(new Set([...s.folders, name])),
-                }));
-                library("folder:" + name);
-              } else {
-                const ids = target ? [target.id] : selected;
-                updateLibrary((s) => ({
-                  ...s,
-                  moved: {
-                    ...s.moved,
-                    ...Object.fromEntries(ids.map((id) => [id, name])),
-                  },
-                }));
-                setSelected([]);
-                notify("已移动文献");
-              }
-              setDialog("");
-            }}
-          >
-            {dialog === "folder" ? (
-              <label>
-                文件夹名称
-                <input
-                  autoFocus
-                  required
-                  maxLength={40}
-                  value={field}
-                  onChange={(e) => setField(e.target.value)}
-                />
-              </label>
-            ) : (
-              <label>
-                保存到
-                <select
-                  value={field}
-                  onChange={(e) => setField(e.target.value)}
-                >
-                  <option value="">未分类</option>
-                  {folders.map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {folderError && <p className="error">{folderError}</p>}
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="quiet-btn"
-                onClick={() => setDialog("")}
-              >
-                取消
-              </button>
-              <button className="primary">
-                {dialog === "folder" ? "创建" : "移动"}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+      {!paper && menuPaper && paperActions(menuPaper)}
+      {filing.overlays}
       {dialog === "remove" && target && (
         <Modal title="移出文献库" onClose={() => setDialog("")}>
           <div className="dialog-body">

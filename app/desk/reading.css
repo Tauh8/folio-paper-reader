@@ -1,0 +1,539 @@
+/* The same four destinations stay in place when the inspector is closed. */
+.folio .reader-dock {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  gap: 3px;
+  border-radius: 21px;
+  background: var(--glass);
+  box-shadow: var(--float);
+  max-height: calc(100% - 12px);
+  overflow: auto;
+}
+.reader-dock button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 50px;
+  height: 59px;
+  flex: none;
+  border-radius: 16px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.reader-dock button:hover,
+.reader-dock button:focus-visible {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.reader-dock svg {
+  height: 19px;
+  width: 19px;
+  stroke-width: 1.75;
+}
+.reader-dock button:first-child {
+  color: var(--ai-ink);
+}
+@media (max-width: 800px) {
+  .folio .reader-work:has(.reader-dock) {
+    gap: 2px;
+    padding-right: 4px;
+  }
+  .folio .reader-dock {
+    padding: 2px;
+    border-radius: 16px;
+  }
+  .reader-dock button {
+    width: 40px;
+    height: 51px;
+    font-size: 11px;
+  }
+}
+
+/* The document, not the outer window, sets the caption budget. */
+.folio .doc-tools .tool-caption {
+  display: none;
+}
+@media (min-width: 1141px) {
+  .folio .app-header:has(.reader-controls) .paper-switcher {
+    max-width: min(526px, calc(100% - 808px));
+  }
+}
+@media (min-width: 1020px) {
+  .folio
+    .app-header
+    .head-right
+    button:is(
+      [data-caption="查找"],
+      [data-caption="专注"],
+      [data-caption="退出专注"]
+    ),
+  .folio
+    .app-header
+    .head-right:not(:has(.reader-controls))
+    button[data-caption] {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    &::after {
+      content: attr(data-caption);
+    }
+  }
+}
+@media (min-width: 1260px) {
+  .folio .app-header:has(.reader-controls) .paper-switcher {
+    max-width: min(520px, calc(100% - 990px));
+  }
+  .folio
+    .app-header
+    .head-right
+    button:is(
+      [data-caption="工作台"],
+      [data-caption="设置"],
+      [data-caption="搜索"]
+    ) {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    &::after {
+      content: attr(data-caption);
+    }
+  }
+}
+@media (min-width: 1460px) {
+  .folio .app-header:has(.reader-controls) .paper-switcher {
+    max-width: min(540px, calc(100% - 1080px));
+  }
+  .folio .app-header .head-right button[data-caption] {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    &::after {
+      content: attr(data-caption);
+    }
+  }
+}
+@container document (790px <= width < 860px) or (526px <= width < 592px) {
+  .folio .doc-tools .tool:is([data-caption="划词"], [data-caption="抓手"]) {
+    width: auto;
+    padding-inline: 7px;
+    &::after {
+      content: attr(data-caption);
+    }
+  }
+}
+@container document (min-width:860px) or (592px <= width <= 735px) {
+  .folio .doc-tools .tool[data-caption] {
+    width: auto;
+    padding-inline: 8px;
+    &::after {
+      content: attr(data-caption);
+    }
+  }
+}
+@container document (625px <= width <= 735px) {
+  .folio .doc-tools .mark-actions > .tool {
+    width: auto;
+    padding-inline: 8px;
+  }
+  .folio .doc-tools .tool-caption {
+    display: inline;
+  }
+}
+@container document (min-width:1040px) {
+  .folio .doc-tools .mark-actions .tool:not([data-history]) {
+    width: auto;
+    padding-inline: 8px;
+    & span {
+      display: inline;
+    }
+  }
+}
+@container document (min-width:1110px) {
+  .folio .doc-tools .mark-actions .tool[data-history] {
+    width: auto;
+    padding-inline: 8px;
+    & span {
+      display: inline;
+    }
+  }
+}
+
+/* The note, its excerpt and its anchor share a color. The rail itself has no paper. */
+.pdf-frame:has(.margin-track) {
+  --notes-width: clamp(226px, 24cqw, 306px);
+}
+.native .pdf-frame:has(.margin-track) .continuous {
+  right: var(--notes-width);
+}
+.margin-track {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--notes-width);
+  overflow: hidden;
+  text-align: left;
+}
+.margin-head,
+.margin-head button {
+  display: flex;
+  align-items: center;
+}
+.margin-head {
+  height: 36px;
+  justify-content: space-between;
+  padding-left: 10px;
+}
+.margin-head button,
+.expand-margin {
+  font-size: 12px;
+  gap: 5px;
+  border-radius: 9px;
+  height: 28px;
+  padding-inline: 8px;
+  color: var(--ink-secondary);
+}
+.margin-head button:first-child {
+  font-weight: 600;
+  color: var(--green);
+}
+.margin-head button:hover {
+  background: var(--hover);
+}
+.margin-pages {
+  position: absolute;
+  inset: 36px 0 0;
+  overflow: hidden;
+}
+.margin-leaf {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.margin-entry {
+  position: absolute;
+  left: 10px;
+  right: 5px;
+}
+.note-strip {
+  display: none;
+}
+.paragraph-index,
+.note-origin b {
+  display: grid;
+  place-items: center;
+  background: var(--green-soft);
+  color: var(--green);
+  font:
+    600 11px/1 system-ui,
+    sans-serif;
+  min-width: 19px;
+  padding-inline: 2px;
+  height: 19px;
+  border-radius: 6px;
+}
+.paragraph-index {
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-112%, -14%);
+  font-size: 9px;
+  min-width: 15px;
+  height: 15px;
+  border-radius: 5px;
+  color: #145548;
+  background: #daeee9;
+}
+.paragraph-index.linked,
+.reading-note.linked .note-origin b {
+  color: var(--paper);
+  background: var(--green);
+}
+.pdf-highlight-layer g.linked-source {
+  stroke: #117761;
+  stroke-width: 0.85;
+  stroke-linejoin: round;
+}
+.pdf-highlight-layer g.linked-source rect {
+  vector-effect: non-scaling-stroke;
+}
+.reading-note {
+  --tint: color-mix(in srgb, var(--mark) 14%, var(--paper));
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+}
+.margin-entry .reading-note {
+  padding: 9px 13px 13px;
+  background: var(--tint);
+  border: 1px solid color-mix(in srgb, var(--mark) 44%, var(--paper));
+  border-radius: 4px 16px 16px;
+  box-shadow: 0 3px 9px #172b4710;
+}
+.margin-entry .reading-note.linked {
+  border-color: var(--green);
+  box-shadow: var(--float);
+}
+.note-origin,
+.note-origin button,
+.notes-head > div,
+.notes-head label,
+.notes-head nav {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.note-origin,
+.notes-head > div {
+  justify-content: space-between;
+}
+.note-origin button {
+  min-height: 26px;
+  font-weight: 550;
+  font-size: 11.5px;
+  color: var(--green);
+  border-radius: 7px;
+}
+.note-origin button:last-child {
+  width: 26px;
+  justify-content: center;
+  color: var(--muted);
+}
+.note-origin button:hover,
+.note-quotation:hover {
+  background: var(--hover);
+}
+.note-origin span {
+  font-weight: 450;
+  color: var(--muted);
+}
+.note-origin i {
+  width: 9px;
+  height: 9px;
+  background: var(--mark);
+  border-radius: 50%;
+}
+.note-copy {
+  white-space: pre-wrap;
+  margin-top: 5px;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.note-quotation {
+  margin-top: 8px;
+  padding-left: 9px;
+  border-left: 2px solid var(--mark);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--muted);
+  overflow: hidden;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.note-quotation.expanded {
+  display: block;
+  white-space: pre-wrap;
+}
+.reader-notes {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.notes-head {
+  padding: 5px 20px 10px;
+  display: grid;
+  gap: 11px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.notes-head span {
+  margin-left: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.notes-head button,
+.notes-empty button {
+  font-size: 12px;
+  color: var(--green);
+  font-weight: 550;
+}
+.notes-head label {
+  padding: 0 10px;
+  background: var(--surface-subtle);
+  border-radius: 10px;
+  color: var(--muted);
+  min-height: 34px;
+}
+.notes-head input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: 13px;
+  color: var(--ink);
+}
+.notes-head label:focus-within {
+  box-shadow: 0 0 0 1px var(--green);
+}
+.notes-head nav button {
+  border-radius: 9px;
+  padding: 5px 10px;
+  color: var(--muted);
+}
+.notes-head nav button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--green-soft);
+}
+.notes-flow {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px 20px;
+}
+.notes-flow article {
+  padding: 13px 9px 17px;
+  border-bottom: 1px solid var(--line);
+}
+.notes-flow article.linked {
+  background: var(--tint);
+  border-radius: 12px;
+}
+.notes-empty {
+  display: grid;
+  justify-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 10px;
+  margin: 50px auto;
+  text-align: center;
+}
+.margin-track.folded {
+  inset: auto 0 0;
+  width: auto;
+  height: 58px;
+}
+.native .pdf-frame:has(.margin-track.folded) .continuous {
+  right: 0;
+  bottom: 64px;
+}
+.margin-track.folded :is(.margin-head, .margin-pages) {
+  display: none;
+}
+.margin-track.folded .note-strip {
+  display: flex;
+}
+@container document (max-width:840px) {
+  .native .pdf-frame:has(.margin-track) .continuous {
+    right: 0;
+    bottom: 64px;
+  }
+  .margin-track {
+    inset: auto 0 0;
+    width: auto;
+    height: 58px;
+  }
+  .margin-pages,
+  .margin-head,
+  .margin-track .note-strip button.expand-margin {
+    display: none;
+  }
+  .note-strip {
+    display: flex;
+  }
+}
+.note-strip {
+  align-items: center;
+  height: 100%;
+  color: var(--ink);
+  padding: 6px 8px;
+  gap: 3px;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--mark) 14%, var(--paper));
+}
+.note-strip button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 8px;
+  min-height: 31px;
+  padding-inline: 5px;
+  gap: 6px;
+  font-size: 12px;
+}
+.strip-index {
+  color: var(--green);
+  font-weight: 600;
+}
+.note-strip button.strip-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.5;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.strip-body b {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-right: 8px;
+}
+.note-strip button:not(:disabled):hover {
+  background: var(--hover);
+}
+/* Pair the native hover title with a visible label on keyboard focus. */
+.folio
+  :is(.doc-tools, .head-right)
+  button:is(.tool, .icon-btn)[title]:focus-visible {
+  position: relative;
+  &::before {
+    position: absolute;
+    content: attr(title);
+    bottom: calc(100% + 10px);
+    z-index: 10;
+    border-radius: 7px;
+    box-shadow: var(--float);
+    padding: 6px 9px;
+    font:
+      500 12px/1.45 system-ui,
+      sans-serif;
+    white-space: nowrap;
+    background: var(--ink);
+    color: var(--paper);
+    pointer-events: none;
+  }
+}
+.folio .head-right button.icon-btn[title]:focus-visible::before {
+  top: calc(100% + 8px);
+  bottom: auto;
+  right: 0;
+}

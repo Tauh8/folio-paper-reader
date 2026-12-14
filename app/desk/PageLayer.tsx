@@ -43,6 +43,7 @@ export default function PageLayer({
   brush,
   erase,
   notes,
+  linked,
 }: {
   el: HTMLElement;
   marks: Mark[];
@@ -54,6 +55,7 @@ export default function PageLayer({
   brush: Brush;
   erase: (edits: Gesture) => void;
   notes: Mark[];
+  linked: string;
 }) {
   const { color, width } = brush;
   const [preview, setPreview] = useState<Gesture>([]);
@@ -243,8 +245,15 @@ export default function PageLayer({
           {highlights.map(({ mark, segment }, i) => (
             <g
               key={mark.id + i}
+              className={mark.id === linked ? "linked-source" : undefined}
               fill={mark.color}
-              opacity={mark.kind === "highlight" ? 0.36 : 1}
+              opacity={
+                mark.kind === "highlight"
+                  ? mark.id === linked
+                    ? 0.74
+                    : 0.36
+                  : 1
+              }
             >
               {segment.rects.map((bounds, j) =>
                 mark.kind === "highlight" ? (
@@ -276,30 +285,14 @@ export default function PageLayer({
           ))}
         </svg>
       )}
-      {marks.map(
-        (mark) =>
-          mark.margin &&
-          mark.margin.page === page && (
-            <button
-              key={mark.id}
-              className="pdf-margin-note"
-              aria-label={"查看批注：" + mark.text}
-              onClick={() => inspect([mark])}
-              style={{
-                ...rectStyle(mark.margin.rect),
-                fontSize: mark.margin.font * 100 + "cqw",
-              }}
-            >
-              {mark.margin.lines.join("\n")}
-            </button>
-          ),
-      )}
       {notes.map((note, i) => {
         if (note.segments[0].page !== page) return null;
         const r = note.segments[0].rects[0];
         return (
           <span
-            className="paragraph-index"
+            className={
+              "paragraph-index" + (linked === note.id ? " linked" : "")
+            }
             aria-hidden="true"
             key={note.id}
             style={{

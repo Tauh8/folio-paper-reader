@@ -13,14 +13,11 @@ import {
   ChevronLeft,
   ChevronRight,
   PanelLeft,
-  PanelRight,
   Maximize2,
   Minimize2,
   NotebookPen,
-  SlidersHorizontal,
   FileText,
   Scan,
-  Columns2,
   Languages,
   Settings2,
   LoaderCircle,
@@ -30,7 +27,6 @@ import {
   Compass,
 } from "lucide-react";
 import { createPortal } from "react-dom";
-import Popover from "./Popover";
 import FolioSpark from "./FolioSpark";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import {
@@ -61,7 +57,7 @@ import { PRIORITY_LABELS, ROLE_LABELS } from "./roadmap";
 import { isDesktopShell, postDesktopMessage } from "../../lib/desktop-bridge";
 const pageLabels = {
   empty: "本页没有可选择的文本",
-  details: "本页未识别到正文。关闭双栏优化，按原始顺序选取图表等文字",
+  details: "本页未识别到正文。可临时按原始顺序选取图表文字",
   original: "原始文本顺序",
   columns: "已识别双栏排版",
   body: "按版面顺序提取文本",
@@ -175,7 +171,11 @@ function PdfReader({
       tab: initialTab as "ask" | "translate" | "info" | "notes",
     }),
   );
-  const [mode, setMode] = useState(() => readLocal("mode." + paper.id, "read"));
+  const [mode, setMode] = useState(() =>
+    readLocal<string>("mode." + paper.id, "read") === "focus"
+      ? "focus"
+      : "read",
+  );
   const [zoom, setZoom] = useState(session.zoom),
     [smart, setSmart] = useState(session.smart),
     [outline, setOutline] = useState(session.outline),
@@ -210,7 +210,7 @@ function PdfReader({
   const [pendingPage, setPendingPage] = useState(0);
   const [attachment, setAttachment] = useState<Excerpt | null>(null);
   const [tool, setTool] = useState<"select" | "pan" | "pen" | "eraser">(
-    mode === "edit" ? "pen" : "select",
+    "select",
   );
   const [autoTranslate, setAuto] = useState(() =>
     readLocal("reader.autoTranslate", true),
@@ -312,10 +312,7 @@ function PdfReader({
     try {
       saveLocal("mode." + paper.id, next);
     } catch {}
-    setTool(next === "edit" ? "pen" : "select");
-    if (next === "ai") setPanel("open");
-    if (next === "edit") setPanel("closed");
-    if (next === "ai") setTab("ask");
+    setTool("select");
     setMenu(null);
   }
   const focusKey = useEffectEvent((e: KeyboardEvent) => {
@@ -390,6 +387,52 @@ function PdfReader({
     // attached to an unsent question.
   }
   const selectedParts = useMemo(() => segments(anchors), [anchors]);
+  function panelTools(expanded: boolean) {
+    return (
+      [
+        {
+          id: "ask",
+          name: "阅读助手",
+          label: "问答",
+          icon: <FolioSpark />,
+        },
+        {
+          id: "translate",
+          name: "划词翻译",
+          label: "翻译",
+          icon: <Languages />,
+        },
+        {
+          id: "notes",
+          name: "文档笔记",
+          label: "笔记",
+          icon: <NotebookPen />,
+        },
+        {
+          id: "info",
+          name: "文献信息",
+          label: "信息",
+          icon: <FileText />,
+        },
+      ] as const
+    ).map((t) => (
+      <button
+        key={t.id}
+        title={t.name}
+        aria-label={t.name}
+        aria-pressed={expanded ? tab === t.id : undefined}
+        aria-controls="reader-panel"
+        aria-expanded={expanded}
+        onClick={() => {
+          setTab(t.id);
+          setPanel("open");
+        }}
+      >
+        {t.icon}
+        <span>{t.label}</span>
+      </button>
+    ));
+  }
   function clearExcerpt() {
     setCapture("replace");
     setExcerpt({ text: "", page, runs: [], anchors: [] });
@@ -407,22 +450,10 @@ function PdfReader({
                 className="icon-btn"
                 aria-label={mode === "focus" ? "退出专注" : "专注阅读"}
                 title={mode === "focus" ? "退出专注 (Esc)" : "专注阅读 (F)"}
+                data-caption={mode === "focus" ? "退出专注" : "专注"}
                 onClick={() => switchMode(mode === "focus" ? "read" : "focus")}
               >
                 {mode === "focus" ? <Minimize2 /> : <Maximize2 />}
-              </button>
-              <button
-                className="icon-btn desktop-panel-toggle"
-                title={aside ? "收起阅读助手" : "展开阅读助手"}
-                aria-label="切换阅读助手"
-                aria-expanded={aside}
-                aria-controls="reader-panel"
-                onClick={() => {
-                  if (mode === "focus") switchMode("read");
-                  setPanel(aside ? "closed" : "open");
-                }}
-              >
-                <PanelRight />
               </button>
             </>,
             controls,
@@ -445,6 +476,7 @@ function PdfReader({
               }
               aria-label="文献大纲"
               title="页面缩略图与大纲"
+              data-caption="大纲"
               aria-expanded={outline && mode !== "focus"}
               aria-controls={
                 outline && mode !== "focus" ? "reader-outline" : undefined
@@ -473,6 +505,7 @@ function PdfReader({
               className={"tool " + (tool === "select" ? "active" : "")}
               aria-label="选择文本"
               title="选择文本"
+              data-caption="划词"
               aria-pressed={tool === "select"}
               onClick={() => setTool("select")}
             >
@@ -482,6 +515,7 @@ function PdfReader({
               className={"tool " + (tool === "pan" ? "active" : "")}
               aria-label="拖动页面"
               title="拖动页面"
+              data-caption="抓手"
               aria-pressed={tool === "pan"}
               onClick={() => setTool("pan")}
             >
@@ -489,7 +523,12 @@ function PdfReader({
             </button>
             <i />
             <PaperMarks
-              noteHost={noteHost}
+              noteHost={aside ? noteHost : null}
+              focus={mode === "focus"}
+              openNotes={() => {
+                setPanel("open");
+                setTab("notes");
+              }}
               ink={tool === "pen" || tool === "eraser" ? tool : false}
               onDraw={(ink) => setTool(ink || "select")}
               pid={paper.id}
@@ -500,62 +539,27 @@ function PdfReader({
               showFolder={showFolder}
               notify={notify}
             />
-            <Popover
-              label="阅读选项"
-              className="reader-options"
-              triggerClass="tool"
-              trigger={<SlidersHorizontal />}
+            <button
+              className="tool"
+              aria-label="全屏阅读"
+              title="切换全屏阅读"
+              data-caption="全屏"
+              onClick={() => {
+                if (isDesktopShell()) {
+                  postDesktopMessage("window.toggleFullscreen");
+                  return;
+                }
+                if (document.fullscreenElement)
+                  document.exitFullscreen().catch(() => notify("无法退出全屏"));
+                else
+                  document
+                    .querySelector(".app-shell")
+                    ?.requestFullscreen()
+                    .catch(() => notify("当前环境不支持全屏"));
+              }}
             >
-              <label>
-                阅读模式{" "}
-                <select
-                  className="reader-mode"
-                  aria-label="阅读模式"
-                  title="阅读模式"
-                  value={mode}
-                  onChange={(e) => switchMode(e.target.value)}
-                >
-                  <option value="read">标准阅读</option>
-                  <option value="focus">专注阅读</option>
-                  <option value="edit">批注编辑</option>
-                  <option value="ai">AI 精读</option>
-                </select>
-              </label>
-              <button
-                className="tool"
-                aria-label="全屏阅读"
-                title="全屏阅读"
-                onClick={() => {
-                  if (isDesktopShell()) {
-                    postDesktopMessage("window.toggleFullscreen");
-                    return;
-                  }
-                  if (document.fullscreenElement)
-                    document
-                      .exitFullscreen()
-                      .catch(() => notify("无法退出全屏"));
-                  else
-                    document
-                      .querySelector(".app-shell")
-                      ?.requestFullscreen()
-                      .catch(() => notify("当前环境不支持全屏"));
-                }}
-              >
-                <Scan />
-                全屏阅读
-              </button>
-              <button
-                className={"tool smart " + (smart ? "active" : "")}
-                title="自动识别左右栏并合并断行"
-                aria-label="双栏优化"
-                aria-pressed={smart}
-                onClick={() => setSmart((active) => !active)}
-              >
-                <Columns2 />
-                <span>双栏优化</span>
-              </button>
-              {layout && <small>{pageLabels[layout.mode]}</small>}
-            </Popover>
+              <Scan />
+            </button>
           </div>
           {menu && tool === "select" && (
             <SelectionToolbar
@@ -636,6 +640,7 @@ function PdfReader({
             </div>
           )}
           {(pendingPage > 0 ||
+            !smart ||
             layout?.mode === "details" ||
             layout?.recognized ||
             roadmapContext) && (
@@ -700,6 +705,14 @@ function PdfReader({
                 <span className="layout-status" role="status">
                   正在读取第 {pendingPage} 页 · Esc 取消
                 </span>
+              ) : !smart ? (
+                <button
+                  className="layout-status"
+                  title="恢复版面自动识别"
+                  onClick={() => setSmart(true)}
+                >
+                  原始顺序 · 恢复自动识别 <ChevronRight size={14} />
+                </button>
               ) : layout?.mode === "details" ? (
                 <button
                   className="layout-status"
@@ -721,6 +734,11 @@ function PdfReader({
             </footer>
           )}
         </section>
+        {!aside && mode !== "focus" && (
+          <nav className="reader-dock" aria-label="阅读工具">
+            {panelTools(false)}
+          </nav>
+        )}
         <aside
           className="assistant-panel"
           id="reader-panel"
@@ -729,47 +747,7 @@ function PdfReader({
         >
           <PanelGrip />
           <nav className="tool-rail" aria-label="阅读工具">
-            <div className="folio-segment">
-              {(
-                [
-                  {
-                    id: "ask",
-                    name: "阅读助手",
-                    label: "问答",
-                    icon: <FolioSpark />,
-                  },
-                  {
-                    id: "translate",
-                    name: "划词翻译",
-                    label: "翻译",
-                    icon: <Languages />,
-                  },
-                  {
-                    id: "notes",
-                    name: "文档笔记",
-                    label: "笔记",
-                    icon: <NotebookPen />,
-                  },
-                  {
-                    id: "info",
-                    name: "文献信息",
-                    label: "信息",
-                    icon: <FileText />,
-                  },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  title={t.name}
-                  aria-label={t.name}
-                  aria-pressed={tab === t.id}
-                  onClick={() => setTab(t.id)}
-                >
-                  {t.icon}
-                  <span>{t.label}</span>
-                </button>
-              ))}
-            </div>
+            <div className="folio-segment">{panelTools(true)}</div>
             <button
               title="收起助手"
               aria-label="收起助手"

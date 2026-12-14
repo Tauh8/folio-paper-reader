@@ -139,12 +139,13 @@ async function annotations() {
   await page.locator(".mark-dialog textarea").waitFor();
   await frame(1.2);
   await page.getByRole("button", { name: "保存到 PDF" }).click();
-  const pin = page.locator(".pdf-note-pin").first();
+  const pin = page.locator(".paragraph-index").first();
   await pin.waitFor();
   await frame(1);
   await page.reload();
   await pin.waitFor();
-  await pin.click();
+  await page.locator(".tool-rail [aria-label=文档笔记]").click();
+  await page.locator(".notes-flow [aria-label=编辑批注]").first().click();
   await page.locator(".mark-dialog").waitFor();
   await frame(1.6);
   await gif("pdf-annotation");
@@ -160,6 +161,7 @@ async function annotations() {
   await pin.waitFor({ state: "detached" });
   assert.deepEqual((await (await page.request.get(marksUrl)).json()).marks, []);
   await page.keyboard.press("Escape");
+  await page.locator(".tool-rail [aria-label=划词翻译]").click();
 }
 async function selectMeasuredLines(reverse = false, via = null) {
   const spans = page.locator(".paper-selection [data-line]");
@@ -186,7 +188,7 @@ async function selectMeasuredLines(reverse = false, via = null) {
     await page.mouse.move(...via, { steps: 8 });
     assert.equal(
       await page
-        .locator(".pdf-margin-note")
+        .locator(".paragraph-index")
         .evaluate((el) => getComputedStyle(el).pointerEvents),
       "none",
     );
@@ -239,11 +241,15 @@ async function marginalNotes() {
   await page.getByRole("button", { name: "写批注", exact: true }).click();
   await page.locator(".mark-dialog textarea").fill(sample);
   await page.getByRole("button", { name: "保存到 PDF" }).click();
-  const note = page.locator(".pdf-margin-note");
+  const note = page.locator(".paragraph-index");
   await note.waitFor();
   await page.reload();
   await note.waitFor();
-  assert.equal((await note.textContent()).replaceAll("\n", ""), sample);
+  assert.equal((await note.textContent()).trim(), "1");
+  assert.equal(
+    await page.locator(".margin-entry .note-copy").textContent(),
+    sample,
+  );
   await page.locator(".paper-selection [data-line]").first().waitFor();
   await page.getByRole("button", { name: "放大", exact: true }).click();
   await page.waitForFunction(
@@ -265,7 +271,7 @@ async function marginalNotes() {
     via = [box.x + box.width / 2, box.y + box.height / 2];
   assert.ok(via[0] > 0 && via[1] < 850);
   assert.equal(
-    await note.evaluate((el) => getComputedStyle(el).userSelect),
+    await note.evaluate((el) => getComputedStyle(el).pointerEvents),
     "none",
   );
   const [req] = await Promise.all([
@@ -286,12 +292,21 @@ async function marginalNotes() {
   });
   assert.equal(copied, text);
   assert.equal(await page.locator(".pdf-note-pin").count(), 0);
-  await note.click();
+  await page.locator(".tool-rail [aria-label=文档笔记]").click();
+  await page.locator(".notes-flow [aria-label=编辑批注]").first().click();
   await page
     .locator(".mark-dialog textarea")
     .fill("长批注需要打开全文查看。".repeat(5));
   await page.getByRole("button", { name: "保存到 PDF" }).click();
+  await page
+    .locator(".notes-flow .note-copy")
+    .filter({ hasText: "长批注需要打开全文查看。" })
+    .waitFor();
+  await page.locator(".notes-flow [aria-label=编辑批注]").first().click();
+  await page.getByLabel("页边显示").uncheck();
+  await page.getByRole("button", { name: "保存到 PDF" }).click();
   await note.waitFor({ state: "detached" });
+  await page.locator(".tool-rail [aria-label=划词翻译]").click();
   await page.locator(".pdf-note-pin").first().click();
   await page.getByRole("button", { name: "删除批注", exact: true }).click();
   await page.getByRole("button", { name: "确认删除" }).click();
@@ -452,7 +467,7 @@ try {
         const sel = window.getSelection();
         const host = document.querySelector(".continuous");
         const layer = document.querySelector(".paper-selection");
-        const note = document.querySelector(".pdf-margin-note");
+        const note = document.querySelector(".paragraph-index");
         const rects = [
           ...document.querySelectorAll(".selection-bands rect"),
         ].map((el) => {

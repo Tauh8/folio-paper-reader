@@ -410,7 +410,12 @@ export function ReaderOutline({
             <ListTree />
           </button>
         </div>
-        <button className="icon-btn" onClick={close} aria-label="关闭大纲">
+        <button
+          className="icon-btn"
+          onClick={close}
+          title="关闭大纲"
+          aria-label="关闭大纲"
+        >
           <X />
         </button>
       </div>

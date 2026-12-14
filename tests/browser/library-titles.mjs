@@ -26,10 +26,7 @@ export async function checkLibraryTitles(page) {
   const original = row.locator(".native-paper-title > span:last-child");
   const translation = row.locator(".translated-title");
   await page.click('button[aria-label="详细表格"]');
-  const folder = page.getByLabel("按文件夹筛选");
-  await folder.selectOption({
-    label: await row.locator(".table-folder").getAttribute("title"),
-  });
+  await row.locator(".table-folder").click();
   const previous = page.viewportSize();
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
@@ -66,7 +63,7 @@ export async function checkLibraryTitles(page) {
   assert.ok(await cardTitle.evaluate(textFits), "shelf title at 320");
   await page.click('button[aria-label="详细表格"]');
   await page.setViewportSize(previous);
-  await folder.selectOption("");
+  await page.locator('.dir-breadcrumb button[title="我的文献"]').click();
   const sample = page.getByRole("button", {
     name: "Reading across columns",
     exact: true,

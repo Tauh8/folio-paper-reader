@@ -13,7 +13,7 @@ export default function FileActions({
 }: {
   pid: string;
   known?: LibraryInfo;
-  showFolder: () => void;
+  showFolder?: () => void;
   close: () => void;
   notify: (s: string) => void;
 }) {
@@ -42,6 +42,12 @@ export default function FileActions({
   if (!info) return null;
   return (
     <>
+      {showFolder && (
+        <button onClick={showFolder}>
+          <FolderOpen />
+          显示所在文件夹
+        </button>
+      )}
       {info.desktop ? (
         <>
           <button onClick={() => desktop("open")}>
@@ -69,10 +75,6 @@ export default function FileActions({
             <FileSymlink />
             打开 PDF
           </a>
-          <button onClick={showFolder}>
-            <FolderOpen />
-            在文献库文件夹中显示
-          </button>
         </>
       )}
       <a

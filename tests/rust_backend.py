@@ -95,6 +95,17 @@ class Model(BaseHTTPRequestHandler):
         self.requests.append(body)
         messages = body["messages"]
         system = messages[0]["content"]
+        if "文献归档助手" in system:
+            data = json.loads(messages[-1]["content"])
+            items = [
+                {"index": p["index"], "folder": "学习 / 检索", "reason": "检索评测"}
+                for p in data["papers"]
+            ]
+            if data["instruction"] == "duplicate":
+                items.append(items[0])
+            return self.stream_reply(
+                [{"content": json.dumps({"items": items})}], "stop", "filing"
+            )
         if "提取关键词" in system:
             return self.stream_reply(
                 [{"content": '{"terms":["Related Work","network"]}'}], "stop", "plan"
@@ -414,6 +425,42 @@ class RustService(unittest.TestCase):
         self.request(api, {**pref, "rev": 1, "value": {"enabled": True, "limit": 1}})
         self.request("/api/library/research", data, status=429)
         self.request(api, {**pref, "rev": 2, "value": {"enabled": True}})
+
+    def test_file_suggestions(self):
+        endpoint = "/api/library/organize"
+        catalog = self.request("/api/library/catalog")
+        source = self.request("/api/reader/source")
+        user = {
+            "title": "Example",
+            "abstract": "private" * 100,
+            "pdfUrl": "/private/paper",
+            "folder": "A",
+            "id": "xlj-1",
+        }
+        req = {
+            "instruction": "按主题",
+            "papers": [user],
+            "folders": ["学习"],
+            "target": [source["base"], source["model"]],
+        }
+        self.request(endpoint, req, status=403)
+        req["share"] = True
+        self.request(endpoint, {**req, "target": ["changed", "test"]}, status=409)
+        self.request(endpoint, {**req, "papers": [user] * 25}, status=422)
+        self.request(endpoint, {**req, "instruction": "duplicate"}, status=422)
+        result = self.request(endpoint, req)
+        self.assertEqual(result["items"][0]["folder"], "学习 / 检索")
+        sent = Model.requests[-1]
+        self.assertNotIn("tools", sent)
+        meta = json.loads(sent["messages"][-1]["content"])["papers"][0]
+        self.assertEqual(
+            set(meta), {"title", "current", "index", "authors", "venue", "year"}
+        )
+        self.assertNotIn("private", str(meta))
+        self.request(endpoint, {**req, "includeAbstract": True})
+        meta = json.loads(Model.requests[-1]["messages"][-1]["content"])["papers"][0]
+        self.assertEqual(len(meta["abstract"]), 450)
+        self.assertEqual(catalog, self.request("/api/library/catalog"))
 
     def test_conversation(self):
         path = "/api/library/research"

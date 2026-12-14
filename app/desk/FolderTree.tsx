@@ -1,21 +1,28 @@
 "use client";
 import { useMemo, useState } from "react";
 import { readLocal, saveLocal } from "./data";
-import { ChevronRight, Compass, Folder } from "lucide-react";
+import {
+  ChevronRight,
+  Compass,
+  Folder,
+  Ellipsis,
+  FolderOpen,
+} from "lucide-react";
 
+import type { Folders } from "./FileManager";
 type Branch = { name: string; path: string; children: Map<string, Branch> };
 export default function FolderTree({
   ready,
   folders,
   active,
   roadmapFolders,
-  onOpen,
+  actions,
 }: {
   ready: boolean;
   folders: string[];
   active: string;
   roadmapFolders?: Set<string>;
-  onOpen: (path: string) => void;
+  actions: Folders;
 }) {
   const initial = folders.filter((f) => !f.includes(" / "));
   const saved = () =>
@@ -60,6 +67,9 @@ export default function FolderTree({
       <div key={node.path}>
         <div
           className="folder-branch"
+          onContextMenu={(e) => actions.menu(e, node.path)}
+          {...actions.drop(node.path)}
+          {...actions.drag({ folder: node.path })}
           style={{ paddingLeft: Math.min(depth, 3) * 8 }}
         >
           {node.children.size > 0 && (
@@ -69,6 +79,7 @@ export default function FolderTree({
                 (expanded.has(node.path) ? "收起" : "展开") + node.name
               }
               aria-expanded={expanded.has(node.path)}
+              title={expanded.has(node.path) ? "收起文件夹" : "展开文件夹"}
               onClick={() => toggle(node.path)}
             >
               <ChevronRight size={13} />
@@ -80,12 +91,12 @@ export default function FolderTree({
             }
             title={node.path}
             onClick={() => {
-              onOpen(node.path);
+              actions.open(node.path);
               if (node.children.size && !expanded.has(node.path))
                 toggle(node.path);
             }}
           >
-            <Folder />
+            {active === "folder:" + node.path ? <FolderOpen /> : <Folder />}
             <span>{node.name}</span>
             {roadmapFolders?.has(node.path) && (
               <Compass
@@ -94,6 +105,15 @@ export default function FolderTree({
                 aria-label="已绑定研究路线图"
               />
             )}
+          </button>
+          <button
+            title={node.path + " · 文件夹操作"}
+            aria-label={node.path + " · 文件夹操作"}
+            className="folder-more"
+            onClick={(e) => actions.menu(e, node.path)}
+          >
+            <small>{actions.counts.get(node.path) || 0}</small>
+            <Ellipsis size={15} />
           </button>
         </div>
         {expanded.has(node.path) && rows(node.children, depth + 1)}

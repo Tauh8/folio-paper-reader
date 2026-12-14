@@ -1,5 +1,6 @@
 //! Folio desktop server. The native shell owns this one loopback listener.
 mod appearance;
+mod filing;
 mod harness;
 mod library;
 mod marks;
@@ -181,6 +182,7 @@ fn routes(app: App, web: PathBuf) -> Router {
         .route("/catalog", get(library::catalog))
         .route("/search", post(search::run))
         .route("/research", post(research::run))
+        .route("/organize", post(filing::suggest))
         .route("/research/{id}/stop", post(roadmap::stop))
         .route("/usage", post(research::usage))
         .route(

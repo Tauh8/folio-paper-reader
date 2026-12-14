@@ -2609,27 +2609,6 @@ body > canvas.hiddenCanvasElement {
 .selecting-text .paper-marks {
   pointer-events: none !important;
 }
-.pdf-margin-note {
-  position: absolute;
-  display: block;
-  align-content: start;
-  user-select: none;
-  -webkit-user-select: none;
-  pointer-events: auto;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  overflow: hidden;
-  color: #2e5245;
-  text-align: left;
-  white-space: pre;
-  line-height: 1.32;
-}
-.pdf-margin-note:hover, .pdf-margin-note:focus-visible {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
 .pdf-note-pin {
   position: absolute;
   pointer-events: auto;
@@ -2640,7 +2619,6 @@ body > canvas.hiddenCanvasElement {
   line-height: 0;
 }
 .drawing .pdf-note-pin,
-.drawing .pdf-margin-note,
 .label-ghost {
   pointer-events: none;
 }

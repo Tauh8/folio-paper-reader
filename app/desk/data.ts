@@ -26,6 +26,10 @@ export type LibraryState = {
   added: Paper[];
   removed: string[];
   folders: string[];
+  hiddenFolders?: string[];
+  // Catalogue location observed when a local move was applied. A later external
+  // move supersedes that override without discarding the user's other edits.
+  moveOrigins?: Record<string, string>;
   moved: Record<string, string>;
   stars: string[];
   visits: Record<string, { page: number; time: number; high?: number }>;
@@ -44,10 +48,14 @@ export function libraryPapers(state: LibraryState, catalog: Paper[]) {
   const result: Paper[] = [];
   // An imported paper can also appear in the next catalogue refresh.
   // Preserve its local metadata, folder overrides and position.
+  const refreshed = new Map(catalog.map((p) => [p.id, p.folder]));
   for (const p of [...state.added, ...catalog]) {
     if (seen.has(p.id)) continue;
     seen.add(p.id);
-    const folder = state.moved[p.id] ?? p.folder;
+    const raw = refreshed.get(p.id) ?? p.folder,
+      origin = state.moveOrigins?.[p.id];
+    const folder =
+      origin !== undefined && raw !== origin ? raw : (state.moved[p.id] ?? raw);
     const patch = state.metadata?.[p.id];
     result.push(
       !patch && folder === p.folder ? p : { ...p, ...patch, id: p.id, folder },
@@ -86,13 +94,16 @@ export function recordVisit(
 
 export function removePaper(state: LibraryState, id: string): LibraryState {
   const visits = { ...state.visits },
-    moved = { ...state.moved };
+    moved = { ...state.moved },
+    moveOrigins = { ...state.moveOrigins };
+  delete moveOrigins[id];
   delete visits[id];
   delete moved[id];
   return {
     ...state,
     visits,
     moved,
+    ...(state.moveOrigins ? { moveOrigins } : {}),
     removed: state.removed.includes(id)
       ? state.removed
       : [...state.removed, id],

@@ -1,19 +1,35 @@
-import { useLayoutEffect, useRef } from "react";
+import { Note, NoteStrip, type Links } from "./ReadingNotes";
+import { useLayoutEffect, useRef, useState } from "react";
+import { NotebookPen, PanelRightClose } from "lucide-react";
+import { readLocal, saveLocal } from "./data";
 import { firstPosition, arrangeNotes, type Mark } from "./marks";
 
 export function MarginTrack({
   frame,
   hosts,
   notes,
-  edit,
-  go,
+  page: current,
+  links,
+  open,
 }: {
   frame: HTMLElement;
   hosts: HTMLElement[];
   notes: Mark[];
-  edit: (mark: Mark) => void;
-  go: (page: number, fraction: number) => void;
+  page: number;
+  links: Links;
+  open: () => void;
 }) {
+  const [folded, setFolded] = useState(() =>
+    readLocal("reader.foldNotes", false),
+  );
+  function fold(next: boolean) {
+    setFolded(next);
+    try {
+      saveLocal("reader.foldNotes", next);
+    } catch {
+      /* Session only */
+    }
+  }
   const host = frame.querySelector<HTMLElement>(".continuous")!;
   const track = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -29,7 +45,7 @@ export function MarginTrack({
         ] as const,
     );
     function position() {
-      const top = host.getBoundingClientRect().top;
+      const top = el!.getBoundingClientRect().top;
       for (const [paper, leaf] of pages)
         if (leaf)
           leaf.style.transform =
@@ -44,7 +60,7 @@ export function MarginTrack({
           leaf.querySelectorAll<HTMLElement>(".margin-entry"),
         );
         const tops = arrangeNotes(
-          items.map((n) => Number(n.dataset.y) * height),
+          items.map((n) => Math.max(44, Number(n.dataset.y) * height)),
           items.map((n) => n.offsetHeight),
           height,
         );
@@ -85,43 +101,51 @@ export function MarginTrack({
       host.removeEventListener("scroll", position);
       el.removeEventListener("wheel", wheel);
     };
-  }, [host, hosts, notes]);
+  }, [host, hosts, notes, folded]);
   return (
-    <aside className="margin-track" aria-label="页边笔记" ref={track}>
-      {hosts.map((el) => {
-        const page = Number(el.parentElement?.dataset.pageNumber);
-        const list = notes.filter((m) => m.segments[0].page === page);
-        if (!list.length) return null;
-        return (
-          <div className="margin-leaf" data-leaf={page} key={page}>
-            {list.map((note) => (
-              <div
-                key={note.id}
-                className="margin-entry"
-                data-y={firstPosition(note)}
-              >
-                <button
-                  className="margin-index"
-                  aria-label={
-                    "定位第 " + page + " 页笔记 " + (notes.indexOf(note) + 1)
-                  }
-                  title="回到原段落"
-                  onClick={() => go(page, firstPosition(note))}
+    <aside
+      className={"margin-track" + (folded ? " folded" : "")}
+      aria-label="页边笔记"
+    >
+      <div className="margin-head">
+        <button onClick={open} title="打开文档笔记">
+          <NotebookPen size={14} /> 旁注 · {notes.length}
+        </button>
+        <button onClick={() => fold(true)} title="收起旁注，在底部逐条阅读">
+          <PanelRightClose size={14} /> 收起
+        </button>
+      </div>
+      <NoteStrip
+        page={current}
+        marks={notes}
+        links={links}
+        open={open}
+        expand={() => fold(false)}
+      />
+      <div ref={track} className="margin-pages">
+        {hosts.map((el) => {
+          const page = Number(el.parentElement?.dataset.pageNumber);
+          const list = notes.filter((m) => m.segments[0].page === page);
+          if (!list.length) return null;
+          return (
+            <div className="margin-leaf" data-leaf={page} key={page}>
+              {list.map((note) => (
+                <div
+                  key={note.id}
+                  className="margin-entry"
+                  data-y={firstPosition(note)}
                 >
-                  {notes.indexOf(note) + 1}
-                </button>
-                <button
-                  className="margin-body"
-                  title="编辑页边笔记"
-                  onClick={() => edit(note)}
-                >
-                  {note.text}
-                </button>
-              </div>
-            ))}
-          </div>
-        );
-      })}
+                  <Note
+                    mark={note}
+                    number={notes.indexOf(note) + 1}
+                    links={links}
+                  />
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
     </aside>
   );
 }

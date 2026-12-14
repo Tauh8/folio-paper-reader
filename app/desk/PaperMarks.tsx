@@ -29,6 +29,7 @@ import Popover from "./Popover";
 import { Modal } from "./Dialogs";
 import { useMarkStore } from "./useMarkStore";
 import PageLayer, { type Drawing, type Brush } from "./PageLayer";
+import { ReadingNotes, type Links } from "./ReadingNotes";
 import { MarginTrack } from "./MarginTrack";
 import { readLocal, saveLocal } from "./data";
 import {
@@ -65,6 +66,8 @@ export type MarkApi = {
 };
 type Props = {
   noteHost: HTMLDivElement | null;
+  focus: boolean;
+  openNotes: () => void;
   ink: Drawing;
   onDraw: (ink: Drawing) => void;
   pid: string;
@@ -149,6 +152,8 @@ function PenSize({
 
 export default function PaperMarks({
   noteHost,
+  focus,
+  openNotes,
   ink,
   onDraw,
   pid,
@@ -164,6 +169,22 @@ export default function PaperMarks({
   const [brush, setBrush] = useState(() =>
     readLocal<Brush>("reader.brush", defaultBrush),
   );
+  const [pointed, point] = useState("");
+  const [located, setLocated] = useState("");
+  useEffect(() => {
+    if (!located) return;
+    const timer = window.setTimeout(() => setLocated(""), 2200);
+    return () => clearTimeout(timer);
+  }, [located]);
+  const links: Links = {
+    active: pointed || located,
+    point,
+    edit,
+    locate: (m) => {
+      setLocated(m.id);
+      go(m.segments[0].page, firstPosition(m));
+    },
+  };
   const [hidden, hide] = useState(false);
   const [search, setSearch] = useState("");
   const [range, setRange] = useState("all");
@@ -448,9 +469,7 @@ export default function PaperMarks({
       a.segments[0].page - b.segments[0].page ||
       firstPosition(a) - firstPosition(b),
   );
-  const notes = hidden
-    ? []
-    : orderNotes(ordered.filter((m) => wantsMargin(m) && !m.margin));
+  const notes = hidden || focus ? [] : orderNotes(ordered.filter(wantsMargin));
   const listed = ordered.filter(
     (m) =>
       (!noteIds || noteIds.includes(m.id)) &&
@@ -514,7 +533,12 @@ export default function PaperMarks({
         label="批注与文件"
         className="mark-actions"
         triggerClass={ink ? "tool active" : "tool"}
-        trigger={<NotebookPen />}
+        trigger={
+          <>
+            <NotebookPen />
+            <span className="tool-caption">批注</span>
+          </>
+        }
       >
         <button
           className="tool"
@@ -534,7 +558,7 @@ export default function PaperMarks({
           }
         >
           <Tag />
-          <span>创建标签</span>
+          <span>标签</span>
         </button>
         <button
           className={"tool " + (ink === "pen" ? "active" : "")}
@@ -548,7 +572,7 @@ export default function PaperMarks({
           }}
         >
           <PenLine />
-          <span>手写批注</span>
+          <span>手写</span>
         </button>
         <button
           className={"tool " + (ink === "eraser" ? "active" : "")}
@@ -559,7 +583,7 @@ export default function PaperMarks({
           onClick={() => draw(ink === "eraser" ? false : "eraser")}
         >
           <Eraser />
-          <span>橡皮擦</span>
+          <span>擦除</span>
         </button>
         {historyButtons}
         <button
@@ -569,7 +593,7 @@ export default function PaperMarks({
           onClick={openList}
         >
           <NotebookPen />
-          <span>文档批注</span>
+          <span>批注</span>
         </button>
         <button
           className="tool"
@@ -581,49 +605,32 @@ export default function PaperMarks({
           }}
         >
           <FolderOpen />
-          <span>文件位置</span>
+          <span>位置</span>
         </button>
       </Popover>
       {noteHost &&
         createPortal(
-          <>
-            <div className="notes-title">
-              <strong>文档批注 · {ordered.length}</strong>
-              <button onClick={openList}>管理与导出</button>
-            </div>
-            {!ordered.length && (
-              <p>选中文字后添加高亮、划线或笔记，就能在这里回看。</p>
-            )}
-            {ordered.map((m) => (
-              <article key={m.id}>
-                <button
-                  onClick={() => go(m.segments[0].page, firstPosition(m))}
-                  title="定位原文"
-                >
-                  {pageLabel(m.segments)} · {markNames[m.kind]}
-                </button>
-                <button
-                  onClick={() => edit(m)}
-                  title="编辑批注"
-                  style={{ borderColor: m.color }}
-                >
-                  {m.quote && <span>{m.quote}</span>}
-                  {m.text || (!m.quote && markNames[m.kind])}
-                </button>
-              </article>
-            ))}
-          </>,
+          <ReadingNotes
+            page={page}
+            links={links}
+            manage={openList}
+            marks={ordered}
+            notes={notes}
+          />,
           noteHost,
         )}
       {frame &&
+        !noteHost &&
+        !focus &&
         notes.length > 0 &&
         createPortal(
           <MarginTrack
             frame={frame}
             hosts={hosts}
             notes={notes}
-            edit={edit}
-            go={go}
+            links={links}
+            page={page}
+            open={openNotes}
           />,
           frame,
         )}
@@ -709,6 +716,7 @@ export default function PaperMarks({
               ...(preview ? [preview] : []),
             ]}
             notes={notes}
+            linked={links.active}
             brush={brush}
             erase={(edits) => void commit(edits)}
             ink={ink}

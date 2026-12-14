@@ -724,36 +724,6 @@ html[data-theme] .native.folio .document .doc-tools {
   top: auto;
   bottom: calc(100% + 13px);
 }
-.folio .doc-tools .reader-options .popover-content {
-  width: 195px;
-  padding: 8px;
-}
-.folio .reader-options label,
-.folio .reader-options small {
-  display: flex;
-  align-items: center;
-  padding: 6px 9px;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.folio .reader-options select {
-  margin-left: auto;
-  background: var(--surface-subtle);
-  border-radius: 7px;
-  padding: 4px;
-  color: var(--ink);
-}
-.folio .reader-options .popover-content button.tool {
-  justify-content: flex-start;
-  width: 100%;
-  padding: 0 9px;
-  gap: 10px;
-  border-radius: 8px;
-}
-.folio .reader-options .smart span {
-  display: inline;
-}
 .folio .page-jump {
   font-size: 12px;
   gap: 3px;
@@ -922,49 +892,6 @@ html[data-theme] .native.folio .assistant-panel .message.user > div {
   color: var(--ai-ink);
   background: var(--ai-wash);
   border-radius: 12px;
-}
-.folio .reader-notes {
-  padding: 5px 20px 24px;
-  overflow: auto;
-  flex: 1;
-  font-size: 13px;
-}
-.folio .reader-notes .notes-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 0 14px;
-}
-.folio .reader-notes button {
-  font-size: 12px;
-  color: var(--green);
-  text-align: left;
-}
-.folio .reader-notes article {
-  border-top: 1px solid var(--line);
-  padding: 14px 0;
-}
-.folio .reader-notes article > button:last-child {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  color: var(--ink);
-  border-left: 3px solid;
-  padding: 7px 10px;
-  line-height: 1.6;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.folio .reader-notes article > button:hover {
-  background: var(--hover);
-}
-.folio .reader-notes article span,
-.folio .reader-notes p {
-  display: block;
-  color: var(--muted);
-  font-size: 13px;
 }
 @container inspector (max-width: 383px) {
   .folio .tool-rail .folio-segment button {
