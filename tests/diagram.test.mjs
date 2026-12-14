@@ -42,7 +42,7 @@ test("preserves fenced code inside Markdown lists, plus prose math and citations
   const raw =
     '1. 图\n\n   ~~~Mermaid\n   flowchart LR\n   A["x_{i}"] --> B\n   ~~~\n\n2. 公式 \\(x+y\\) [第 2 页]';
   assert.equal(
-    prepareMarkdown(raw),
+    prepareMarkdown(raw).markdown,
     raw
       .replace("\\(x+y\\)", "\u0024x+y\u0024")
       .replace("[第 2 页]", "[第 2 页](#page-2)"),
@@ -52,11 +52,29 @@ test("renders a standalone diagram while keeping subsequent paragraphs and code 
   const g = "flowchart TD\n A --> B",
     raw = "见下图\n\n" + g + "\n\n**结论**";
   assert.equal(
-    prepareMarkdown(raw),
+    prepareMarkdown(raw).markdown,
     "见下图\n\n~~~mermaid\n" + g + "\n~~~\n\n**结论**",
   );
   assert.equal(
-    prepareMarkdown("~~~~text\n" + g + "\n~~~\n~~~~"),
+    prepareMarkdown("~~~~text\n" + g + "\n~~~\n~~~~").markdown,
     "~~~~text\n" + g + "\n~~~\n~~~~",
   );
+});
+
+test("only a complete diagram is measured during a streamed answer", () => {
+  const first = "~~~mermaid\nflowchart TD\n A-->B";
+  for (const tail of ["", "\n", "\n~~", "\n```", "\n~~~partial"]) {
+    assert.equal(prepareMarkdown(first + tail).openLine, 1);
+  }
+  const closed = first + "\n~~~";
+  assert.equal(prepareMarkdown(closed).openLine, undefined);
+  const both = prepareMarkdown(
+    closed + "\n\n\\[x+y\\]\n\n> ````mermaid\n> graph LR\n> A-->B\n> ```",
+  );
+  assert.equal(both.markdown.split("\n")[both.openLine - 1], "> ````mermaid");
+  assert.equal(prepareMarkdown(both.markdown + "`").openLine, undefined);
+  const bare = "graph TD\nA-->B";
+  assert.equal(prepareMarkdown(bare).openLine, 1);
+  assert.equal(prepareMarkdown(bare + "\n").openLine, 1);
+  assert.equal(prepareMarkdown(bare + "\n\n后续内容").openLine, undefined);
 });

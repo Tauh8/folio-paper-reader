@@ -1,11 +1,5 @@
 "use client";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   ArrowDown,
   ChevronRight,
@@ -23,6 +17,7 @@ import type { Segment } from "./marks";
 import { followAnswer, RequestError } from "./chatStream";
 import { mergeTurn, type Entry } from "./chatHistory";
 import FolioSpark from "./FolioSpark";
+import { useAnswerScroll } from "./useAnswerScroll";
 import { useQuestionInput } from "./useQuestionInput";
 
 type ChatProps = {
@@ -74,17 +69,16 @@ export default function AssistantChat({
   );
   const [draft, setDraft] = useState(() => readLocal("draft." + pid, "")),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [follow, setFollow] = useState(true);
+    [error, setError] = useState("");
+  const { viewport, content, away, bottom } = useAnswerScroll(
+    messages.at(-1)?.id,
+  );
   const [writable, setWritable] = useState(() =>
     readLocal("assistant.annotate", false),
   );
   const input = useQuestionInput(draft);
   const currentRun = useRef("");
-  const ctrl = useRef<AbortController | null>(null),
-    scroll = useRef<HTMLDivElement>(null),
-    log = useRef<HTMLDivElement>(null),
-    pinned = useRef(true);
+  const ctrl = useRef<AbortController | null>(null);
   const data = useRef(messages),
     active = useRef(true);
   function stop() {
@@ -96,10 +90,6 @@ export default function AssistantChat({
         headers: { "X-Reader-Action": "1" },
         keepalive: true,
       }).catch(() => {});
-  }
-  function pin(value: boolean) {
-    pinned.current = value;
-    setFollow(value);
   }
   const writing = useRef<{ base: Entry[]; entry: Entry } | null>(null);
   function persist(flushNow = false) {
@@ -121,19 +111,6 @@ export default function AssistantChat({
     if (flushNow || !navigator.locks) commit();
     else void navigator.locks.request("whale." + key, commit);
   }
-  useLayoutEffect(() => {
-    const el = scroll.current,
-      content = log.current;
-    if (!el || !content) return;
-    const stick = () => {
-      if (pinned.current && el.clientHeight) el.scrollTop = el.scrollHeight;
-    };
-    const observer = new ResizeObserver(stick);
-    observer.observe(content);
-    observer.observe(el);
-    stick();
-    return () => observer.disconnect();
-  }, []);
   function update(entries: Entry[]) {
     data.current = entries;
     if (active.current) setMessages(entries);
@@ -169,7 +146,6 @@ export default function AssistantChat({
       saveLocal("draft." + pid, "");
     } catch {}
     detach();
-    if (!resume) pin(true);
     await observe(base, entry, {
       stream_version: 2,
       run_id: entry.runId,
@@ -283,19 +259,8 @@ export default function AssistantChat({
   }, [pid]);
   return (
     <div className="assistant-conversation">
-      <div
-        className="chat-log"
-        ref={scroll}
-        tabIndex={0}
-        onWheel={(e) => {
-          if (e.deltaY < 0) pin(false);
-        }}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          pin(el.scrollHeight - el.clientHeight - el.scrollTop < 4);
-        }}
-      >
-        <div ref={log}>
+      <div className="chat-log" ref={viewport} tabIndex={0}>
+        <div ref={content}>
           {!messages.length && (
             <div className="ask-intro">
               <span className="assistant-icon">
@@ -388,15 +353,8 @@ export default function AssistantChat({
         </button>
       )}
       <div className="composer">
-        {!follow && (
-          <button
-            className="chat-latest"
-            onClick={() => {
-              pin(true);
-              if (scroll.current)
-                scroll.current.scrollTop = scroll.current.scrollHeight;
-            }}
-          >
+        {away && (
+          <button className="chat-latest" onClick={bottom}>
             <ArrowDown size={13} />
             回到最新
           </button>

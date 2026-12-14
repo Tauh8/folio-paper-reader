@@ -3,18 +3,20 @@
 > 面向双栏学术论文的自托管桌面 & Web 论文工作台 —— 跨栏划词翻译、原生 PDF 批注、多 Agent 研究路线图、macOS 原生桌面端，以及开放给外部 AI 工具的 Agent Skill。
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-0f6b54.svg)
-![Version](https://img.shields.io/badge/Version-0.8.3-111827.svg)
+![Version](https://img.shields.io/badge/Version-0.8.4-111827.svg)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows%20(preview)-475569.svg)
 
 ## 快速了解 Folio
 
-> 聚焦相比 Zotero 等传统文献阅读器的四大差异化能力：**双栏 PDF 精准跨栏划词 & 学科翻译**、**多 Agent 无损研究路线图**、**Mermaid 流程图问答 & 原生 PDF 批注**、**外部 AI Agent Skill 自动理库**。
+> 在本地管理论文，按文件夹提问，把答案和页边笔记放回原文旁边。
 
-![Folio 核心特色演示：双栏划词翻译、多 Agent 研究路线图、流程图与原生 PDF 批注、外部 AI Skill](docs/media/folio-demo.gif)
+![Folio 阅读演示，依次展示论文图解、跨栏翻译、页边笔记和文件夹问答](docs/media/folio-demo.gif)
+
+动图录自 Folio 的示例文献库。为便于演示，问答和翻译使用预设回复，画面经过剪辑。
 
 ---
 
-## 桌面版 0.8.3
+## 桌面版 0.8.4
 
 - 从文献库的「全文检索」建立本机索引，随时暂停或继续。⌘/Ctrl + F 查找当前文献，⇧⌘/Ctrl + F 检索全库。索引只使用 PDF 自带的文字层。点击结果回到原文，临时高亮不会写入 PDF。
 - 文献库默认显示精简列表。「继续阅读」从上次的页码打开 PDF，右侧可切换详细表格和书架视图。点击阅读器顶部的标题可切换或关闭已打开的论文。
@@ -48,7 +50,7 @@
 - 开启「允许批注」，可要求助手把段落大意写在页边。合适的短笔记使用 PDF 留白，长笔记或留白不足时，Folio 在纸面旁展开可滚动的笔记区。其他阅读器可能会把这类笔记显示为可点开的批注。
 - 标记增量写入库内 PDF。首次修改前，Folio 把原件备份到 `state/originals`。
 
-![将跨栏译文保存到 PDF，重新打开后点击页内批注](docs/media/pdf-annotation.gif)
+![将翻译保存为 PDF 页边笔记，撤销并重做](docs/media/pdf-annotation.gif)
 
 ### 3. 多 Agent 研究路线图（NotebookLM 曲线 × Apple 极简阶梯卡片）
 对任意文件夹的全部论文派遣独立 Reader 子 Agent 实读 PDF（支持本地磁盘精读卡片持久化缓存），自动规划「研究全景 → 一级子方向 → 二级细分专题 → 精读论文」平面化扇出导图：
@@ -56,9 +58,9 @@
 - **严格无损绑定**：认可路线图仅建立映射关系，**绝不改动你原有的文件夹结构**。
 
 ### 4. 在回答里直接看图（带页码引用的论文阅读助手）
-阅读助手可按问题检索当前论文、引用精确页码，并在授权后直接写入页内批注。支持 Markdown、KaTeX 数学公式与 Mermaid 流程图页内渲染及放大查看。
+阅读助手可按问题检索当前论文、引用精确页码，并在授权后直接写入页内批注。支持 Markdown、KaTeX 数学公式与 Mermaid 流程图页内渲染及放大查看。生成时可以上翻阅读，点「回到最新」继续跟随。每张图的代码完整后即可显示，无需等待整条回答结束。
 
-![提问后，回答中的三个流程节点和连线逐步出现，并可打开大图](docs/media/assistant-diagram.gif)
+![向 BERT 论文提问，查看带页码的回答并放大流程图](docs/media/assistant-diagram.gif)
 
 ### 5. 开放外部 AI Agent Skill（`folio-paper-manager`）
 内置标准 Agent Skill（[skills/folio-paper-manager/SKILL.md](skills/folio-paper-manager/SKILL.md)）与本机回环 HTTP API（`/api/library/skill/*`），让 **Claude Code、Codex、Cursor、Gemini CLI、Antigravity** 等外部 AI 工具直接替你从 arXiv / URL 下载论文、解析元数据、去重入库并按目录整理，切回 Folio 自动实时同步。在 **系统设置（`⌘,`）→ 外部 AI Skill** 中可一键安装、复制或下载。

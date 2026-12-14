@@ -2513,7 +2513,9 @@ body > canvas.hiddenCanvasElement {
 }
 .native .assistant-conversation .chat-log {
   min-height: 0;
-  overflow: auto;
+  /* WebKit ignores scrollbar-gutter on custom scrollbars. Reserve the
+     width before the first overflow so existing lines don't rewrap. */
+  overflow: auto scroll;
   overscroll-behavior: contain;
   overflow-anchor: none;
   flex: 1;
@@ -2583,7 +2585,21 @@ body > canvas.hiddenCanvasElement {
   border: 1px solid #d6dfdb;
   padding: 3px 6px;
 }
+.diagram-measure {
+  position: fixed;
+  inset: 0;
+  contain: strict;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+}
+.message.assistant .paper-markdown,
+.research-answer .paper-markdown {
+  min-height: 1lh;
+}
 .paper-diagram {
+  /* WebKit measures scroll bounds while it swaps the caption for the SVG. */
+  min-height: 40px;
   margin: 10px 0;
   min-width: 0;
   border: 1px solid #d9e4df;

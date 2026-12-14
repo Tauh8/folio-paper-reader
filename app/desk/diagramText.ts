@@ -59,6 +59,10 @@ export function prepareMarkdown(text: string) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [],
     prose: string[] = [];
+  let openLine: number | undefined;
+  function lineAt(start: number) {
+    return start ? out.slice(0, start).join("\n").split("\n").length + 1 : 1;
+  }
   function flush() {
     if (prose.length) out.push(inlineMath(prose.splice(0).join("\n")));
   }
@@ -67,6 +71,7 @@ export function prepareMarkdown(text: string) {
     const marker = line.match(/^(?:[ \t]*>[ \t]?)*[ \t]*(\x60{3,}|~{3,})/);
     if (marker) {
       flush();
+      const start = out.length;
       out.push(line);
       const closing = new RegExp(
         "^(?:[ \\t]*>[ \\t]?)*[ \\t]*" +
@@ -79,6 +84,8 @@ export function prepareMarkdown(text: string) {
         out.push(lines[i]);
         if (closing.test(lines[i])) break;
       }
+      // Use the normalized line number, since math can introduce newlines.
+      if (i === lines.length) openLine = lineAt(start);
     } else if (
       declaration.test(line.trim()) &&
       (i === 0 || !lines[i - 1].trim()) &&
@@ -88,11 +95,15 @@ export function prepareMarkdown(text: string) {
       lines[i + 1]?.trim()
     ) {
       flush();
+      const start = out.length;
       out.push("~~~mermaid", line);
       while (i + 1 < lines.length && lines[i + 1].trim()) out.push(lines[++i]);
+      // A synthetic closing marker is not evidence of a finished diagram.
+      if (i === lines.length - 1 || (i === lines.length - 2 && !lines[i + 1]))
+        openLine = lineAt(start);
       out.push("~~~");
     } else prose.push(line);
   }
   flush();
-  return out.join("\n");
+  return { markdown: out.join("\n"), openLine };
 }

@@ -1,12 +1,5 @@
 "use client";
-import {
-  useDeferredValue,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useDeferredValue, useSyncExternalStore, type ReactNode } from "react";
 import {
   ArrowDown,
   Copy,
@@ -15,18 +8,34 @@ import {
   LoaderCircle,
   RotateCcw,
 } from "lucide-react";
+import { useAnswerScroll } from "./useAnswerScroll";
 import FolioSpark from "./FolioSpark";
 import Markdown from "./Markdown";
 import type { Evidence, Task } from "./researchChat";
 import type { LiveReply } from "./useResearch";
 
-function Streaming({ live, count }: { live: LiveReply; count: number }) {
-  const text = useDeferredValue(
-    useSyncExternalStore(live.subscribe, live.snapshot),
+const empty = () => "";
+const idle = () => () => {};
+function Reply({
+  live,
+  count,
+  answer,
+}: {
+  live?: LiveReply;
+  count: number;
+  answer?: string;
+}) {
+  const partial = useDeferredValue(
+    useSyncExternalStore(live?.subscribe ?? idle, live?.snapshot ?? empty),
   );
-  const stage = useSyncExternalStore(live.subscribe, live.phase);
+  const stage = useSyncExternalStore(
+    live?.subscribe ?? idle,
+    live?.phase ?? empty,
+  );
+  const text = live ? partial : answer;
+  if (!text && !live) return null;
   return text ? (
-    <Markdown text={text} pending />
+    <Markdown text={text} pending={!!live} />
   ) : (
     <div role="status" className="research-thinking">
       <LoaderCircle className="spin" />
@@ -56,47 +65,11 @@ export default function ResearchConversation({
   copy,
   retry,
 }: Props) {
-  const viewport = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  const [away, setAway] = useState(false);
   const last = turns.at(-1);
-  function bottom() {
-    const el = viewport.current;
-    if (el) el.scrollTop = el.scrollHeight;
-    pinned.current = true;
-  }
-  useLayoutEffect(() => {
-    bottom();
-  }, [last?.id]);
-  useLayoutEffect(() => {
-    const el = viewport.current!;
-    const observer = new ResizeObserver((entries) => {
-      // Expanding a source list should keep its heading in view.
-      if (
-        pinned.current &&
-        (last?.status === "running" ||
-          entries.some((entry) => entry.target === el))
-      )
-        el.scrollTop = el.scrollHeight;
-      setAway(el.scrollHeight - el.scrollTop - el.clientHeight >= 50);
-    });
-    observer.observe(el);
-    observer.observe(content.current!);
-    return () => observer.disconnect();
-  }, [last?.status]);
+  const { viewport, content, away, bottom } = useAnswerScroll(last?.id);
   return (
     <div className="research-conversation">
-      <div
-        className="research-scroll"
-        ref={viewport}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          pinned.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 50;
-          setAway(!pinned.current);
-        }}
-      >
+      <div className="research-scroll" ref={viewport}>
         <div
           ref={content}
           className="research-turns"
@@ -140,11 +113,7 @@ export default function ResearchConversation({
                     <FolioSpark />
                     Folio
                   </div>
-                  {stream ? (
-                    <Streaming live={stream} count={t.ids.length} />
-                  ) : text ? (
-                    <Markdown text={text} />
-                  ) : null}
+                  <Reply live={stream} count={t.ids.length} answer={text} />
                   {t.status === "stopped" && (
                     <p className="research-muted">已停止生成</p>
                   )}
