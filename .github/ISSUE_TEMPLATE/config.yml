@@ -1,1 +1,8 @@
 blank_issues_enabled: true
+contact_links:
+  - name: 安装与使用帮助
+    url: https://github.com/Tauh8/folio-paper-reader/blob/main/SUPPORT.md
+    about: 先检查安装包、自动更新、模型连接和本地数据目录。
+  - name: 私下报告安全问题
+    url: https://github.com/Tauh8/folio-paper-reader/blob/main/SECURITY.md
+    about: 涉及敏感信息或潜在安全漏洞时，请先阅读私下报告步骤。

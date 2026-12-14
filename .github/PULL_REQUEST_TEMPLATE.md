@@ -1,15 +1,17 @@
-## 变更说明
+## 解决了什么问题
 
-- 简述本次 PR 解决的问题或新增的能力：
+<!-- 描述原来的行为、这次的变化和受影响的用户。有关联 Issue 时，可写 Closes #123。 -->
 
-## 关联 Issue
+## 如何验证
 
-- Closes #
+<!-- 参考 https://github.com/Tauh8/folio-paper-reader/blob/main/CONTRIBUTING.md 按改动范围选择测试。仅修改文档可写出核对的命令、链接和预览。 -->
 
-## 验证清单
+- 测试环境和操作步骤
+- 验证结果及尚未覆盖的情况
 
-- [ ] `npm run check`（Prettier / ESLint / TypeScript / 单元测试）通过
-- [ ] `python -m unittest discover -s service -q` 通过
-- [ ] `ruff check` 与 `ruff format --check` 通过
-- [ ] `npm run build` 构建成功
-- [ ] 如涉及 UI 改动，已附上变更前后截图
+## 提交前检查
+
+- [ ] 已检查提交内容，移除了个人文献、私密对话、密钥和本机配置。
+- [ ] 已说明与本次改动相关的验证结果。
+
+<!-- 视情况补充界面前后截图、回归用例、数据迁移与回退方案或模型发送范围的变化。可删去无需填写的提示。 -->

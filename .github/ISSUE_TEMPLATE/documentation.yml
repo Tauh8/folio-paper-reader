@@ -1,0 +1,24 @@
+name: 改进文档
+description: 指出失效链接、过期命令、错误说明或缺少的操作步骤
+title: "[文档] "
+labels: ["documentation"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: 文档链接或文件与小节
+      placeholder: CONTRIBUTING.md 中的「在独立文献库里试用」
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: 哪一步遇到问题
+      description: 请写出原说明以及实际情况。命令失败时可附系统版本和去掉个人信息后的报错。
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: 建议改法
+      description: 可以贴出验证过的命令、修正后的文字或相关链接。也欢迎直接提交 PR。

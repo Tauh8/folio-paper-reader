@@ -1,80 +1,36 @@
-# Folio Desktop 原生客户端架构
+# Folio 桌面客户端
 
-参考「原生薄壳 + 系统内置 WebView」的轻量桌面架构，Folio 将桌面端清晰拆分为 **三层解耦模块**，避免 Electron 带来的数百 MB 体积和重复内核开销，同时保证与网页版 100% 一致的双栏阅读、跨栏翻译、PDF 原生批注与 AI 问答体验。
+[下载安装](../SUPPORT.md) · [本地开发与隔离测试](../CONTRIBUTING.md#在独立文献库里试用) · [Rust 服务](../backend/README.md) · [Windows 工程进度](windows/README.md)
 
-## 整体架构
+macOS 客户端使用 Swift、AppKit 和系统 WKWebView。应用包内有 Rust 服务、PDFium、静态阅读器和 Sparkle。运行已安装的应用无需 Node.js、Python 或 Rust 工具链。只开发阅读器界面时，可以直接启动本机 Web 服务。
 
-```text
-desktop/
-├── shared/
-│   ├── bridge-protocol.json        # 跨平台统一双向通信协议 (v1)
-│   └── splash/index.html           # 零依赖离线启动页与诊断面板 (app:// 协议秒开)
-├── macos/                          # macOS 原生实现 (Swift + AppKit + WKWebView)
-│   ├── Sources/
-│   │   ├── main.swift              # NSApplication 启动入口
-│   │   ├── AppConfig.swift         # FOLIO_HOME、reader.env、PATH 与运行时发现
-│   │   ├── RuntimeSupervisor.swift # 本机服务探测/拉起/健康检查/进程组安全回收
-│   │   ├── MainWindowController.swift # 一体化无边框标题栏、红绿灯垂直居中、窗口状态记忆
-│   │   ├── WebViewHost.swift       # WKWebView、app:// 协议、文件选择/下载/打印/外链代理
-│   │   ├── NativeBridge.swift      # WKScriptMessageHandler 桥接与 PDF 队列投递
-│   │   ├── MenuBuilder.swift       # 原生 macOS 菜单栏与全套标准快捷键
-│   │   └── AppDelegate.swift       # 生命周期、Finder/Dock 打开 PDF 关联
-│   ├── Resources/Info.plist        # Bundle 元数据、com.adobe.pdf 打开方式、ATS 本地白名单
-│   └── Scripts/
-│       ├── make_icon.swift         # CoreGraphics 实时渲染 10 档 Retina PNG -> AppIcon.icns
-│       ├── make_dmg_background.swift # CoreGraphics 渲染 1x+2x Retina DMG 安装页背景图 (.tiff)
-│       ├── write_dmg_dsstore.py    # 零依赖生成规范 .DS_Store（窗口尺寸、背景图与图标坐标）
-│       ├── bundle_runtime.sh       # 打包本机 Rust 服务、PDFium、静态客户端和许可证
-│       ├── create_dmg.sh           # 组装自定义卷标图标 + 拖拽安装布局的 ULMO (LZMA) DMG
-│       └── build.sh                # 零 Xcode 工程一键构建脚本（支持轻量壳与自包含独立包）
-└── windows/                        # Windows 预留原生架构 (Win32 C++20 + Edge WebView2)
-    ├── CMakeLists.txt
-    ├── Resources/ (app.manifest, Folio.rc)
-    ├── src/ (main.cpp, BridgeProtocol.h, RuntimeSupervisor.h)
-    └── scripts/ (make_icon.ps1, build.ps1)
-```
+## 从源码构建 macOS 版
 
-对应的前端桥接层位于 [`lib/desktop-bridge.ts`](../lib/desktop-bridge.ts)，普通浏览器环境下自动零开销退化，不影响 Web 与 CI 回归测试。
+在目标架构的 Mac 上准备 Swift 和 Command Line Tools、Rust 1.91+、Node.js 22.13+、npm、Python 3 和 pip。从仓库根目录执行以下命令。首次构建会下载依赖，并由[构建脚本](macos/Scripts/sparkle.sh)校验 Sparkle SDK。
 
-## 为什么采用这套架构？
-
-1. **极小体积**：macOS 仅调用系统内置 `Cocoa`、`WebKit`、`UniformTypeIdentifiers`，`swiftc -O` 编译为单个原生二进制，整包（含 10 档 Retina 图标）仅约 **1–2 MB**。
-2. WKWebView 直连本机 `http://127.0.0.1:<FOLIO_PORT>`，完整保留 PDF.js Worker、ONNX 版面分析、KaTeX 公式、Mermaid 图表、SSE 翻译和 NDJSON 问答、IndexedDB/LocalStorage 同源存储与 Rust 原生 PDF 批注引擎。
-3. **原生桌面体验**：
-   - 无边框一体化标题栏，交通灯按钮精准居中对齐 Folio 49px 顶栏，全屏时自动复位。
-   - 完整实现 `WKUIDelegate`（原生 `NSOpenPanel` 导入 PDF、`NSAlert`、外链跳转默认浏览器）与 `WKDownloadDelegate`（原生 `NSSavePanel` 保存含批注 PDF）。
-   - 支持 Finder「打开方式 -> Folio」、拖入窗口/Dock 图标导入 PDF、`Cmd+O` 导入、`Cmd+,` 打开翻译源设置、`Cmd+K` 搜索、`Cmd+P` 原生打印。
-   - 智能服务托管：若本机 Folio 已运行则毫秒级直接附着；未运行时自动启动并在退出应用时按进程组干净回收，无僵尸进程残留。
-4. macOS 与 Windows 共用 `bridge-protocol.json` 和 `lib/desktop-bridge.ts`。Windows 工程仍需完成 WebView2 和服务进程托管。
-
-## 快速构建 macOS 应用
-
-构建需要 Swift 工具链、Rust 1.91+、Node.js 22.13+、npm 和带 pip 的 Python 3。请在对应架构的 macOS 主机上构建。
-
-```sh
-# 1. 构建带 Rust 服务的 desktop/build/Folio.app
+~~~sh
 npm ci
 npm run desktop:macos
+bash desktop/macos/Tests/verify-bundle.sh desktop/build/Folio.app
+~~~
 
-# 2. 同时重新构建前端并安装到 /Applications/Folio.app
-npm run desktop:macos:install
+| 命令 | 用途 |
+| --- | --- |
+| `npm run desktop:client` | 用 Vite 生成 `desktop/build/client/`，仅重建前端。 |
+| `npm run desktop:build` | 重建前端，在 `desktop/build/runtime/` 组装服务和资源。之后可用 `npm run desktop:start` 启动。 |
+| `npm run desktop:macos` | 构建当前架构的 `desktop/build/Folio.app`，保留已安装的应用。 |
+| `npm run desktop:macos:install` | 构建并替换 `/Applications/Folio.app`。请先退出应用、备份数据。 |
+| `npm run desktop:macos:release` | 在本机生成独立应用和 `desktop/build/Folio.dmg`。正式分发还需执行[发布与签发步骤](../service/README.md#macos-签名更新)。 |
 
-# 3. 构建独立分发镜像 Folio.dmg（内置运行时，ULMO 压缩）
-bash desktop/macos/Scripts/build.sh --build-web --release --bundle-runtime --dmg
-```
+本机构建也会使用默认文献库。验证文献写入或迁移时请使用测试数据。检查当前架构的划词交互可运行 `npm run desktop:client` 和 `npm run test:selection:macos`，参见[原生回归说明](../docs/selection-testing.md#用公开样本快速复测)。
 
-## 未签名提示（macOS Gatekeeper）
+## 从启动到打开论文
 
-默认打包采用本地 ad-hoc 签名，首次打开从网络下载的 `.dmg` 应用若提示「已损坏」或「无法验证开发者」，在终端运行以下命令后重新打开即可：
+1. [AppConfig.swift](macos/Sources/AppConfig.swift) 解析数据目录和端口。默认目录为 `~/.local/share/folio/`，默认地址为 `http://127.0.0.1:17321`。
+2. [RuntimeSupervisor.swift](macos/Sources/RuntimeSupervisor.swift) 查询 `/api/health`。已有可用服务时复用，否则寻找运行时并启动服务。应用退出时回收自己启动的进程。调试时要注意同一端口上已有的服务，避免读到旧版页面。
+3. [WebViewHost.swift](macos/Sources/WebViewHost.swift) 承载界面。[NativeBridge.swift](macos/Sources/NativeBridge.swift) 和 [TypeScript 桥接层](../lib/desktop-bridge.ts) 处理原生交互。修改消息时请对照[共享协议](shared/bridge-protocol.json)，同步实现并检查没有原生桥接的浏览器路径。
+4. [Updates.swift](macos/Sources/Updates.swift) 向界面提供检查、下载和安装状态。Sparkle 验证并安装更新，更新清单由应用配置指定。
 
-```sh
-xattr -cr /Applications/Folio.app
-```
+## 验证安装包
 
-## Windows 打包入口
-
-参见 [`desktop/windows/README.md`](windows/README.md)，在 Windows 上执行：
-
-```powershell
-.\desktop\windows\scripts\build.ps1 -BuildWeb -Portable
-```
+本地校验脚本会检查应用结构、配置信息、签名和桥接协议。还应实际打开应用，检查文件导入、阅读位置、菜单、更新提示和退出。启动异常时可查看数据目录内的 `logs/desktop-runtime.log`。反馈时仅提供必要的脱敏片段。公开发布在 [GitHub Actions](../.github/workflows/release.yml) 上为 Apple Silicon 和 Intel 各自构建。

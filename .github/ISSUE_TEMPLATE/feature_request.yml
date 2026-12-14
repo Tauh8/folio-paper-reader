@@ -1,24 +1,29 @@
-name: Feature Request
-description: 提出新功能建议、体验优化或生态集成想法
-title: "[Feature]: "
+name: 建议功能
+description: 提出一个阅读、研究或整理文献时希望改进的操作
+title: "[建议] "
 labels: ["enhancement"]
 body:
-  - type: textarea
-    id: problem
+  - type: markdown
     attributes:
-      label: 使用场景与痛点
-      description: 希望解决什么研究阅读或文献管理问题？
+      value: |
+        可先搜索[已有建议](https://github.com/Tauh8/folio-paper-reader/issues?q=is%3Aissue+label%3Aenhancement)，相同场景欢迎直接补充。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你想完成什么
+      description: 请说说目前怎么做、在哪一步遇到困难。
+      placeholder: 我复习一篇长论文时，想按顺序浏览自己所有的下划线，目前需要逐页找。
     validations:
       required: true
   - type: textarea
-    id: proposal
+    id: outcome
     attributes:
-      label: 期望方案
-      description: 你理想中的交互或架构设计是什么？
+      label: 怎样算解决了问题
+      description: 可以描述希望看到的结果、常用操作或快捷键，无需提供技术方案。
     validations:
       required: true
   - type: textarea
     id: context
     attributes:
-      label: 参考案例或补充说明
-      description: 可附上设计参考截图、相关论文或开源项目链接。
+      label: 补充材料
+      description: 可附替代做法、草图或公开链接。请遮住个人信息、密钥和未公开的研究内容。

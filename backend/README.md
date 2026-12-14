@@ -12,7 +12,7 @@ npm run desktop:build
 npm run desktop:start
 ~~~
 
-`desktop/build/runtime/` 可整体移动。直接执行其中的 `bin/folio` 会在可执行文件旁定位资源。构建脚本从哈希锁定的 pypdfium2 wheel 提取原生库和许可文件。已有相同版本的 wheel 安装时，也可将构建环境中的 `FOLIO_PDFIUM` 指向该安装目录内的动态库。
+[运行时构建脚本](../scripts/build-runtime.py)把 `desktop/build/client/` 复制到 `desktop/build/runtime/client/`。只改前端时可以[直接读取开发目录](../CONTRIBUTING.md#在独立文献库里试用)。`desktop/build/runtime/` 可整体移动。直接执行其中的 `bin/folio` 会在可执行文件旁定位资源。构建脚本从哈希锁定的 pypdfium2 wheel 提取原生库和许可文件。已有相同版本的 wheel 安装时，也可将构建环境中的 `FOLIO_PDFIUM` 指向该安装目录内的动态库。
 
 `npm run desktop:macos:release` 在当前 macOS 架构上生成独立应用和本地签名的 DMG。用 `bash desktop/macos/Tests/verify-bundle.sh` 校验文件、签名和桥接协议。
 
@@ -41,6 +41,13 @@ FOLIO_MODEL_KEY=
 5. POST 创建任务，GET 可在进程存活期间重连。首条消息和终态包含完整文本，增量追加内容，回执按批注 ID 去重。断开连接不会停止回答。显式停止会取消模型请求并阻止后续写入，已经保存的批注保留。
 6. 同时运行至多 8 个问答，每轮最多 12 次模型请求、24 次工具执行，超时 5 分钟。完成后最多保留 32 轮，15 分钟后不再提供重连。历史对话仍由阅读器本地保存。
 
+## 研究问答与全文检索
+
+- [research.rs](src/research.rs) 处理研究工作台的提问、历史上下文、用量和引用核验。文献范围来自用户选择。工作台只读，写入 PDF 的工具只在单篇阅读问答中按授权开放。
+- [retrieval.rs](src/retrieval.rs) 按用户选定的文献编号和问题中的页码限定候选范围，从本机页文本选出最多 20 段，每段最多 1,500 个字符。回答中的文献编号沿用用户的选择顺序。排查引用时可先比较界面的检索记录和实际 PDF 页序。
+- [search.rs](src/search.rs) 在 `state/search.sqlite3` 保存页文本和 SQLite FTS5 三元组索引。索引可由 PDF 文字层重建。阅读器的逐页 OCR 结果不会自动加入全文索引。
+- [workspace.rs](src/workspace.rs) 管理 `state/workspace.sqlite3` 和 `state/snapshots/`。测试存储和恢复操作请使用[独立数据目录](../CONTRIBUTING.md#在独立文献库里试用)，先核对需要备份的[文件范围](../README.md#数据与隐私)。
+
 ## 路线图
 
 `roadmap.rs` 并发读取最多 6 篇文献，将模型身份、文献元数据、文件修改时间和提示词版本纳入阅读卡片缓存键。没有可读 PDF 时只使用元数据。规划阶段生成两层路线图，再按每批 25 篇分配论文。前端继续执行论文覆盖检查、分组和连线校验。停止请求或断开路线图连接会取消任务。
@@ -55,4 +62,4 @@ cargo test --manifest-path backend/Cargo.toml --locked
 .venv-reader/bin/python tests/rust_corpus.py "$HOME/.local/share/folio/library/papers"
 ~~~
 
-测试环境依赖见 [CONTRIBUTING.md](../CONTRIBUTING.md)。端到端测试使用隔离的临时目录和本机模拟模型。设置 `FOLIO_TEST_RUNTIME` 可指定应用包内的运行目录。批量测试把数字编号 PDF 逐个复制到临时目录，写入覆盖各页的测试选区，使用 pypdf 独立核验，删除后比对原批注并校验备份。该测试关注 PDF 写入和读取，真实划词另见浏览器批测。
+测试环境依赖见 [CONTRIBUTING.md](../CONTRIBUTING.md)。端到端测试使用隔离的临时目录和本机模拟模型。设置 `FOLIO_TEST_RUNTIME` 可指定应用包内的运行目录。批量测试把数字编号 PDF 逐个复制到临时目录，写入覆盖各页的测试选区，使用 pypdf 独立核验，删除后比对原批注并校验备份。该测试关注 PDF 写入和读取，浏览器和原生划词另见[PDF 划词回归测试](../docs/selection-testing.md)。

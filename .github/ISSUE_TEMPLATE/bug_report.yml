@@ -1,24 +1,17 @@
-name: Bug Report
-description: 反馈 Folio 的功能异常、排版问题或桌面端故障
-title: "[Bug]: "
+name: 报告问题
+description: 安装、更新、PDF 阅读、文献管理或 AI 问答出现异常
+title: "[问题] "
 labels: ["bug"]
 body:
-  - type: textarea
-    id: description
+  - type: markdown
     attributes:
-      label: 问题描述
-      description: 清晰简洁地描述发生了什么问题。
-      placeholder: 例如：在双栏 PDF 划词跨栏时漏选了某一行…
-    validations:
-      required: true
-  - type: textarea
-    id: steps
+      value: |
+        这里的内容会公开。请先看[排查指南](https://github.com/Tauh8/folio-paper-reader/blob/main/SUPPORT.md)。疑似安全漏洞或密钥泄露请走[安全报告渠道](https://github.com/Tauh8/folio-paper-reader/blob/main/SECURITY.md)。
+  - type: input
+    id: version
     attributes:
-      label: 复现步骤
-      placeholder: |
-        1. 打开 Folio…
-        2. 点击…
-        3. 观察到…
+      label: Folio 版本或提交号
+      description: 在「设置 → 通用」查看。无法启动时可填安装包文件名。
     validations:
       required: true
   - type: dropdown
@@ -26,19 +19,41 @@ body:
     attributes:
       label: 运行环境
       options:
-        - macOS 原生应用 (Folio.app)
-        - macOS Web (localhost:17321)
-        - Linux Web
-        - Windows
+        - macOS 应用（Apple Silicon）
+        - macOS 应用（Intel）
+        - macOS 本机 Web
+        - Linux 本机 Web
+        - 其他环境或不确定
     validations:
       required: true
   - type: input
-    id: version
+    id: environment
     attributes:
-      label: Folio 版本 / Commit
-      placeholder: 例如 v0.3.0
+      label: 系统版本与相关软件
+      description: 浏览器访问请提供浏览器版本。模型问题可注明厂商和模型名称，无需提供密钥或私人地址。
   - type: textarea
-    id: logs
+    id: steps
     attributes:
-      label: 截图或日志
-      description: 如方便请粘贴截图或相关报错日志（注意隐去个人 API Key）。
+      label: 如何复现
+      description: 请写出最少操作步骤，以及每次都会发生还是偶尔出现。
+      placeholder: |
+        1. 打开仓库里的 BERT 示例 PDF，缩放到 100%。
+        2. 从第 1 页右栏最后一行拖到第 2 页左栏第三行。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果
+      placeholder: |
+        预期能连续选中这几行正文。
+        实际复制时漏掉了下一页第一行。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 可公开的示例或截图
+      description: |
+        划词问题可附公开论文链接、PDF 页序、栏位和拖选方向。图表问题可贴替换过内容的 Mermaid 代码。
+        请裁掉私人路径、账号和对话，隐去密钥。请勿上传未公开论文、完整日志、配置文件或文献库。

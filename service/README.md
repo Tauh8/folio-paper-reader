@@ -1,5 +1,7 @@
 # 部署与更新
 
+使用 [macOS 安装包](../SUPPORT.md)的用户可以在应用内检查更新。下面的 `scripts/folio.py` 面向在 macOS 或 Linux 上从源码管理本机服务的用户。维护者发布桌面更新时请看[签名更新](#macos-签名更新)。
+
 ## 配置与目录
 
 从项目根目录执行 `python3.12 scripts/folio.py init`。默认数据根目录为 `~/.local/share/folio`。可以事先设置绝对路径 `FOLIO_HOME`，随后为所有 Folio 命令使用同一路径。`init` 会生成随机服务令牌并以 0600 创建 `reader.env`，重复执行会保留已有配置。[配置模板](../config/reader.env.example)
@@ -13,7 +15,17 @@
 | READER_IMPORT_SOURCE | 可选的原件目录。批注写入库内副本。 |
 | READER_SERVICE_TOKEN、READER_SERVICE_URL | 保留给旧 Web 部署。桌面端只使用一个端口。 |
 
-桌面端以 `library` 目录保存 PDF、版面和索引。首次修改前的原始 PDF 位于 `state/originals`。阅读卡片位于 `state/cards`。设置面板保存的密钥位于权限为 0600 的 `state/model.json`，优先于环境配置。它是本机明文文件，请保护该目录和备份。旧网页加密 Cookie 内的自定义密钥需要在新桌面端重新输入。
+默认路径相对于数据根目录。若单独配置了 `READER_LIBRARY` 或 `READER_STATE`，备份时也要包含实际目录。
+
+| 位置 | 内容 |
+| --- | --- |
+| `library/` | 文献目录 `catalog.json`、PDF、上传文件和版面缓存 |
+| `state/originals/`、`state/cards/` | 首次批注前的原件和阅读卡片 |
+| `state/workspace.sqlite3`、`state/snapshots/` | 桌面工作区、用量记录和本机快照。快照覆盖范围见[备份说明](../README.md#数据与隐私)。 |
+| `state/search.sqlite3` | 可重建的本机全文索引和页文本 |
+| `state/model.json`、`reader.env` | 模型配置或凭据。设置面板保存的 `model.json` 权限为 0600，优先于环境配置。 |
+
+配置文件可能包含明文密钥，请保护数据目录和备份。旧网页加密 Cookie 内的自定义密钥需要在新桌面端重新输入。
 
 ## 本机运行
 
@@ -47,11 +59,17 @@ python3.12 scripts/folio.py rollback
 python3.12 scripts/folio.py start
 ~~~
 
-回退会选回上一次通过检查的代码版本。当前启动器仅运行带 Rust 后端的版本。两个版本共享同一份文献和配置。将来如有数据格式变化，发布说明应附迁移和数据恢复方法。
+回退会选回上一次通过检查的代码版本。当前启动器仅运行带 Rust 后端的版本。两个版本共享同一份文献和配置。回退前请备份数据，并在[更新记录](../CHANGELOG.md)中核对格式兼容性。
 
 ## macOS 签名更新
 
 Folio 0.8.2 起使用 [Sparkle](https://sparkle-project.org/documentation/publishing/) 检查独立的 Apple Silicon 和 Intel 更新清单。默认自动检查，后台下载需手动开启。更新仅替换应用，数据和配置目录独立。需要手动恢复时，退出 Folio，下载并验证上一版 DMG 后替换应用。回退前先备份文献库和设置。
+
+发布前请先完成以下检查。
+
+1. 核对 `package.json`、npm 锁文件、Rust 清单与锁文件，以及 macOS、Windows 工程中的版本字段。同步 macOS 构建号和 DMG 资源。用 `git diff --check` 检查提交内容。
+2. 在 [CHANGELOG.md](../CHANGELOG.md) 添加版本小节，标题使用 `## 版本号`，省略 `v`。说明可见变化、迁移方式和兼容性影响。[发布工作流](../.github/workflows/release.yml)从这里提取说明。
+3. 按[贡献指南](../CONTRIBUTING.md#完整检查)核验，确认 `main` 的 [Folio checks](https://github.com/Tauh8/folio-paper-reader/actions/workflows/check.yml) 已通过。只改文档和仓库模板时无需触发应用更新。
 
 发布者在持有发布密钥的 Mac 上使用完整克隆。确认主分支检查通过后，在与远端主分支一致的干净工作区运行 `python3.12 scripts/publish-update.py --release`，一次完成打标签、等待 GitHub 构建和签发更新清单。已发布标签可在检出后单独执行以下签发命令。Python 需 3.12 或更新版本，私钥文件权限为 0600，通过环境变量 `FOLIO_SIGNING_KEY` 指定路径。
 
