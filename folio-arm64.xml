@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Folio</title>
     <item>
-      <title>Folio 0.8.3</title>
-      <pubDate>Mon, 14 Dec 2026 02:32:40 +0000</pubDate>
-      <sparkle:version>64</sparkle:version>
-      <sparkle:shortVersionString>0.8.3</sparkle:shortVersionString>
+      <title>Folio 0.8.4</title>
+      <pubDate>Mon, 14 Dec 2026 07:17:01 +0000</pubDate>
+      <sparkle:version>65</sparkle:version>
+      <sparkle:shortVersionString>0.8.4</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="plain-text">研究工作台统一为一个对话入口。选择多篇论文或整个文件夹后，输入框下方始终保留「添加文献」，可以随时增减文献、提问或直接要求比较。原有对话与草稿继续可用。</description>
-      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v0.8.3/Folio-v0.8.3-macos-arm64.dmg" length="24700906" type="application/octet-stream" sparkle:edSignature="46lZiniz1FHmJUWl8y7tWLHXxD2Z3cCB64idNnwjQQpj6rcXm5jHLyd10nkCsNxPrdTOS2AXgcnbSaJRDy+KCw=="></enclosure>
+      <description sparkle:format="plain-text">修复阅读助手生成图表时 PDF 左右晃动、回答上下跳动的问题。每张图的代码写完后一次成图，后续文字不会重绘已完成的图表。</description>
+      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v0.8.4/Folio-v0.8.4-macos-arm64.dmg" length="24697162" type="application/octet-stream" sparkle:edSignature="WxGGALiL8WtMSdFnnGxzLZubuZd2jlH3tk0QtG43i3FDx2mTJOyqU66tNpLFx9WftZYlKtEhDp3fA05u04sjBA=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Kr1/uYbX999YnfqAI0e/tZzXXpk9uODwrG6ctBIuozWirFjtOfWzr8oPSNFfSEx1onzi9wyt7oJ6EF8B/hjDAw==
-length: 1318
+edSignature: CSXMUNl3yb/oABWBOZHeA7lyK0XkolrKGnLxgWlRTpSWvK29JfX1xrpJf7oju3jF+rZiYGpQiVMgOsOPvrIfCA==
+length: 1260
 -->
