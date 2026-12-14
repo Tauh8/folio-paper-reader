@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import { desktopStore } from "./workspace";
 import { useEffect, useState } from "react";
 import {
@@ -7,6 +8,7 @@ import {
   Eye,
   EyeOff,
   LoaderCircle,
+  Plug,
   ShieldCheck,
   Zap,
 } from "lucide-react";
@@ -176,12 +178,22 @@ export default function ModelSettings({
               aria-pressed={provider === p}
               onClick={() => select(p)}
             >
-              <b style={{ background: p.color }} aria-hidden>
-                {p.mark}
-              </b>
+              <span className="provider-logo" aria-hidden="true">
+                {p.logo ? (
+                  <Image
+                    src={p.logo}
+                    alt=""
+                    width={24}
+                    height={24}
+                    unoptimized
+                  />
+                ) : (
+                  <Plug strokeWidth={1.7} />
+                )}
+              </span>
               {p.label}
               {p.base && items.some((x) => x.base === p.base) && (
-                <Check aria-label="已保存" />
+                <Check className="provider-saved" aria-label="已保存" />
               )}
             </button>
           ))}

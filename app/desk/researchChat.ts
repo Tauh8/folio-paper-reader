@@ -1,6 +1,5 @@
 import type { Source } from "./data.ts";
 import type { Destination } from "./Find";
-import type { ResearchMode } from "./researchScope.ts";
 
 export type Evidence = Destination & { point: string; quote: string };
 export type ResearchResult = {
@@ -22,7 +21,6 @@ export type Task = {
   provider?: string;
   ids: string[];
   question: string;
-  kind: ResearchMode;
   time: number;
   status: "running" | "stopped" | "failed" | "done";
   error?: string;

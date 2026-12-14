@@ -1,8 +1,6 @@
 import type { Paper } from "./data.ts";
 
-export const researchModes = { ask: "联合问答", compare: "观点对比" };
-export type ResearchMode = keyof typeof researchModes;
-export type Scope = ResearchMode | "notes" | "citations";
+export type Scope = "ask" | "notes" | "citations";
 export const maxPapers = 10000;
 export const limitFor = (scope: Scope) =>
   scope === "citations" ? Infinity : scope === "notes" ? 6 : maxPapers;
@@ -10,17 +8,13 @@ export function scopeError(scope: Scope, papers: Paper[]) {
   if (scope === "citations" || (scope === "ask" && !papers.length)) return "";
   if (papers.some((paper) => paper.availability === "reference"))
     return "请移除仅有书目信息的文献。";
-  const min = scope === "compare" ? 2 : 1;
-  if (papers.length < min || papers.length > limitFor(scope))
-    return (
-      "请为" +
-      (scope === "notes" ? "批注汇总" : researchModes[scope]) +
-      "选择 " +
-      min +
-      " 至 " +
-      limitFor(scope).toLocaleString() +
-      " 篇本地 PDF。"
-    );
+  if (
+    scope === "notes" &&
+    (papers.length < 1 || papers.length > limitFor(scope))
+  )
+    return "请为批注汇总选择 1 至 6 篇本地 PDF。";
+  if (papers.length > maxPapers)
+    return "每次最多选择 " + maxPapers.toLocaleString() + " 篇本地 PDF。";
   return "";
 }
 export function matchPapers(papers: Paper[], query: string) {

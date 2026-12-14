@@ -421,7 +421,6 @@ class RustService(unittest.TestCase):
             "job": str(uuid4()),
             "ids": [],
             "question": "你好",
-            "kind": "ask",
             "stream": True,
         }
         events = self.request(path, data)
@@ -433,7 +432,9 @@ class RustService(unittest.TestCase):
         self.assertNotIn("tools", request)
         self.assertEqual(len(request["messages"]), 2)
         self.assertEqual(request["messages"][-1], {"role": "user", "content": "你好"})
-        self.request(path, {**data, "kind": "compare"}, status=422)
+        # A stale mode on an old draft cannot constrain a new conversation.
+        legacy = self.request(path, {**data, "kind": "compare"})
+        self.assertEqual(legacy[-1]["result"], result)
         history = (
             [{"role": "system", "content": "x" * 4300}] * 13
             + request["messages"][1:]
@@ -562,7 +563,6 @@ class RustService(unittest.TestCase):
             "job": str(uuid4()),
             "ids": ["xlj-1", "xlj-2"],
             "question": "比较两篇论文的方法",
-            "kind": "compare",
         }
         self.request("/api/library/research", data, status=403)
         result = self.request("/api/library/research", {**data, "share": True})

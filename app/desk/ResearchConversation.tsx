@@ -125,9 +125,7 @@ export default function ResearchConversation({
                       <span>
                         {t.ids.length === 1
                           ? title(t.ids[0])
-                          : (t.kind === "compare" ? "对比 " : "已附 ") +
-                            t.ids.length +
-                            " 篇文献"}
+                          : "已附 " + t.ids.length + " 篇文献"}
                       </span>
                     </div>
                   )}

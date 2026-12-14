@@ -5,24 +5,19 @@ import {
   BookOpen,
   FilePlus2,
   Files,
-  MessagesSquare,
-  Columns2,
   SlidersHorizontal,
   Square,
   X,
 } from "lucide-react";
-import { folderLabel } from "./researchScope";
+import { folderLabel, scopeError } from "./researchScope";
 import FolioSpark from "./FolioSpark";
 import { type Paper, type Source } from "./data";
-import { researchModes, scopeError, type ResearchMode } from "./researchScope";
 
 type Props = {
   input: RefObject<HTMLTextAreaElement | null>;
   selected: Paper[];
   choose: () => void;
   clear: () => void;
-  kind: ResearchMode;
-  changeMode: (kind: ResearchMode) => void;
   question: string;
   changeQuestion: (text: string) => void;
   source: Source;
@@ -41,8 +36,6 @@ export default function ResearchComposer({
   selected,
   choose,
   clear,
-  kind,
-  changeMode,
   question,
   changeQuestion,
   source,
@@ -55,7 +48,7 @@ export default function ResearchComposer({
   children,
   status,
 }: Props) {
-  const issue = scopeError(kind, selected);
+  const issue = scopeError("ask", selected);
   const full = running >= 2 && !stop;
   const attached = selected.length > 0;
   const selection =
@@ -86,9 +79,7 @@ export default function ResearchComposer({
             <BookOpen strokeWidth={1.55} />
             <FolioSpark />
           </div>
-          <h1>
-            {kind === "compare" ? "想对比哪些研究观点？" : "今天想聊点什么？"}
-          </h1>
+          <h1>今天想聊点什么？</h1>
         </div>
       )}
       <form
@@ -151,13 +142,11 @@ export default function ResearchComposer({
             aria-label="研究问题"
             aria-describedby="research-context"
             placeholder={
-              kind === "compare"
-                ? "想比较哪些方法、实验或结论？"
-                : children
-                  ? "继续提问…"
-                  : attached
-                    ? "围绕所选文献提问…"
-                    : "给 Folio 发消息…"
+              children
+                ? "继续提问…"
+                : attached
+                  ? "围绕所选文献提问…"
+                  : "给 Folio 发消息…"
             }
             value={question}
             onChange={(e) => changeQuestion(e.target.value)}
@@ -174,32 +163,16 @@ export default function ResearchComposer({
             }}
           />
           <div className="research-actions">
-            {selected.length < 2 ? (
-              <button
-                type="button"
-                className="research-add"
-                onClick={choose}
-                aria-label="选择文献"
-                title="选择论文或整个文件夹"
-              >
-                <FilePlus2 />
-                添加文献
-              </button>
-            ) : (
-              <div className="folio-segment" role="group" aria-label="研究模式">
-                {(["ask", "compare"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={kind === mode}
-                    onClick={() => changeMode(mode)}
-                  >
-                    {mode === "ask" ? <MessagesSquare /> : <Columns2 />}
-                    {researchModes[mode]}
-                  </button>
-                ))}
-              </div>
-            )}
+            <button
+              type="button"
+              className="research-add"
+              onClick={choose}
+              aria-label="选择文献"
+              title="选择论文或整个文件夹"
+            >
+              <FilePlus2 />
+              添加文献
+            </button>
             {question.length >= 1600 && <small>{question.length}/1800</small>}
             <button
               type="button"

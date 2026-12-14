@@ -173,12 +173,7 @@ export default function ResearchPapers({
       </section>
       <footer>
         <small aria-live="polite">
-          已选 {ids.length} 篇
-          {scope === "notes"
-            ? " · 最多 6 篇"
-            : scope === "compare" && ids.length < 2
-              ? " · 少于 2 篇将切回问答"
-              : ""}
+          已选 {ids.length} 篇{scope === "notes" && " · 最多 6 篇"}
         </small>
         {!!ids.length && <button onClick={() => setIds([])}>清空</button>}
         <button

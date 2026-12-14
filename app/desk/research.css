@@ -246,8 +246,7 @@ html[data-desktop-platform="macos"]:not([data-desktop-fullscreen="true"])
   .research-actions .research-model {
     padding: 5px;
   }
-  .research-actions .research-model span,
-  .research-actions .folio-segment svg {
+  .research-actions .research-model span {
     display: none;
   }
   .research-actions small {

@@ -65,7 +65,7 @@ export function useResearch() {
     source: Source,
     previous: Task[],
   ) {
-    const { id, ids, kind, question } = task;
+    const { id, ids, question } = task;
     const { signal } = live.controller;
     function finish(update: Partial<Task>) {
       change((old) => old.map((t) => (t.id === id ? { ...t, ...update } : t)));
@@ -81,7 +81,6 @@ export function useResearch() {
         body: JSON.stringify({
           job: id,
           ids,
-          kind,
           question,
           history,
           stream: true,
@@ -115,7 +114,6 @@ export function useResearch() {
   function run(
     thread: string,
     ids: string[],
-    kind: Task["kind"],
     question: string,
     source: Source,
     retry?: string,
@@ -132,7 +130,6 @@ export function useResearch() {
       id,
       thread,
       ids,
-      kind,
       question,
       time: Date.now(),
       status: "running",

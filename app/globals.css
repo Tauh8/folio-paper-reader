@@ -7320,10 +7320,11 @@ html[data-desktop-platform][data-desktop-focused="false"]
 /* System settings */
 
 .settings-modal {
+  color: var(--ink);
   padding: 0;
-  border: 1px solid rgba(15, 23, 42, 0.1);
+  border: 1px solid var(--line);
   border-radius: 22px;
-  background: #ffffff;
+  background: var(--paper);
   width: min(820px, 92vw);
   height: min(600px, 86vh);
   max-width: none;
@@ -7333,6 +7334,9 @@ html[data-desktop-platform][data-desktop-focused="false"]
   box-shadow:
     0 24px 70px rgba(15, 23, 42, 0.18),
     0 4px 16px rgba(15, 23, 42, 0.06);
+}
+html[data-theme="dark"] .settings-modal {
+  color-scheme: dark;
 }
 .settings-modal::backdrop {
   background: rgba(15, 23, 42, 0.28);
@@ -7350,8 +7354,8 @@ html[data-desktop-platform][data-desktop-focused="false"]
   flex-direction: column;
   gap: 8px;
   padding: 14px 10px;
-  background: #f7f8fa;
-  border-right: 1px solid rgba(15, 23, 42, 0.075);
+  background: var(--surface-subtle);
+  border-right: 1px solid var(--line);
 }
 .settings-rail-head {
   display: flex;
@@ -7373,14 +7377,14 @@ html[data-desktop-platform][data-desktop-focused="false"]
   border-radius: 999px;
   display: inline-grid;
   place-items: center;
-  color: #64748b;
+  color: var(--muted);
   background: transparent;
 }
 .settings-close-btn svg {
   display: block;
 }
 .settings-close-btn:hover {
-  background: rgba(15, 23, 42, 0.07);
+  background: var(--hover);
   color: var(--ink);
 }
 .settings-nav {
@@ -7400,20 +7404,20 @@ html[data-desktop-platform][data-desktop-focused="false"]
   box-shadow: none;
   font-size: 13.5px;
   font-weight: 500;
-  color: #475569;
+  color: var(--ink-secondary);
   text-align: left;
   transition: none;
 }
 .settings-nav button svg {
   flex: none;
-  color: #64748b;
+  color: var(--muted);
 }
 .settings-nav button:hover {
-  background-color: rgba(15, 23, 42, 0.048);
+  background-color: var(--hover);
   color: var(--ink);
 }
 .settings-nav button.active {
-  background-color: rgba(15, 23, 42, 0.075);
+  background-color: var(--line);
   color: var(--ink);
   font-weight: 620;
   box-shadow: none;
@@ -7425,7 +7429,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
 .settings-pane {
   overflow: auto;
   padding: 24px 28px 28px;
-  background: #ffffff;
+  background: var(--paper);
 }
 .settings-section {
   display: flex;
@@ -7443,13 +7447,13 @@ html[data-desktop-platform][data-desktop-focused="false"]
   margin: 0;
   font-size: 13px;
   line-height: 1.55;
-  color: #64748b;
+  color: var(--muted);
 }
 .settings-pane-head code {
   font-size: 12px;
   padding: 1px 6px;
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.055);
+  background: var(--hover);
   color: var(--ink);
 }
 
@@ -7464,7 +7468,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   gap: 4px;
   padding: 3px;
   border-radius: 12px;
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--hover);
   align-self: flex-start;
 }
 .settings-seg button {
@@ -7477,10 +7481,10 @@ html[data-desktop-platform][data-desktop-focused="false"]
   border-radius: 9px;
   font-size: 13px;
   font-weight: 540;
-  color: #64748b;
+  color: var(--muted);
 }
 .settings-seg button.active {
-  background: #ffffff;
+  background: var(--paper);
   color: var(--ink);
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
@@ -7493,8 +7497,8 @@ html[data-desktop-platform][data-desktop-focused="false"]
   gap: 12px;
   padding: 14px 16px;
   border-radius: 14px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
 }
 .settings-info-row strong {
   display: block;
@@ -7506,7 +7510,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   display: block;
   margin-top: 2px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--muted);
 }
 
 .settings-form-fields {
@@ -7526,11 +7530,11 @@ html[data-desktop-platform][data-desktop-focused="false"]
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 540;
-  color: #475569;
-  background: rgba(15, 23, 42, 0.048);
+  color: var(--ink-secondary);
+  background: var(--hover);
 }
 .settings-preset-chips button:hover {
-  background: rgba(15, 107, 84, 0.1);
+  background: var(--green-soft);
   color: var(--green);
 }
 .settings-field {
@@ -7541,14 +7545,14 @@ html[data-desktop-platform][data-desktop-focused="false"]
 .settings-field span {
   font-size: 12.5px;
   font-weight: 560;
-  color: #334155;
+  color: var(--ink-secondary);
 }
 .settings-field input {
   height: 36px;
   padding: 0 12px;
   border-radius: 10px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  background: #ffffff;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
   font-size: 13px;
   color: var(--ink);
 }
@@ -7564,7 +7568,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--muted);
 }
 .settings-hint svg {
   color: var(--green);
@@ -7586,7 +7590,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--paper);
   background: var(--green);
   text-decoration: none;
 }
@@ -7603,13 +7607,13 @@ html[data-desktop-platform][data-desktop-focused="false"]
   border-radius: 999px;
   font-size: 12px;
   font-weight: 550;
-  color: #334155;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  color: var(--ink-secondary);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
 }
 .settings-quiet-btn:hover {
-  background: #f8fafc;
-  border-color: rgba(15, 23, 42, 0.22);
+  background: var(--surface-subtle);
+  border-color: var(--muted);
   color: var(--ink);
 }
 .settings-install-btn {
@@ -7627,13 +7631,13 @@ html[data-desktop-platform][data-desktop-focused="false"]
 }
 .settings-install-btn:hover {
   background: var(--green);
-  color: #ffffff;
+  color: var(--paper);
 }
 
 .settings-row-list {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid rgba(15, 23, 42, 0.075);
+  border-top: 1px solid var(--line);
 }
 .settings-row {
   display: flex;
@@ -7641,7 +7645,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   justify-content: space-between;
   gap: 16px;
   padding: 14px 0;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.075);
+  border-bottom: 1px solid var(--line);
 }
 .settings-row strong {
   display: block;
@@ -7654,13 +7658,13 @@ html[data-desktop-platform][data-desktop-focused="false"]
   margin-top: 2px;
   font-size: 12px;
   line-height: 1.45;
-  color: #64748b;
+  color: var(--muted);
 }
 .settings-row code {
   display: inline-block;
   margin-top: 3px;
   font-size: 11.5px;
-  color: #475569;
+  color: var(--ink-secondary);
   word-break: break-all;
 }
 .settings-inline-btns {
@@ -7690,6 +7694,9 @@ html[data-desktop-platform][data-desktop-focused="false"]
   color: #b45309;
 }
 
+html[data-theme="dark"] .settings-status-pill.warn {
+  color: #ffb576;
+}
 .settings-subblock {
   display: flex;
   flex-direction: column;
@@ -7699,12 +7706,12 @@ html[data-desktop-platform][data-desktop-focused="false"]
   margin: 0;
   font-size: 13px;
   font-weight: 640;
-  color: #334155;
+  color: var(--ink-secondary);
 }
 .settings-target-list {
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--line);
   border-radius: 14px;
   overflow: hidden;
 }
@@ -7714,8 +7721,8 @@ html[data-desktop-platform][data-desktop-focused="false"]
   justify-content: space-between;
   gap: 12px;
   padding: 11px 14px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.065);
-  background: #ffffff;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
 }
 .settings-target-row:last-child {
   border-bottom: 0;
@@ -7731,7 +7738,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   display: block;
   margin-top: 2px;
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--muted);
 }
 
 .settings-disclosure-btn {
@@ -7750,17 +7757,17 @@ html[data-desktop-platform][data-desktop-focused="false"]
   max-height: 220px;
   overflow: auto;
   border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
   font-size: 11.5px;
   line-height: 1.55;
-  color: #334155;
+  color: var(--ink-secondary);
   white-space: pre-wrap;
   word-break: break-word;
 }
 .settings-mono {
   font-size: 12.5px;
-  color: #64748b;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .settings-kbds {
@@ -7775,11 +7782,11 @@ html[data-desktop-platform][data-desktop-focused="false"]
   height: 24px;
   padding: 0 7px;
   border-radius: 7px;
-  background: #f4f6f8;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line-strong);
   font-size: 11.5px;
   font-weight: 600;
-  color: #334155;
+  color: var(--ink-secondary);
 }
 
 @media (max-width: 720px) {
@@ -7788,7 +7795,7 @@ html[data-desktop-platform][data-desktop-focused="false"]
   }
   .settings-rail {
     border-right: 0;
-    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+    border-bottom: 1px solid var(--line);
   }
   .settings-nav {
     flex-direction: row;

@@ -28,7 +28,7 @@ import {
   type Task,
 } from "./researchChat";
 import type { useResearch } from "./useResearch";
-import { scopeError, type Scope, type ResearchMode } from "./researchScope";
+import { scopeError, type Scope } from "./researchScope";
 import { useQuestionInput } from "./useQuestionInput";
 import {
   handleTitlebarDoubleClick,
@@ -39,7 +39,6 @@ import { reference, bibtex, downloadText } from "./references";
 type Composer = {
   thread: string;
   ids: string[];
-  kind: ResearchMode;
   question: string;
 };
 type Note = {
@@ -101,7 +100,6 @@ export default function Research({
     return {
       thread,
       ids,
-      kind: ids.length < 2 ? "ask" : (draft?.kind ?? last?.kind ?? "ask"),
       question:
         draft?.question ??
         (thread ? "" : readLocal<string>("research.draft", "")),
@@ -116,7 +114,7 @@ export default function Research({
       ? restore("", chosen)
       : previous;
   });
-  const { thread, ids: attached, question, kind } = composer;
+  const { thread, ids: attached, question } = composer;
   const turns = groups.get(thread) ?? [];
   const last = turns.at(-1);
   const [tab, setTab] = useState<ResearchTab>(initial);
@@ -169,7 +167,6 @@ export default function Research({
   }
   function updateComposer(patch: Partial<Composer>) {
     const next = { ...composer, ...patch };
-    if (next.ids.length < 2) next.kind = "ask";
     setComposer(next);
     remember(thread, next);
     saveLocal("research.active", thread);
@@ -189,7 +186,6 @@ export default function Research({
       !jobs.run(
         id,
         papers,
-        kind,
         retry?.question ?? question.trim(),
         source,
         retry?.id,
@@ -416,10 +412,8 @@ export default function Research({
         <ResearchComposer
           input={questionInput}
           selected={chatPapers}
-          choose={() => setPicker(kind)}
+          choose={() => setPicker("ask")}
           clear={() => updateComposer({ ids: [] })}
-          kind={kind}
-          changeMode={(kind) => updateComposer({ kind })}
           question={question}
           changeQuestion={(question) => updateComposer({ question })}
           source={source}
@@ -451,8 +445,7 @@ export default function Research({
                   last.ids,
                   chatPapers.map((p) => p.id),
                 ) &&
-                last.kind === kind &&
-                !scopeError(kind, chatPapers) &&
+                !scopeError("ask", chatPapers) &&
                 policy.enabled &&
                 source.configured &&
                 running < 2

@@ -1376,15 +1376,30 @@ html[data-desktop-platform="windows"] .native.folio .paper-switcher {
   background: var(--paper);
   min-width: 0;
 }
-.provider-tiles b {
+.provider-tiles .provider-logo {
+  flex: none;
   display: grid;
   place-items: center;
-  width: 23px;
-  height: 23px;
+  width: 25px;
+  height: 25px;
+  color: var(--muted);
+}
+.connections .provider-logo img {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+.connections .provider-logo svg {
+  width: 20px;
+  height: 20px;
+}
+html[data-theme="dark"] .connections .provider-logo:has(img) {
+  background: white;
   border-radius: 7px;
-  flex: none;
-  color: white;
-  font: 600 14px/1 system-ui;
+}
+html[data-theme="dark"] .connections .provider-logo img {
+  width: 20px;
+  height: 20px;
 }
 .connections .provider-tiles button:hover,
 .connections .saved-hosts button:hover {
@@ -1395,7 +1410,7 @@ html[data-desktop-platform="windows"] .native.folio .paper-switcher {
   background: var(--green-soft);
   color: var(--green);
 }
-.provider-tiles svg {
+.provider-tiles .provider-saved {
   width: 13px;
   height: 13px;
   position: absolute;

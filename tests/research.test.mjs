@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
   providers,
@@ -35,12 +36,12 @@ const ref = {
   doi: "10.1122/MixedCase",
 };
 
-test("research accepts folders, notes cap at six and comparisons require two", () => {
+test("chat accepts any number of attachments up to the folder limit, notes cap at six", () => {
   const papers = Array.from({ length: 7 }, (_, i) => ({
     ...local,
     id: String(i),
   }));
-  for (const kind of ["ask", "compare", "notes"]) {
+  for (const kind of ["ask", "notes"]) {
     assert.equal(!!scopeError(kind, []), kind !== "ask");
     assert.ok(scopeError(kind, [...papers.slice(0, 2), ref]));
     assert.equal(scopeError(kind, papers.slice(0, 2)), "");
@@ -48,7 +49,6 @@ test("research accepts folders, notes cap at six and comparisons require two", (
     assert.equal(!!scopeError(kind, papers), kind === "notes");
   }
   assert.equal(scopeError("ask", [local]), "");
-  assert.ok(scopeError("compare", [local]));
   assert.equal(scopeError("citations", [ref, ...papers]), "");
 });
 
@@ -191,4 +191,19 @@ test("presets use HTTPS endpoints, remember per-host model and preserve custom e
     );
   }
   assert.equal(providerFor("https://custom.example/v1").base, "");
+});
+
+test("provider marks are distinct bundled SVGs and the custom connector has no brand", () => {
+  const list = providers.filter((p) => p.base);
+  assert.equal(new Set(list.map((p) => p.logo)).size, list.length);
+  for (const p of list) {
+    assert.match(p.logo, /^\/art\/providers\/[a-z]+\.svg$/);
+    const svg = readFileSync(
+      new URL("../public" + p.logo, import.meta.url),
+      "utf8",
+    );
+    assert.match(svg, /^<svg /);
+    assert.doesNotMatch(svg, /<script|<image|(?:href|src)=/i);
+  }
+  assert.equal(providerFor("https://custom.example/v1").logo, undefined);
 });
