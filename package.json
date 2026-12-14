@@ -1,6 +1,6 @@
 {
   "name": "folio-paper-reader",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
@@ -37,6 +37,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "^1.1.1",
+    "dagre-d3-es": "7.0.14",
     "date-fns": "^4.4.0",
     "drizzle-orm": "0.45.2",
     "embla-carousel-react": "^8.6.0",

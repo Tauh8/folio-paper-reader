@@ -1,0 +1,340 @@
+.paper-diagram {
+  --canvas: #fafbfd;
+  --grid: #dfe5ed;
+  --origin-start: #126f63;
+  --origin-end: #114f50;
+  --node-bg: #fff;
+  min-height: 40px;
+  min-width: 0;
+  margin: 14px 0;
+  border: 1px solid var(--line-strong, #dbe2ec);
+  border-radius: 16px;
+  background: var(--paper, white);
+  overflow: hidden;
+  box-shadow: 0 2px 5px #142b4e06;
+  color: var(--ink, #21354b);
+  font-family: system-ui, "PingFang SC", sans-serif;
+}
+html[data-theme="dark"] .paper-diagram {
+  --canvas: #1b2029;
+  --grid: #303743;
+  --origin-start: #146c61;
+  --origin-end: #145152;
+  --node-bg: #282f3b;
+}
+.diagram-toolbar,
+.diagram-tools,
+.diagram-sheet header,
+.diagram-toolbar strong,
+.diagram-sheet header strong,
+.diagram-zoom {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.diagram-toolbar,
+.diagram-tools,
+.diagram-sheet header {
+  padding: 6px 9px 6px 14px;
+  flex: none;
+}
+.diagram-toolbar,
+.diagram-sheet header {
+  border-bottom: 1px solid var(--line, #e6ebf2);
+}
+.diagram-toolbar strong,
+.diagram-sheet header strong {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.paper-diagram :is(.diagram-toolbar, .diagram-sheet header) strong svg {
+  color: var(--green, #076854);
+  width: 16px;
+  height: 16px;
+}
+.paper-diagram button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted, #586575);
+  font-size: 12px;
+  line-height: 1.4;
+  min-height: 29px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-weight: 520;
+}
+.paper-diagram button svg {
+  width: 15px;
+  height: 15px;
+}
+.paper-diagram button:hover {
+  color: var(--ink, #172944);
+  background: var(--hover, #59769c12);
+}
+.paper-diagram :is(button, .diagram-viewport):focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+.paper-diagram figcaption,
+.paper-diagram details {
+  padding: 9px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.diagram-preview,
+.diagram-viewport {
+  background-color: var(--canvas);
+  background-image: radial-gradient(
+    circle,
+    var(--grid) 0.7px,
+    transparent 0.95px
+  );
+  background-position: center;
+  background-size: 15px 15px;
+  overflow: auto;
+}
+.diagram-preview {
+  max-height: min(56vh, 510px);
+}
+.diagram-image {
+  margin: auto;
+  flex: none;
+}
+.paper-diagram :is(.diagram-viewport, .diagram-preview) .diagram-image > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: auto;
+  max-width: none !important;
+}
+.paper-diagram .diagram-image > svg:not(.folio-flow) {
+  padding: 12px;
+}
+html[data-theme="dark"] .paper-diagram .diagram-image > svg:not(.folio-flow) {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+.diagram-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(94vw, 1140px);
+  height: min(90dvh, 900px);
+  padding: 0;
+  border: 1px solid var(--line-strong, #dae3e5);
+  border-radius: 20px;
+  background: var(--paper, #fff);
+  color: inherit;
+  box-shadow: 0 20px 70px #0715263a;
+}
+.diagram-dialog::backdrop {
+  background: #0c182e62;
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+.diagram-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.diagram-sheet header {
+  padding: 10px 14px 10px 19px;
+  gap: 9px;
+}
+.diagram-sheet header strong {
+  font-size: 14px;
+}
+.diagram-sheet header button {
+  min-width: 31px;
+  min-height: 31px;
+  color: inherit;
+}
+.diagram-sheet header button svg {
+  width: 17px;
+  height: 17px;
+}
+.diagram-sheet .diagram-zoom {
+  gap: 0;
+  padding: 2px;
+  background: var(--surface-subtle, #f1f4f9);
+  border-radius: 11px;
+}
+.diagram-zoom button:nth-child(2) {
+  width: 55px;
+  font-variant-numeric: tabular-nums;
+}
+.diagram-zoom button:disabled {
+  opacity: 0.35;
+}
+.diagram-viewport {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  background-size: 20px 20px;
+}
+.diagram-viewport.can-pan {
+  cursor: grab;
+}
+.diagram-viewport.can-pan:active {
+  cursor: grabbing;
+}
+.paper-diagram .diagram-viewport .diagram-image {
+  margin: auto;
+  width: var(--chart-width, 100%);
+}
+
+.folio-flow {
+  font-family: system-ui, "PingFang SC", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: normal;
+  user-select: none;
+  -webkit-user-select: none;
+  --blue: #386ad6;
+  --violet: #7552c1;
+  --jade: #09826b;
+  --amber: #b06010;
+}
+html[data-theme="dark"] .folio-flow {
+  --blue: #91baff;
+  --violet: #c0acff;
+  --jade: #62d8b8;
+  --amber: #efba71;
+}
+.folio-flow [data-tone="0"] {
+  --accent: var(--blue);
+}
+.folio-flow [data-tone="1"] {
+  --accent: var(--violet);
+}
+.folio-flow [data-tone="2"] {
+  --accent: var(--jade);
+}
+.folio-flow [data-tone="3"] {
+  --accent: var(--amber);
+}
+.folio-flow [data-tone] {
+  --outline: color-mix(in srgb, var(--accent) 40%, var(--node-bg));
+  --wash: color-mix(in srgb, var(--accent) 8%, var(--node-bg));
+  --link: color-mix(in srgb, var(--accent) 74%, var(--node-bg));
+}
+.folio-flow .flowchart-link {
+  stroke: var(--link);
+  stroke-linecap: round;
+}
+.folio-flow .flow-tip {
+  fill: var(--link);
+}
+.folio-flow .flow-label rect {
+  fill: var(--node-bg);
+  stroke: var(--outline);
+  stroke-width: 0.9;
+}
+.folio-flow .flow-label text {
+  font-size: 11.5px;
+  fill: var(--accent);
+}
+.folio-flow .node {
+  cursor: pointer;
+  outline: none;
+}
+.folio-flow .flow-surface {
+  stroke: var(--outline);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 2px #1831520b);
+}
+.folio-flow .node[data-kind="start"] .flow-surface {
+  stroke: var(--origin-start);
+}
+.folio-flow .node[data-kind="step"] .flow-surface {
+  fill: var(--node-bg);
+}
+.folio-flow .node[data-kind="end"] .flow-surface {
+  fill: var(--wash);
+}
+.folio-flow .node text {
+  fill: color-mix(in srgb, var(--accent) 60%, var(--ink, #162745));
+}
+.folio-flow .node .flow-detail {
+  fill: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.folio-flow .flow-icon {
+  color: var(--accent);
+}
+.folio-flow .flow-icon rect {
+  fill: color-mix(in srgb, var(--accent) 12%, var(--node-bg));
+}
+.folio-flow .node[data-kind="start"] :is(text, .flow-detail) {
+  fill: #fff;
+}
+.folio-flow .node[data-kind="start"] .flow-icon {
+  color: white;
+}
+.folio-flow .node[data-kind="start"] .flow-icon rect {
+  fill: #ffffff26;
+}
+.folio-flow [data-dim="true"] {
+  opacity: 0.24;
+}
+.folio-flow .node[data-active="true"] .flow-surface,
+.folio-flow .node:focus-visible .flow-surface {
+  stroke: var(--accent);
+  stroke-width: 2;
+  filter: drop-shadow(0 2px 4px #172d4c22);
+}
+.folio-flow
+  .node[data-kind="start"]:is([data-active="true"], :focus-visible)
+  .flow-surface {
+  stroke: var(--jade);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .folio-flow [data-dim] {
+    transition: opacity 0.16s ease;
+  }
+}
+@media (max-width: 440px) {
+  .diagram-sheet header {
+    gap: 3px;
+    padding: 8px;
+  }
+  .diagram-sheet header strong svg {
+    display: none;
+  }
+}
+.folio-flow .flow-rim {
+  stroke: var(--outline);
+  stroke-width: 1;
+}
+.folio-flow .node[data-kind="start"] .flow-rim {
+  stroke: #ffffff70;
+}
+.paper-diagram
+  .diagram-image
+  > svg.flowchart:not(.folio-flow)
+  .node
+  rect.basic:not([rx]) {
+  rx: 9px;
+}
+.paper-diagram .diagram-image > svg.flowchart:not(.folio-flow) .cluster rect {
+  rx: 12px;
+}
+.paper-diagram
+  .diagram-image
+  > svg.flowchart:not(.folio-flow)
+  :is(.cluster, .node)
+  > rect {
+  filter: drop-shadow(0 2px 2px #1831520b) !important;
+}
+.paper-diagram .diagram-image > svg.flowchart:not(.folio-flow) .cluster > rect {
+  fill: #f3f7fc !important;
+  stroke: #cbd9ec !important;
+}

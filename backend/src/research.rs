@@ -237,7 +237,7 @@ async fn investigate(
             json!({"question":question,"scope":ids.len(),"documents":docs}).to_string(),
         )
     };
-    messages.push(json!({"role":"system","content":prompt}));
+    messages.push(json!({"role":"system","content":format!("{prompt}{}", harness::DIAGRAMS)}));
     if let Some(history) = v["history"].as_array() {
         model::history(&mut messages, history, 12);
     }
