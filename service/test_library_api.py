@@ -56,6 +56,40 @@ class LibraryApiTests(unittest.TestCase):
                 self.assertEqual(self.upload(data).status_code, 422)
                 self.assertEqual(list(self.uploads.iterdir()), [])
 
+    def test_location_only_reports_available_actions(self):
+        import app
+
+        url = "/papers/xlj-9/location"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        papers = self.uploads.parent / "papers"
+        papers.mkdir()
+        (papers / "9.pdf").write_bytes(b"no PDF parsing required")
+        with patch.object(app, "DESKTOP", False):
+            self.assertEqual(
+                self.client.get(url).json(), {"desktop": None, "source": False}
+            )
+        with (
+            patch.object(app, "DESKTOP", True),
+            patch.dict(os.environ, READER_IMPORT_SOURCE=str(papers)),
+        ):
+            self.assertFalse(self.client.get(url).json()["source"])
+            os.environ["READER_IMPORT_SOURCE"] = str(self.uploads)
+            (self.uploads / "9.pdf").write_bytes(b"original")
+            self.assertTrue(self.client.get(url).json()["source"])
+            with (
+                patch("platform.system", return_value="Darwin"),
+                patch("subprocess.run") as run,
+            ):
+                for action, args in [
+                    ("open", [str(papers / "9.pdf")]),
+                    ("reveal", ["-R", str(papers / "9.pdf")]),
+                    ("source", [str(self.uploads / "9.pdf")]),
+                ]:
+                    res = self.client.post(f"/papers/xlj-9/desktop/{action}")
+                    self.assertEqual(res.status_code, 200)
+                    run.assert_called_once_with(["open", *args], check=True)
+                    run.reset_mock()
+
     def test_import_retry_conflict_range_and_download(self):
         source = self.pdf("paper one")
         self.assertEqual(self.upload(source).status_code, 200)

@@ -181,7 +181,7 @@ final class WebViewHost: NSObject, WKUIDelegate, WKNavigationDelegate, WKDownloa
                   if (h) h.postMessage({ v: 1, action: action, payload: payload || {} });
                 }
                 function isInteractive(el) {
-                  return !!(el && el.closest && el.closest('button, a, input, select, textarea, [role="button"]'));
+                  return !!(el && el.closest && el.closest('button, a, input, select, textarea, [role="button"], .popover-content'));
                 }
                 document.addEventListener("mousedown", function(e) {
                   if (window.__FOLIO_BRIDGE_ACTIVE__) return;

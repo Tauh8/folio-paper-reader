@@ -41,6 +41,11 @@
   background: var(--green-soft) !important;
   border-radius: 9px;
 }
+.folio .paper-row:has(.native-paper-title:focus),
+.folio .grid-results .shelf-card:focus {
+  background: var(--green-soft);
+  box-shadow: 0 0 0 1px var(--green) inset;
+}
 .folio .paper-row[draggable="true"] .native-paper-title:active,
 .folio .folder-branch:active .nav-item {
   cursor: grabbing;

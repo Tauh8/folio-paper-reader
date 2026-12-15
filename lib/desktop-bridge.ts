@@ -141,12 +141,13 @@ export function decodeIncomingFile(item: DesktopIncomingFile): File | null {
   }
 }
 
+const titlebarControls =
+  'button, a, input, select, textarea, [role="button"], .popover-content';
+
 export function handleTitlebarMouseDown(event: MouseEvent<HTMLElement>): void {
   if (event.button !== 0 || event.detail !== 1 || !isDesktopShell()) return;
   const target = event.target as Element | null;
-  if (target?.closest('button, a, input, select, textarea, [role="button"]')) {
-    return;
-  }
+  if (target?.closest(titlebarControls)) return;
   postDesktopMessage("window.startDrag");
 }
 
@@ -155,9 +156,7 @@ export function handleTitlebarDoubleClick(
 ): void {
   if (!isDesktopShell()) return;
   const target = event.target as Element | null;
-  if (target?.closest('button, a, input, select, textarea, [role="button"]')) {
-    return;
-  }
+  if (target?.closest(titlebarControls)) return;
   postDesktopMessage("window.toggleZoom");
 }
 

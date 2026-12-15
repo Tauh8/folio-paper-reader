@@ -105,7 +105,7 @@ export function MarginTrack({
   return (
     <aside
       className={"margin-track" + (folded ? " folded" : "")}
-      aria-label="页边笔记"
+      aria-label="随文旁注"
     >
       <div className="margin-head">
         <button onClick={open} title="打开文档笔记">

@@ -12,7 +12,6 @@ import {
   Tag,
   PenLine,
   NotebookPen,
-  FolderOpen,
   Trash2,
   Eraser,
   Undo2,
@@ -24,7 +23,6 @@ import {
   Search,
   Download,
 } from "lucide-react";
-import FileActions from "./FileActions";
 import Popover from "./Popover";
 import { Modal } from "./Dialogs";
 import { useMarkStore } from "./useMarkStore";
@@ -75,7 +73,6 @@ type Props = {
   ready: boolean;
   api: Ref<MarkApi>;
   go: (p: number, fraction?: number) => void;
-  showFolder: () => void;
   notify: (s: string) => void;
 };
 export const palette = [
@@ -161,7 +158,6 @@ export default function PaperMarks({
   ready,
   api,
   go,
-  showFolder,
   notify,
 }: Props) {
   const { info, pending, writing, can, commit, refresh, assistantUpdate } =
@@ -210,9 +206,7 @@ export default function PaperMarks({
   const [removal, setRemoval] = useState<Mark | null>(null);
   const [noteIds, setNoteIds] = useState<string[] | null>(null);
   const [hosts, setHosts] = useState<HTMLElement[]>([]);
-  const [dialog, setDialog] = useState<
-    "edit" | "list" | "files" | "align" | null
-  >(null);
+  const [dialog, setDialog] = useState<"edit" | "list" | "align" | null>(null);
   const [draft, setDraft] = useState<Mark | null>(null),
     [inkQuote, setInkQuote] = useState(""),
     [color, setColor] = useState(palette[0]);
@@ -530,7 +524,7 @@ export default function PaperMarks({
     <div className="paper-mark-tools" ref={toolbar} aria-busy={writing > 0}>
       <Popover
         inline
-        label="批注与文件"
+        label="批注工具"
         className="mark-actions"
         triggerClass={ink ? "tool active" : "tool"}
         trigger={
@@ -594,18 +588,6 @@ export default function PaperMarks({
         >
           <NotebookPen />
           <span>批注</span>
-        </button>
-        <button
-          className="tool"
-          aria-label="文件位置"
-          title="文件位置"
-          onClick={() => {
-            setErr("");
-            setDialog("files");
-          }}
-        >
-          <FolderOpen />
-          <span>位置</span>
         </button>
       </Popover>
       {noteHost &&
@@ -750,7 +732,6 @@ export default function PaperMarks({
                         ? "手写批注"
                         : "选段批注",
                   list: "文档批注",
-                  files: "文件位置",
                   align: "定位对应原文",
                 }[dialog]
           }
@@ -1061,17 +1042,6 @@ export default function PaperMarks({
                   </button>
                 )}
               </>
-            )}
-            {dialog === "files" && (
-              <div className="paper-file-actions">
-                <FileActions
-                  pid={pid}
-                  known={info}
-                  showFolder={showFolder}
-                  close={close}
-                  notify={notify}
-                />
-              </div>
             )}
             {err && <p className="error">{err}</p>}
           </div>

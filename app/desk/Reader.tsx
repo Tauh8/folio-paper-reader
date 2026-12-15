@@ -147,7 +147,6 @@ function PdfReader({
   settings,
   controls,
   savePage,
-  showFolder,
   notify,
   roadmapContext,
   onOpenRoadmap,
@@ -536,7 +535,6 @@ function PdfReader({
               ready={!!doc}
               api={markApi}
               go={go}
-              showFolder={showFolder}
               notify={notify}
             />
             <button

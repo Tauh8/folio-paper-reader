@@ -31,7 +31,7 @@ export function Note({
   const [expanded, setExpanded] = useState(false);
   const hasBody = !!m.text.trim(),
     quoted = !!m.quote && hasBody && m.quote !== m.text;
-  const kind = wantsMargin(m) ? "页边笔记" : markNames[m.kind];
+  const kind = markNames[m.kind];
   return (
     <article
       className={"reading-note" + (links.active === m.id ? " linked" : "")}
@@ -45,7 +45,7 @@ export function Note({
         <button title="定位原文" onClick={() => links.locate(m)}>
           {number ? <b>{number}</b> : <i />}
           {pageLabel(m.segments)}
-          <span>{kind}</span>
+          {!wantsMargin(m) && <span>{kind}</span>}
           <ArrowUpRight size={13} />
         </button>
         <button

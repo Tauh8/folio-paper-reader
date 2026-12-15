@@ -57,8 +57,11 @@ def source_path(pid):
     ):
         return None
     d = Path(os.environ["READER_IMPORT_SOURCE"]).resolve()
-    p = d / paper_path(pid).name
-    return p if p.resolve().parent == d and p.is_file() else None
+    current = paper_path(pid)
+    p = d / current.name
+    if p.is_symlink() or not p.is_file() or p.samefile(current):
+        return None
+    return p
 
 
 @app.get("/catalog")
@@ -73,13 +76,21 @@ def catalog():
     )
 
 
+@app.get("/papers/{pid}/location")
+def location(pid: str):
+    paper_path(pid)
+    return {
+        "desktop": platform.system() if DESKTOP else None,
+        "source": bool(source_path(pid)),
+    }
+
+
 @app.get("/papers/{pid}/marks")
 def marks(pid: str):
     p = paper_path(pid)
     return {
+        **location(pid),
         "marks": list_marks(pid),
-        "desktop": platform.system() if DESKTOP else None,
-        "source": bool(source_path(pid)),
         "version": str(p.stat().st_mtime_ns),
     }
 

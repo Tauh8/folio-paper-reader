@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 // keep focus on its target (especially the PDF), Escape restores the trigger.
 export default function Popover({
   label,
+  caption,
   trigger,
   triggerClass = "icon-btn",
   className = "",
@@ -11,6 +12,7 @@ export default function Popover({
   inline = false,
 }: {
   label: string;
+  caption?: string;
   trigger: ReactNode;
   triggerClass?: string;
   className?: string;
@@ -49,6 +51,7 @@ export default function Popover({
         type="button"
         className={triggerClass}
         title={label}
+        data-caption={caption}
         aria-label={label}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -63,21 +66,28 @@ export default function Popover({
           role="group"
           aria-label={label}
           onClick={(e) => {
-            if (!open || !(e.target as Element).closest("button")) return;
+            if (!open || !(e.target as Element).closest("button, a[href]"))
+              return;
             setOpen(false);
             if (e.detail === 0) button.current?.focus({ preventScroll: true });
           }}
           onKeyDown={(e) => {
             if (
               !open ||
-              !(e.target instanceof HTMLButtonElement) ||
+              !(e.target instanceof HTMLElement) ||
               !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)
             )
               return;
             const items = [
-              ...e.currentTarget.querySelectorAll("button:not(:disabled)"),
-            ] as HTMLButtonElement[];
-            const i = items.indexOf(e.target as HTMLButtonElement);
+              ...e.currentTarget.querySelectorAll<HTMLElement>(
+                "button:not(:disabled), a[href], summary",
+              ),
+            ].filter(
+              (item) =>
+                !item.matches("details:not([open]) :not(summary)") &&
+                item.getClientRects().length,
+            );
+            const i = items.indexOf(e.target);
             if (i < 0) return;
             e.preventDefault();
             const next =

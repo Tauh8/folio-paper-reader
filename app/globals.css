@@ -2440,8 +2440,6 @@ body > canvas.hiddenCanvasElement {
 }
 .mark-palette,
 .mark-row,
-.paper-file-actions a,
-.paper-file-actions button,
 .answer-note,
 .chat-latest {
   display: flex;
@@ -2463,9 +2461,7 @@ body > canvas.hiddenCanvasElement {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
 }
-.mark-row button,
-.paper-file-actions button,
-.paper-file-actions a {
+.mark-row button {
   text-align: left;
   padding: 8px;
 }
@@ -2476,13 +2472,6 @@ body > canvas.hiddenCanvasElement {
 }
 .mark-row small {
   color: #587265;
-}
-.paper-file-actions {
-  display: grid;
-  gap: 4px;
-}
-.paper-file-actions svg {
-  width: 18px;
 }
 .align-selection,
 .continue-answer,

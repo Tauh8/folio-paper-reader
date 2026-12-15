@@ -56,13 +56,108 @@
   }
 }
 
+/* Keep the location menu anchored without covering the window controls. */
+.folio .file-location .popover-content {
+  background: var(--paper);
+  width: min(232px, calc(100vw - 16px));
+  left: 0;
+  right: auto;
+  padding: 6px;
+  border-radius: 15px;
+  box-shadow:
+    var(--float),
+    0 9px 35px #152f5012;
+}
+.folio .file-location[data-open="true"] > button {
+  color: var(--green);
+  background: var(--green-soft);
+}
+.folio .file-location .popover-content :is(button, a, summary),
+.folio .paper-context .import-source summary {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  cursor: pointer;
+  color: var(--ink);
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+.folio .file-location .popover-content :is(button, a, summary):hover,
+.folio .paper-context .import-source summary:hover {
+  background: var(--hover);
+}
+.folio .file-location .library-location span {
+  min-width: 0;
+  flex: 1;
+  font-weight: 550;
+}
+.folio .file-location small,
+.import-source small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.folio .file-location .library-location small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folio .file-location .library-location svg:first-child {
+  color: var(--green);
+}
+.folio .file-location .library-location svg:last-child {
+  width: 13px;
+  color: var(--muted);
+}
+.import-source {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.import-source summary::-webkit-details-marker {
+  display: none;
+}
+.import-source[open] summary svg {
+  transform: rotate(90deg);
+}
+.import-source small,
+.file-location [role="status"] {
+  padding: 2px 10px 6px;
+}
+@media (min-width: 541px) and (max-width: 800px) {
+  .folio .file-location .popover-content {
+    left: auto;
+    right: 0;
+  }
+}
+@media (max-width: 540px) {
+  .folio .file-location .popover-content {
+    position: fixed;
+    top: 48px;
+    left: auto;
+    right: 8px;
+  }
+}
+
 /* The document, not the outer window, sets the caption budget. */
 .folio .doc-tools .tool-caption {
   display: none;
 }
 @media (min-width: 1141px) {
   .folio .app-header:has(.reader-controls) .paper-switcher {
-    max-width: min(526px, calc(100% - 808px));
+    position: relative;
+    left: auto;
+    transform: none;
+    margin-inline: auto;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: min(540px, 100%);
   }
 }
 @media (min-width: 1020px) {
@@ -70,6 +165,7 @@
     .app-header
     .head-right
     button:is(
+      [data-caption="位置"],
       [data-caption="查找"],
       [data-caption="专注"],
       [data-caption="退出专注"]
@@ -90,9 +186,6 @@
   }
 }
 @media (min-width: 1260px) {
-  .folio .app-header:has(.reader-controls) .paper-switcher {
-    max-width: min(520px, calc(100% - 990px));
-  }
   .folio
     .app-header
     .head-right
@@ -113,9 +206,6 @@
   }
 }
 @media (min-width: 1460px) {
-  .folio .app-header:has(.reader-controls) .paper-switcher {
-    max-width: min(540px, calc(100% - 1080px));
-  }
   .folio .app-header .head-right button[data-caption] {
     width: auto;
     display: inline-flex;
@@ -155,7 +245,7 @@
     display: inline;
   }
 }
-@container document (min-width:1040px) {
+@container document (min-width:980px) {
   .folio .doc-tools .mark-actions .tool:not([data-history]) {
     width: auto;
     padding-inline: 8px;
@@ -164,7 +254,7 @@
     }
   }
 }
-@container document (min-width:1110px) {
+@container document (min-width:1050px) {
   .folio .doc-tools .mark-actions .tool[data-history] {
     width: auto;
     padding-inline: 8px;
@@ -513,7 +603,7 @@
 /* Pair the native hover title with a visible label on keyboard focus. */
 .folio
   :is(.doc-tools, .head-right)
-  button:is(.tool, .icon-btn)[title]:focus-visible {
+  button:is(.tool, .icon-btn)[title]:not([aria-expanded="true"]):focus-visible {
   position: relative;
   &::before {
     position: absolute;

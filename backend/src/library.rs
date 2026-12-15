@@ -41,7 +41,19 @@ impl Runtime {
             .source
             .as_ref()?
             .join(format!("{}.pdf", imported(pid)?));
-        (self.desktop && path.is_file() && !path.is_symlink()).then_some(path)
+        if !self.desktop || !path.is_file() || path.is_symlink() {
+            return None;
+        }
+        let current = self.paper(pid, true).ok()?;
+        (path.canonicalize().ok()? != current).then_some(path)
+    }
+    pub fn file_location(&self, pid: &str) -> Value {
+        let desktop = self.desktop.then_some(match env::consts::OS {
+            "macos" => "Darwin",
+            "windows" => "Windows",
+            _ => "Linux",
+        });
+        json!({"desktop":desktop, "source":self.source_path(pid).is_some()})
     }
     pub fn lock(&self, key: &str) -> Result<File> {
         let path = self.state.join(format!("{key}.lock"));
@@ -95,6 +107,15 @@ pub fn digest(path: &FilePath) -> Result<String> {
 }
 pub async fn catalog(State(app): State<App>) -> Result<Json<Value>> {
     blocking(move || app.catalog().map(Json)).await
+}
+// File menus only need to know which actions are available. Never parse
+// the PDF, load annotations or expose local paths to show this menu.
+pub async fn location(State(app): State<App>, Path(pid): Path<String>) -> Result<Json<Value>> {
+    blocking(move || {
+        app.paper(&pid, true)?;
+        Ok(Json(app.file_location(&pid)))
+    })
+    .await
 }
 async fn serve(path: PathBuf, request: Request, download: bool) -> Result<Response> {
     let mut res = tower_http::services::ServeFile::new(&path)

@@ -38,7 +38,7 @@ const worker = {
         !ocrRoute &&
         !roadmapRoute &&
         !skillRoute &&
-        !/^\/papers\/[\w-]+\/(?:file|import|chat(?:\/[\w-]+(?:\/stop)?)?|marks(?:\/[\w-]+)?|desktop\/(?:open|source|reveal))$/.test(
+        !/^\/papers\/[\w-]+\/(?:file|location|import|chat(?:\/[\w-]+(?:\/stop)?)?|marks(?:\/[\w-]+)?|desktop\/(?:open|source|reveal))$/.test(
           path,
         )
       )

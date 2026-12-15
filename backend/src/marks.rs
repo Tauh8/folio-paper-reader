@@ -152,16 +152,10 @@ pub async fn list(State(app): State<App>, Path(pid): Path<String>) -> Result<Jso
                 marks[i]["margin"] = appearance::margin(&path, &mark, &marks)?;
             }
         }
-        let desktop = app.desktop.then_some(match env::consts::OS {
-            "macos" => "Darwin",
-            "windows" => "Windows",
-            _ => "Linux",
-        });
-        Ok(Json(json!({
-            "marks":marks, "desktop":desktop,
-            "source":app.source_path(&pid).is_some(),
-            "version":library::version(&path)?
-        })))
+        let mut result = app.file_location(&pid);
+        result["marks"] = Value::Array(marks);
+        result["version"] = json!(library::version(&path)?);
+        Ok(Json(result))
     })
     .await
 }

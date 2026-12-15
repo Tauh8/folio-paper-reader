@@ -191,6 +191,7 @@ fn routes(app: App, web: PathBuf) -> Router {
         )
         .route("/backups", post(workspace::backups))
         .route("/papers/{pid}/file", get(library::file))
+        .route("/papers/{pid}/location", get(library::location))
         .route(
             "/papers/{pid}/import",
             post(library::upload).layer(DefaultBodyLimit::max(256 * 1024 * 1024)),

@@ -71,7 +71,7 @@ import SettingsModal, { type SettingsTab } from "./SettingsModal";
 import Image from "next/image";
 import Reader from "./Reader";
 import DocumentTabs from "./DocumentTabs";
-import FileActions from "./FileActions";
+import FileActions, { FileLocation } from "./FileActions";
 import { paperAbstract } from "./paperAbstract";
 import FolderTree from "./FolderTree";
 import { useFiling } from "./useFiling";
@@ -332,6 +332,22 @@ function Workspace({
       setViewMode("table");
     }
   }
+  const revealId = useRef("");
+  function showFolder(p: Paper) {
+    const folder = p.folder ? "folder:" + p.folder : "unsorted";
+    library(folder);
+    const index = rowsFor(folder, "").findIndex((row) => row.id === p.id);
+    if (index < 0) return;
+    setListPage(Math.floor(index / perPage) + 1);
+    revealId.current = p.id;
+  }
+  // Focus the matching title once without checking it for bulk actions.
+  function revealTitle(id: string, button: HTMLButtonElement | null) {
+    if (!button || revealId.current !== id) return;
+    revealId.current = "";
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: "center", inline: "nearest" });
+  }
   function openRoadmapNode(folder: string, pid: string) {
     library("folder:" + folder);
     setViewMode("roadmap");
@@ -345,36 +361,42 @@ function Workspace({
         : [...s.stars, p.id],
     }));
   }
-  let filtered = papers.filter(
-    (p) =>
-      (view === "all" ||
-        (view === "recent" && state.visits[p.id]) ||
-        (view === "stars" && state.stars.includes(p.id)) ||
-        (view === "unsorted" && !p.folder) ||
-        view === "folder:" + p.folder ||
-        (recursive &&
-          view.startsWith("folder:") &&
-          p.folder.startsWith(view.slice(7) + " / "))) &&
-      [
-        p.title,
-        titles[p.id] || p.translatedTitle || "",
-        p.authors,
-        p.venue,
-        p.folder,
-        p.year,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase().trim()),
-  );
-  if (sort === "year") filtered = filtered.sort((a, b) => b.year - a.year);
-  else if (sort === "title")
-    filtered = filtered.sort((a, b) => a.title.localeCompare(b.title));
-  else if (view === "recent" || sort === "recent")
-    filtered = filtered.sort(
-      (a, b) =>
-        (state.visits[b.id]?.time || 0) - (state.visits[a.id]?.time || 0),
+  function rowsFor(view: View, query: string) {
+    const needle = query.toLowerCase().trim();
+    const filtered = papers.filter(
+      (p) =>
+        (view === "all" ||
+          (view === "recent" && state.visits[p.id]) ||
+          (view === "stars" && state.stars.includes(p.id)) ||
+          (view === "unsorted" && !p.folder) ||
+          view === "folder:" + p.folder ||
+          (recursive &&
+            view.startsWith("folder:") &&
+            p.folder.startsWith(view.slice(7) + " / "))) &&
+        (!needle ||
+          [
+            p.title,
+            titles[p.id] || p.translatedTitle || "",
+            p.authors,
+            p.venue,
+            p.folder,
+            p.year,
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(needle)),
     );
+    if (sort === "year") filtered.sort((a, b) => b.year - a.year);
+    else if (sort === "title")
+      filtered.sort((a, b) => a.title.localeCompare(b.title));
+    else if (view === "recent" || sort === "recent")
+      filtered.sort(
+        (a, b) =>
+          (state.visits[b.id]?.time || 0) - (state.visits[a.id]?.time || 0),
+      );
+    return filtered;
+  }
+  const filtered = rowsFor(view, query);
   const recent = papers
     .filter((p) => state.visits[p.id])
     .sort((a, b) => state.visits[b.id].time - state.visits[a.id].time);
@@ -716,15 +738,17 @@ function Workspace({
                 : "翻译标题"}
           </button>
         )}
-        <button
-          onClick={() => library(p.folder ? "folder:" + p.folder : "unsorted")}
-          title={p.folder || "未分类"}
-        >
+        <button onClick={() => showFolder(p)} title={p.folder || "未分类"}>
           <Folder />
           显示所在文件夹
         </button>
         {p.availability !== "reference" && (
-          <FileActions pid={p.id} close={() => setMenu("")} notify={notify} />
+          <FileActions
+            key={p.id}
+            pid={p.id}
+            close={() => setMenu("")}
+            notify={notify}
+          />
         )}
         {desktopStore() && (
           <>
@@ -791,6 +815,7 @@ function Workspace({
     return (
       <button
         key={p.id}
+        ref={continuing ? undefined : (element) => revealTitle(p.id, element)}
         title={p.title}
         className={
           "shelf-card" + (selected.includes(p.id) ? " filing-checked" : "")
@@ -932,6 +957,15 @@ function Workspace({
         <div className="head-right">
           {paper && (
             <>
+              {paper.availability !== "reference" && (
+                <FileLocation
+                  key={paper.id}
+                  pid={paper.id}
+                  folder={paper.folder}
+                  showFolder={() => showFolder(paper)}
+                  notify={notify}
+                />
+              )}
               {starBtn(paper)}
               <div className="reader-controls" ref={setReaderControls} />
             </>
@@ -1118,9 +1152,7 @@ function Workspace({
               key={paper.id}
               controls={readerControls}
               paper={paper}
-              showFolder={() =>
-                library(paper.folder ? "folder:" + paper.folder : "unsorted")
-              }
+              showFolder={() => showFolder(paper)}
               destination={
                 destination?.id === paper.id ? destination : undefined
               }
@@ -1648,6 +1680,7 @@ function Workspace({
                                 }
                               />
                               <button
+                                ref={(element) => revealTitle(p.id, element)}
                                 className="native-paper-title"
                                 title={
                                   titles[p.id] || p.translatedTitle || p.title

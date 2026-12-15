@@ -285,7 +285,7 @@ class Model(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def running(port=0):
+def running(port=0, *, desktop=None):
     with (
         tempfile.TemporaryDirectory() as directory,
         ThreadingHTTPServer(("127.0.0.1", 0), Model) as model,
@@ -309,6 +309,10 @@ def running(port=0):
             "FOLIO_MODEL_KEY": TOKEN,
             "FOLIO_MODEL": "test-model",
         }
+        if desktop:
+            env["READER_IMPORT_SOURCE"] = str(home / "source")
+        elif desktop is False:
+            env["READER_DESKTOP"] = "0"
         proc = subprocess.Popen([RUNTIME / "bin/folio"], env=env, cwd=directory)
         try:
             for _ in range(150):
@@ -718,6 +722,36 @@ class RustService(unittest.TestCase):
             self.request("/local-library/papers/2.pdf"), self.request(BASE + "/file")
         )
         self.assertIsInstance(self.request(BASE + "/ocr/1", {}), list)
+
+    def test_file_location(self):
+        with running(desktop=False) as (web, _):
+            with urlopen(web + BASE + "/location", timeout=5) as response:
+                self.assertEqual(
+                    json.load(response), {"desktop": None, "source": False}
+                )
+        self.request("/api/library/papers/absent/location", status=404)
+        with running(desktop=True) as (url, home):
+
+            def location():
+                with urlopen(url + BASE + "/location", timeout=5) as response:
+                    return json.load(response)
+
+            current = home / "library/papers/2.pdf"
+            source = home / "source/2.pdf"
+            # The location menu should work independently of PDF parsing.
+            current.write_bytes(b"invalid PDF")
+            source.parent.mkdir()
+            self.assertFalse(location()["source"])
+            source.write_bytes(b"source")
+            info = location()
+            self.assertIn(info["desktop"], ["Darwin", "Windows", "Linux"])
+            self.assertEqual(set(info), {"desktop", "source"})
+            self.assertTrue(info["source"])
+            source.unlink()
+            if os.name != "nt":
+                source.parent.rmdir()
+                source.parent.symlink_to(current.parent)
+                self.assertFalse(location()["source"])
 
     def test_document_integrity(self):
         path = "/api/library/papers/upload"
