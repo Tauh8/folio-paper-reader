@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Folio</title>
     <item>
-      <title>Folio 0.9.0</title>
-      <pubDate>Mon, 14 Dec 2026 10:07:28 +0000</pubDate>
-      <sparkle:version>68</sparkle:version>
-      <sparkle:shortVersionString>0.9.0</sparkle:shortVersionString>
+      <title>Folio 0.9.1</title>
+      <pubDate>Tue, 15 Dec 2026 03:31:42 +0000</pubDate>
+      <sparkle:version>69</sparkle:version>
+      <sparkle:shortVersionString>0.9.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="plain-text">页边笔记和原文通过编号和颜色对应。宽屏可随段落对照，窄屏可在底部逐条翻阅。右侧「笔记」可搜原文、筛选本页、定位和编辑。</description>
-      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v0.9.0/Folio-v0.9.0-macos-arm64.dmg" length="24732334" type="application/octet-stream" sparkle:edSignature="+QgmgvmE2oiDiqGx+zMS+jkWI+TIR2igSKeoZIRNRwVxX5GRYJxnBY6Sg80NjIglNFDZ66d0jVMN2QJlU3m4CQ=="></enclosure>
+      <description sparkle:format="plain-text">「位置」移到阅读器顶部。可在文献库中直接跳到论文所在页，也可在电脑上定位、用默认应用打开或另存当前 PDF。独立的导入源文件收在折叠菜单里。</description>
+      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v0.9.1/Folio-v0.9.1-macos-arm64.dmg" length="24720386" type="application/octet-stream" sparkle:edSignature="BdRnbsn+Qml3PJO0D+4Svt6i0JzXK4NCe/78QJDaS3hDyAyeHfLe775bIn521THeTkLzidoBYX64GhwBDOcwBg=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: pTMkVuBj6CjG2qxF3Z5DsJDkp5126A1wXnFGJ8dk18d2/MIw2i9NjjKdDzvvDVXAmyhOKIdxcxefvEGmf9k9Dg==
-length: 1267
+edSignature: rXVxmoFhtxT5TgN7eAhAwTufVKA8cO8WOkvbzSP5mEYeAXDM73LRRLANg8gCswgpw2bz5TW7oIX14aQmWsuxAQ==
+length: 1292
 -->
