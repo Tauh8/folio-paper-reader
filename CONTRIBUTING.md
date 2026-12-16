@@ -124,7 +124,8 @@ npm run test:selection:macos
 ## 依赖和演示素材
 
 - 修改 npm 或 Cargo 依赖时同步锁文件。更新 Python 依赖时编辑 `service/requirements.in`，用下方命令重建哈希锁。检查上游许可并同步[第三方说明](THIRD_PARTY_NOTICES.md)。
-- [README](README.md) 使用 `docs/media/` 中的总览、图表问答、跨栏翻译和页边笔记四份 GIF。改动演示功能时请核对相应画面和替代文字。录制使用隔离的示例库，说明是否采用预设回复，避免展示真实账号和历史记录。
+- [中文首页](README.md)和[英文首页](README.en.md)介绍核心体验与安装入口，具体步骤放在[使用指南](docs/guide.md)，故障排查放在[使用帮助](SUPPORT.md)。调整功能时请同步核对菜单名、链接和快捷键。
+- 演示素材放在 `docs/media/`。使用隔离的示例库和可公开的论文，注明演示版本、预设回复和拼接画面。请给图片写替代文字，确认手机宽度下也能看清重点，避免展示个人目录、密钥和真实对话。
 
 ~~~sh
 uv pip compile --python-version 3.12 --universal --generate-hashes --no-emit-index-url --no-header service/requirements.in -o service/requirements.txt

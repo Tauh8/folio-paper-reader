@@ -48,7 +48,7 @@ FOLIO_MODEL_KEY=
 - [research.rs](src/research.rs) 处理研究工作台的提问、历史上下文、用量和引用核验。文献范围来自用户选择。工作台只读，写入 PDF 的工具只在单篇阅读问答中按授权开放。
 - [retrieval.rs](src/retrieval.rs) 按用户选定的文献编号和问题中的页码限定候选范围，从本机页文本选出最多 20 段，每段最多 1,500 个字符。回答中的文献编号沿用用户的选择顺序。排查引用时可先比较界面的检索记录和实际 PDF 页序。
 - [search.rs](src/search.rs) 在 `state/search.sqlite3` 保存页文本和 SQLite FTS5 三元组索引。索引可由 PDF 文字层重建。阅读器的逐页 OCR 结果不会自动加入全文索引。
-- [workspace.rs](src/workspace.rs) 管理 `state/workspace.sqlite3` 和 `state/snapshots/`。测试存储和恢复操作请使用[独立数据目录](../CONTRIBUTING.md#在独立文献库里试用)，先核对需要备份的[文件范围](../README.md#数据与隐私)。
+- [workspace.rs](src/workspace.rs) 管理 `state/workspace.sqlite3` 和 `state/snapshots/`。测试存储和恢复操作请使用[独立数据目录](../CONTRIBUTING.md#在独立文献库里试用)，先核对需要备份的[文件范围](../docs/guide.md#回收备份和迁移)。
 
 ## 路线图
 

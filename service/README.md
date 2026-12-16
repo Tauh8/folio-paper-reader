@@ -21,7 +21,7 @@
 | --- | --- |
 | `library/` | 文献目录 `catalog.json`、PDF、上传文件和版面缓存 |
 | `state/originals/`、`state/cards/` | 首次批注前的原件和阅读卡片 |
-| `state/workspace.sqlite3`、`state/snapshots/` | 桌面工作区、用量记录和本机快照。快照覆盖范围见[备份说明](../README.md#数据与隐私)。 |
+| `state/workspace.sqlite3`、`state/snapshots/` | 桌面工作区、用量记录和本机快照。快照覆盖范围见[备份说明](../docs/guide.md#回收备份和迁移)。 |
 | `state/search.sqlite3` | 可重建的本机全文索引和页文本 |
 | `state/model.json`、`reader.env` | 模型配置或凭据。设置面板保存的 `model.json` 权限为 0600，优先于环境配置。 |
 
