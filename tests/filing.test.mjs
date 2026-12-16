@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { renamePaper } from "../app/desk/organize.ts";
 import { blank, libraryPapers } from "../app/desk/data.ts";
 import {
   applyFiling,
@@ -38,6 +39,52 @@ const dirs = (s, c = catalog) =>
   directories(s, c.folders, libraryPapers(s, c.papers));
 const run = (s, action) => applyFiling(s, catalog, action);
 const move = (from, to) => restructure(from, to, dirs(state), catalog.papers);
+
+test("Rename preserves provenance, metadata, visits and filing across reload and restore", () => {
+  const q = catalog.papers[1];
+  const before = {
+    ...state,
+    added: [q],
+    moved: { q: "B" },
+    metadata: { q: { authors: "Folio", year: 2026 } },
+  };
+  const raw = "   新标题 / Attention   ";
+  const after = JSON.parse(
+    JSON.stringify(renamePaper(before, q, q.title, raw)),
+  );
+  assert.deepEqual(after, {
+    ...before,
+    metadata: { q: { ...before.metadata.q, title: raw.trim() } },
+  });
+  const renamed = libraryPapers(after, catalog.papers).filter(
+    (p) => p.id === q.id,
+  );
+  assert.deepEqual(renamed, [
+    { ...q, folder: "B", authors: "Folio", year: 2026, title: raw.trim() },
+  ]);
+  assert.deepEqual(renamePaper(after, renamed[0], q.title, q.title), before);
+  assert.equal(q.title, "Test q");
+});
+
+test("Rename rejects invisible titles, stale edits and papers trashed in another window", () => {
+  const q = catalog.papers[1];
+  for (const invalid of [" ", "\u200b\u200c", "bad\u0000name"]) {
+    assert.throws(() => renamePaper(blank, q, q.title, invalid), /标题/);
+  }
+  assert.throws(
+    () => renamePaper(state, q, q.title, "second edit"),
+    /另一窗口/,
+  );
+  assert.throws(
+    () => renamePaper({ ...blank, removed: [q.id] }, q, q.title, "edit"),
+    /回收站/,
+  );
+  assert.equal(renamePaper(state, q, q.title, "Revised"), state);
+  assert.deepEqual(
+    renamePaper(state, { ...q, title: "Revised" }, q.title, q.title).metadata,
+    {},
+  );
+});
 
 test("Nested folders include implied ancestors. Moving a subtree preserves sibling prefixes, metadata and visits", () => {
   assert.deepEqual(foldersIn(["", "A / X / Y", "A", "A / X", "AB"]), [

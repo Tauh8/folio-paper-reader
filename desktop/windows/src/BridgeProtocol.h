@@ -12,6 +12,7 @@ inline constexpr wchar_t kReceiveGlobalFn[] = L"__FOLIO_DESKTOP_RECEIVE__";
 
 // Web -> Native actions
 namespace action {
+inline constexpr char kWindowNew[] = "window.new";
 inline constexpr char kWindowStartDrag[] = "window.startDrag";
 inline constexpr char kWindowToggleZoom[] = "window.toggleZoom";
 inline constexpr char kWindowToggleFullscreen[] = "window.toggleFullscreen";

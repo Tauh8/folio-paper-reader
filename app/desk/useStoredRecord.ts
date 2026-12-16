@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { readLocal, saveLocal } from "./data";
+import { refreshRecord, waitForRecord } from "./workspace";
 
 const labels = { library: "文献状态", roadmaps: "路线图" };
 
@@ -28,8 +29,11 @@ export function useStoredRecord<T extends object>(
     return () => window.removeEventListener("storage", sync);
   }, [initial, key, name, ready]);
 
-  function update(change: (previous: T) => T) {
-    function commit() {
+  function save(change: (previous: T) => T) {
+    async function commit() {
+      // Hold the Web Lock through the SQLite commit. Storage events alone
+      // can arrive after the other window has begun its next edit.
+      if (!pending.current) await refreshRecord(name);
       const previous = pending.current ?? {
         ...initial,
         ...readLocal(name, initial),
@@ -40,12 +44,16 @@ export function useStoredRecord<T extends object>(
         pending.current = null;
       } catch {
         pending.current = next;
-        notify("浏览器存储已满，" + labels[name] + "暂存于当前窗口。");
+        setValue(next);
+        throw Error("浏览器存储已满，" + labels[name] + "暂存于当前窗口。");
       }
       setValue(next);
+      await waitForRecord(name);
     }
-    if (navigator.locks) void navigator.locks.request(key, commit);
-    else commit();
+    return navigator.locks ? navigator.locks.request(key, commit) : commit();
   }
-  return [value, update] as const;
+  function update(change: (previous: T) => T) {
+    void save(change).catch((error: Error) => notify(error.message));
+  }
+  return [value, update, save] as const;
 }

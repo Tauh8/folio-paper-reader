@@ -1218,6 +1218,14 @@ html[data-desktop-platform="windows"] .native.folio .paper-switcher {
   }
 }
 @media (max-width: 600px) {
+  .folio.reading .app-header .wordmark,
+  .folio.reading .home-tab::before {
+    display: none;
+  }
+  .folio.reading .document-tabs .home-tab {
+    display: inline-flex;
+    height: 32px;
+  }
   .folio .app-header .head-right,
   .folio .reader-controls {
     gap: 1px;
@@ -1243,15 +1251,6 @@ html[data-desktop-platform="windows"] .native.folio .paper-switcher {
   }
 }
 @media (max-width: 420px) {
-  .folio.reading .wordmark {
-    width: 26px;
-    overflow: hidden;
-  }
-  .folio.reading .wordmark img {
-    flex: none;
-    max-width: none;
-    width: 74px;
-  }
   .folio .library-filters select.folder-filter {
     max-width: 80px;
   }

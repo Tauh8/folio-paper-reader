@@ -45,6 +45,9 @@ final class MenuBuilder {
         let fileMenuItem = NSMenuItem()
         let fileMenu = NSMenu(title: "文件")
 
+        let newWindow = NSMenuItem(title: "新建窗口", action: #selector(AppDelegate.menuNewWindow(_:)), keyEquivalent: "n")
+        newWindow.target = target
+        fileMenu.addItem(newWindow)
         let importItem = NSMenuItem(title: "导入 PDF…", action: #selector(AppDelegate.menuImportPdf(_:)), keyEquivalent: "o")
         importItem.target = target
         fileMenu.addItem(importItem)
@@ -123,6 +126,9 @@ final class MenuBuilder {
         windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         windowMenu.addItem(.separator())
+        let tile = NSMenuItem(title: "左右并排", action: #selector(AppDelegate.menuTileWindows(_:)), keyEquivalent: "")
+        tile.target = target
+        windowMenu.addItem(tile)
         windowMenu.addItem(withTitle: "前置全部窗口", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         windowMenuItem.submenu = windowMenu
         mainMenu.addItem(windowMenuItem)

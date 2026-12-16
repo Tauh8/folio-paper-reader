@@ -40,11 +40,13 @@ export async function bootstrap() {
   }
   store = await localApi<Workspace>("workspace", { op: "open", seed });
   const state = store;
-  for (const k of Object.keys(localStorage)) {
+  // A secondary window can open during a live write. Only the primary
+  // window is responsible for recovering interrupted writes at startup.
+  for (const k of isSecondaryWindow() ? [] : Object.keys(localStorage)) {
     if (!k.startsWith(journal)) continue;
     const name = k.slice(journal.length);
     const item = JSON.parse(localStorage.getItem(k)!);
-    if (item.epoch !== state.epoch) continue;
+    if (item?.epoch !== state.epoch) continue;
     if (item.rev === (state.revisions[name] || 0)) write(name, item.value);
     else if (JSON.stringify(item.value) === JSON.stringify(state.values[name]))
       localStorage.removeItem(k);
@@ -65,7 +67,53 @@ export async function bootstrap() {
     window.dispatchEvent(new StorageEvent("storage", { key: "whale." + name }));
   });
 }
+// Child windows have their own tab strip and reader layout. sessionStorage
+// survives a reload without creating permanent per-window workspace records.
+export function isSecondaryWindow() {
+  return (
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("window") === "secondary"
+  );
+}
+function windowKey(name: string) {
+  return (
+    (name === "open-tabs" ||
+      name.startsWith("tab.") ||
+      name.startsWith("mode.")) &&
+    isSecondaryWindow()
+  );
+}
+
+export async function refreshRecord(key: string) {
+  const state = store;
+  if (!state || pending.has(key)) return;
+  const result = await localApi<{ rev: number; value?: unknown }>("workspace", {
+    op: "read",
+    key,
+    epoch: state.epoch,
+    rev: state.revisions[key] || 0,
+  });
+  if (result.rev > (state.revisions[key] || 0) && !pending.has(key)) {
+    state.values[key] = result.value;
+    state.revisions[key] = result.rev;
+  }
+}
+
+export async function waitForRecord(key: string) {
+  await queue;
+  if (failed.has(key)) throw Error(failed.get(key));
+}
+
 export function read<T>(name: string, initial: T): T {
+  if (windowKey(name)) {
+    try {
+      return (
+        JSON.parse(sessionStorage.getItem("folio." + name) ?? "null") ?? initial
+      );
+    } catch {
+      return initial;
+    }
+  }
   if (store) return (store.values[name] as T) ?? initial;
   try {
     return (
@@ -90,6 +138,10 @@ function persist(key: string, value: unknown) {
   }
 }
 export function write(key: string, value: unknown) {
+  if (windowKey(key)) {
+    sessionStorage.setItem("folio." + key, JSON.stringify(value));
+    return;
+  }
   const state = store;
   if (!state) {
     localStorage.setItem("whale." + key, JSON.stringify(value));

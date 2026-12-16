@@ -19,6 +19,10 @@
     "windowFocused": "data-desktop-focused (true | false)"
   },
   "webToNativeActions": {
+    "window.new": {
+      "description": "Open another Folio window, optionally at a library paper.",
+      "payload": { "id": "string?" }
+    },
     "window.startDrag": {
       "description": "Begin native window drag from custom titlebar region.",
       "payload": {}
@@ -28,7 +32,7 @@
       "payload": {}
     },
     "window.toggleFullscreen": {
-      "description": "Toggle native OS fullscreen mode for the main window.",
+      "description": "Toggle native OS fullscreen mode for the calling window.",
       "payload": {}
     },
     "shell.openExternal": {

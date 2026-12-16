@@ -1,4 +1,12 @@
-import { BookOpen, Check, ChevronDown, LibraryBig, X } from "lucide-react";
+import { openReaderWindow } from "../../lib/desktop-bridge";
+import {
+  AppWindowMac,
+  BookOpen,
+  Check,
+  ChevronDown,
+  LibraryBig,
+  X,
+} from "lucide-react";
 import type { Paper } from "./data";
 import Popover from "./Popover";
 
@@ -65,6 +73,14 @@ export default function DocumentTabs({
             >
               {p.id === active && <Check />}
               <span>{p.title}</span>
+            </button>
+            <button
+              className="tab-close"
+              title="在新窗口中打开"
+              aria-label={"在新窗口中打开：" + p.title}
+              onClick={() => openReaderWindow(p.id)}
+            >
+              <AppWindowMac />
             </button>
             <button
               className="tab-close"

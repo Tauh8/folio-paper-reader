@@ -125,6 +125,20 @@ export function postDesktopMessage(
   return false;
 }
 
+/** Native windows always start at the app's own origin. The browser can
+ * choose a window or a tab according to its popup preferences. */
+export function openReaderWindow(id?: string): void {
+  if (
+    getDesktopPlatform() === "macos" &&
+    postDesktopMessage("window.new", id ? { id } : {})
+  )
+    return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("window", "secondary");
+  url.hash = id ? "read/" + encodeURIComponent(id) : "";
+  window.open(url.href, "_blank", "popup,noopener");
+}
+
 export function decodeIncomingFile(item: DesktopIncomingFile): File | null {
   if (!item?.name || !item?.base64) return null;
   try {

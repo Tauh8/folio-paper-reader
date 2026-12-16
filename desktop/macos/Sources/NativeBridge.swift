@@ -4,16 +4,14 @@ import UniformTypeIdentifiers
 import WebKit
 
 protocol NativeBridgeDelegate: AnyObject {
-    func bridgeStartWindowDrag()
-    func bridgeToggleWindowZoom()
-    func bridgeToggleFullscreen()
-    func bridgeRetryRuntime()
+    func bridgeNewWindow(paperID: String?)
+    func bridgeRetryRuntime(_ controller: MainWindowController)
     func bridgeOpenDataDirectory()
     func bridgeOpenConfigFile()
     func bridgeOpenLogsDirectory()
-    func bridgePickPdfFiles()
+    func bridgePickPdfFiles(_ controller: MainWindowController)
     @MainActor func bridgeUpdate(_ command: String, value: Bool)
-    @MainActor func bridgeWebAppDidReady()
+    @MainActor func bridgeWebAppDidReady(_ controller: MainWindowController)
 }
 
 final class NativeBridge: NSObject, WKScriptMessageHandler {
@@ -25,6 +23,7 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
 
     private var webAppReady = false
     private var queuedPdfURLs: [URL] = []
+    private var pendingCommand: String?
 
     func resetReadyState() {
         webAppReady = false
@@ -40,13 +39,22 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
 
         let payload = body["payload"] as? [String: Any] ?? [:]
 
+        guard message.frameInfo.isMainFrame,
+              let owner = webView?.window?.windowController as? MainWindowController else { return }
         switch action {
+        case "window.new":
+            let origin = message.frameInfo.securityOrigin
+            guard origin.host == "127.0.0.1", origin.protocol == "http",
+                  origin.port == webView?.url?.port else { return }
+            let id = payload["id"] as? String
+            if let id, id.range(of: #"\A[A-Za-z0-9][A-Za-z0-9_-]{0,81}\z"#, options: .regularExpression) == nil { return }
+            delegate?.bridgeNewWindow(paperID: id)
         case "window.startDrag":
-            delegate?.bridgeStartWindowDrag()
+            owner.startWindowDrag()
         case "window.toggleZoom":
-            delegate?.bridgeToggleWindowZoom()
+            owner.toggleWindowZoom()
         case "window.toggleFullscreen":
-            delegate?.bridgeToggleFullscreen()
+            owner.toggleFullscreen()
         case "shell.openExternal":
             if let raw = payload["url"] as? String,
                let url = URL(string: raw),
@@ -62,9 +70,9 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
         case "shell.openLogs":
             delegate?.bridgeOpenLogsDirectory()
         case "app.pickPdfs":
-            delegate?.bridgePickPdfFiles()
+            delegate?.bridgePickPdfFiles(owner)
         case "runtime.retry":
-            delegate?.bridgeRetryRuntime()
+            delegate?.bridgeRetryRuntime(owner)
         case "runtime.copyCommand":
             if let text = payload["text"] as? String, !text.isEmpty {
                 let pb = NSPasteboard.general
@@ -72,12 +80,17 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
                 pb.setString(text, forType: .string)
             }
         case "app.update":
-            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == "127.0.0.1",
+            guard message.frameInfo.securityOrigin.host == "127.0.0.1",
                   let command = payload["command"] as? String else { return }
             delegate?.bridgeUpdate(command, value: payload["value"] as? Bool ?? false)
         case "app.ready":
+            delegate?.bridgeWebAppDidReady(owner)
+            guard message.frameInfo.securityOrigin.host == "127.0.0.1" else { return }
             webAppReady = true
-            delegate?.bridgeWebAppDidReady()
+            if let pendingCommand {
+                self.pendingCommand = nil
+                sendCommand(pendingCommand)
+            }
             flushQueuedPdfURLs()
         default:
             break
@@ -104,6 +117,10 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
     }
 
     func sendCommand(_ name: String) {
+        guard webAppReady else {
+            pendingCommand = name
+            return
+        }
         send(event: "command", payload: ["name": name])
     }
 

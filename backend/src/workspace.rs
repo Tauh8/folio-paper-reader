@@ -139,6 +139,18 @@ fn update(app: &Runtime, v: Value) -> Result<Json<Value>> {
             )
             .optional()?;
         let rev = old.as_ref().map_or(0, |r| r.0);
+        if v["op"] == "read" {
+            // A window may have been suspended while another committed this key.
+            // Only send the potentially large value if the cached revision is stale.
+            let mut snapshot = json!({"rev":rev});
+            if Some(rev) != v["rev"].as_i64()
+                && let Some((_, raw)) = old
+            {
+                snapshot["value"] =
+                    serde_json::from_str(&raw).map_err(|_| bad("工作区记录损坏"))?;
+            }
+            return Ok(Json(snapshot));
+        }
         let value = v
             .get("value")
             .ok_or_else(|| bad("缺少保存内容"))?

@@ -1,6 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { X, UploadCloud, FileText, LoaderCircle } from "lucide-react";
+import {
+  X,
+  UploadCloud,
+  FileText,
+  LoaderCircle,
+  RotateCcw,
+} from "lucide-react";
 export function Dialog({
   title,
   className,
@@ -66,6 +72,105 @@ export function Modal({
     </Dialog>
   );
 }
+export function RenamePaperDialog({
+  title,
+  original,
+  close,
+  save,
+}: {
+  title: string;
+  original: string;
+  close: () => void;
+  save: (value: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState(title);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
+  const changed = value.trim() !== title;
+  return (
+    <Modal title="重命名文献" onClose={() => !saving && close()}>
+      <form
+        className="dialog-body filing-dialog rename-paper"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (saving || !changed || !value.trim()) return;
+          setSaving(true);
+          try {
+            await save(value);
+            close();
+          } catch (reason) {
+            setError((reason as Error).message);
+            setSaving(false);
+          }
+        }}
+      >
+        <label>
+          文献标题
+          <input
+            ref={field}
+            aria-label="文献标题"
+            aria-describedby="rename-hint"
+            value={value}
+            autoComplete="off"
+            spellCheck={false}
+            readOnly={saving}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setError("");
+            }}
+          />
+        </label>
+        <p id="rename-hint">
+          仅更改文献库标题，PDF 文件名、批注和阅读进度保持不变。
+        </p>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <div className="dialog-actions">
+          {original && title !== original && (
+            <button
+              type="button"
+              title={original}
+              className="restore-title"
+              disabled={saving || value === original}
+              onClick={() => {
+                setValue(original);
+                setError("");
+                field.current?.focus();
+              }}
+            >
+              <RotateCcw size={14} />
+              恢复原标题
+            </button>
+          )}
+          <button
+            type="button"
+            className="quiet-btn"
+            disabled={saving}
+            onClick={close}
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={saving || !value.trim() || !changed}
+          >
+            {saving ? "保存中…" : "保存"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function ImportDialog({
   folders,
   initial,

@@ -5,6 +5,31 @@ export function trash(s: LibraryState, ids: string[]) {
 export function restorePaper(s: LibraryState, id: string) {
   return { ...s, removed: s.removed.filter((x) => x !== id) };
 }
+// Titles are independent of the PDF storage key, imported metadata and annotations.
+export function renamePaper(
+  state: LibraryState,
+  paper: Pick<Paper, "id" | "title">,
+  original: string,
+  input: string,
+): LibraryState {
+  const title = input.trim();
+  if (!title || !/[^\s\p{Cf}]/u.test(title) || /\p{Cc}/u.test(title))
+    throw Error("请输入有效的文献标题。");
+  const { id } = paper;
+  if (state.removed.includes(id)) throw Error("这篇文献已移至回收站。");
+  const metadata = { ...state.metadata };
+  const fields = { ...metadata[id] };
+  const current = fields.title ?? original;
+  if (current === title) return state;
+  if (current !== paper.title)
+    throw Error("另一窗口已修改标题，请重新打开重命名。");
+  if (title === original) delete fields.title;
+  else fields.title = title;
+  if (Object.keys(fields).length) metadata[id] = fields;
+  else delete metadata[id];
+  return { ...state, metadata };
+}
+
 export function duplicatePairs(papers: Paper[]) {
   const known = new Map<string, Paper>();
   const pairs: { keep: Paper; extra: Paper; match: string }[] = [];

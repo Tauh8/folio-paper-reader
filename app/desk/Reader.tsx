@@ -131,11 +131,15 @@ export default function Reader(props: Props) {
     </main>
   );
 }
-const narrowReader = () => window.matchMedia("(max-width: 800px)").matches;
+// Match the breakpoints where controls float on top of the document.
+// Tiling windows should never bring a full-width sidebar over the PDF.
+function readerSize() {
+  if (window.matchMedia("(max-width: 800px)").matches) return "narrow";
+  return window.matchMedia("(max-width: 1100px)").matches ? "medium" : "wide";
+}
 function subscribeScreen(update: () => void) {
-  const query = window.matchMedia("(max-width: 800px)");
-  query.addEventListener("change", update);
-  return () => query.removeEventListener("change", update);
+  window.addEventListener("resize", update);
+  return () => window.removeEventListener("resize", update);
 }
 
 function PdfReader({
@@ -152,11 +156,8 @@ function PdfReader({
   onOpenRoadmap,
   onOpenPaperById,
 }: Props) {
-  const narrow = useSyncExternalStore(
-    subscribeScreen,
-    narrowReader,
-    () => false,
-  );
+  const size = useSyncExternalStore(subscribeScreen, readerSize, () => "wide");
+  const narrow = size === "narrow";
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null),
     [page, setPage] = useState(savedPage),
     [reload, setReload] = useState(0),
@@ -165,7 +166,7 @@ function PdfReader({
     readLocal("tab." + paper.id, {
       zoom: 1,
       smart: true,
-      outline: typeof window !== "undefined" && window.innerWidth > 1150,
+      outline: true,
       panel: "auto" as "auto" | "open" | "closed",
       tab: initialTab as "ask" | "translate" | "info" | "notes",
     }),
@@ -177,19 +178,33 @@ function PdfReader({
   );
   const [zoom, setZoom] = useState(session.zoom),
     [smart, setSmart] = useState(session.smart),
-    [outline, setOutline] = useState(session.outline),
-    [panel, setPanel] = useState<"auto" | "open" | "closed">(
-      initialTab === "ask" ? "open" : session.panel,
+    [wideOutline, setWideOutline] = useState(session.outline),
+    [overlayOutline, setOverlayOutline] = useState(false),
+    [widePanel, setWidePanel] = useState<typeof session.panel>(
+      initialTab === "ask" && !narrow ? "open" : session.panel,
+    ),
+    [overlayPanel, setOverlayPanel] = useState<typeof session.panel>(
+      initialTab === "ask" && narrow ? "open" : "auto",
     ),
     [tab, setTab] = useState<typeof session.tab>(
       initialTab === "ask" ? "ask" : session.tab,
     ),
     [layout, setLayout] = useState<PageStatus | null>(null);
+  const outline = size === "wide" ? wideOutline : overlayOutline;
+  const setOutline = size === "wide" ? setWideOutline : setOverlayOutline;
+  const panel = narrow ? overlayPanel : widePanel;
+  const setPanel = narrow ? setOverlayPanel : setWidePanel;
   useEffect(() => {
     try {
-      saveLocal("tab." + paper.id, { zoom, smart, outline, panel, tab });
+      saveLocal("tab." + paper.id, {
+        zoom,
+        smart,
+        outline: wideOutline,
+        panel: widePanel,
+        tab,
+      });
     } catch {}
-  }, [paper.id, zoom, smart, outline, panel, tab]);
+  }, [paper.id, zoom, smart, wideOutline, widePanel, tab]);
   const [noteHost, setNoteHost] = useState<HTMLDivElement | null>(null);
   const aside =
     mode !== "focus" && (panel === "open" || (panel === "auto" && !narrow));

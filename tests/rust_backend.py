@@ -392,6 +392,9 @@ class RustService(unittest.TestCase):
         }
         self.assertEqual(self.request(api, write)["rev"], 1)
         self.request(api, {**write, "value": "冲突"}, status=409)
+        read = {"op": "read", "epoch": state["epoch"], "key": write["key"], "rev": 0}
+        self.assertEqual(self.request(api, read), {"rev": 1, "value": "初稿"})
+        self.assertEqual(self.request(api, {**read, "rev": 1}), {"rev": 1})
         history = self.request(snapshots, {"op": "create"})
         item = next(x for x in history["items"] if x["kind"] == "manual")
         recover = {"op": "restore", "id": item["id"], "confirm": True}
@@ -405,6 +408,7 @@ class RustService(unittest.TestCase):
         recovered = self.request(api, {"op": "open", "seed": {}})
         self.assertEqual(recovered["values"], {**seed, "draft.xlj-2": "初稿"})
         self.assertNotEqual(state["epoch"], recovered["epoch"])
+        self.request(api, read, status=409)
         self.request(api, write, status=409)
         (self.home / "state/snapshots" / item["id"] / "records.json").write_bytes(
             b"corrupt"
@@ -426,9 +430,12 @@ class RustService(unittest.TestCase):
             "share": True,
         }
         self.request("/api/library/research", data, status=403)
-        self.request(api, {**pref, "rev": 1, "value": {"enabled": True, "limit": 1}})
+        # Exercise the quota independently of any usage in earlier tests.
+        self.request(api, {**pref, "rev": 1, "value": {"enabled": True}})
+        self.request("/api/library/research", {**data, "job": str(uuid4())})
+        self.request(api, {**pref, "rev": 2, "value": {"enabled": True, "limit": 1}})
         self.request("/api/library/research", data, status=429)
-        self.request(api, {**pref, "rev": 2, "value": {"enabled": True}})
+        self.request(api, {**pref, "rev": 3, "value": {"enabled": True}})
 
     def test_file_suggestions(self):
         endpoint = "/api/library/organize"

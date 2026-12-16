@@ -49,6 +49,7 @@ export function useFiling({
   select,
   library,
   update,
+  renamePaper,
   roadmaps,
   saveMaps,
   draft,
@@ -66,6 +67,7 @@ export function useFiling({
   select: (ids: string[]) => void;
   library: (v: string) => void;
   update: Update<LibraryState>;
+  renamePaper: (paper: Paper) => void;
   roadmaps: RoadmapStore;
   saveMaps: Update<RoadmapStore>;
   draft: FolderRoadmap | null;
@@ -182,9 +184,24 @@ export function useFiling({
       select([]);
       closeMenu();
     }
-    if (e.key === "F2" && path) {
-      e.preventDefault();
-      setRequest({ action: "rename", path });
+    if (e.key === "F2" && !e.repeat) {
+      const id =
+        e.target instanceof Element
+          ? e.target.closest<HTMLElement>("[data-paper-id]")?.dataset.paperId
+          : undefined;
+      const paper = id
+        ? papers.find((p) => p.id === id)
+        : picked.length === 1
+          ? picked[0]
+          : undefined;
+      if (paper) {
+        e.preventDefault();
+        closeMenu();
+        renamePaper(paper);
+      } else if (path && !picked.length) {
+        e.preventDefault();
+        setRequest({ action: "rename", path });
+      }
     }
   });
   useEffect(() => {

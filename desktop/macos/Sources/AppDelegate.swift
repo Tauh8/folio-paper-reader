@@ -3,30 +3,55 @@ import Foundation
 import UniformTypeIdentifiers
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate, NSMenuItemValidation {
     private var updates: Updates?
     private let config = AppConfig()
     private lazy var supervisor = RuntimeSupervisor(config: config)
-    private var mainWindowController: MainWindowController?
+    private var controllers: [MainWindowController] = []
+    private var runtimeURL: URL?
+    private var activeController: MainWindowController? {
+        (NSApp.keyWindow?.windowController as? MainWindowController)
+            ?? (NSApp.mainWindow?.windowController as? MainWindowController)
+            ?? controllers.last
+    }
+
+    @discardableResult
+    private func createWindow(paperID: String? = nil) -> MainWindowController {
+        let controller = MainWindowController(bridgeDelegate: self, alongside: activeController?.window, paperID: paperID)
+        controllers.append(controller)
+        controller.onClose = { [weak self, weak controller] in
+            self?.controllers.removeAll { $0 === controller }
+        }
+        controller.webHost.onMainFrameError = { [weak self, weak controller] error in
+            guard let controller else { return }
+            self?.handleWebLoadFailure(error, in: controller)
+        }
+        if let runtimeURL {
+            controller.loadReader(at: runtimeURL)
+        } else {
+            controller.waitForRuntime()
+        }
+        controller.showAndActivate()
+        return controller
+    }
+
+    private func activateReader() -> MainWindowController {
+        guard let controller = activeController else { return createWindow() }
+        controller.showAndActivate()
+        return controller
+    }
+
     private var pendingOpenURLs: [URL] = []
     private var lastRuntimePayload: [String: Any]?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MenuBuilder.buildMainMenu(target: self)
 
-        let controller = MainWindowController(bridgeDelegate: self)
-        self.mainWindowController = controller
-
-        controller.webHost.onMainFrameError = { [weak self] error in
-            self?.handleWebLoadFailure(error)
-        }
-
         supervisor.onStateChange = { [weak self] state in
             self?.handleRuntimeState(state)
         }
 
-        controller.webHost.loadSplash()
-        controller.showAndActivate()
+        let controller = createWindow()
 
         if !pendingOpenURLs.isEmpty {
             controller.webHost.bridge.enqueueOrDeliverPdfURLs(pendingOpenURLs, openFirst: true)
@@ -35,17 +60,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
 
         let updates = Updates()
         self.updates = updates
-        updates.emit = { [weak controller] state in
-            controller?.webHost.bridge.send(event: "updates", payload: state)
+        updates.emit = { [weak self] state in
+            self?.controllers.forEach { $0.webHost.bridge.send(event: "updates", payload: state) }
         }
         updates.start()
         supervisor.start()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let controller = mainWindowController {
-            controller.showAndActivate()
-            controller.webHost.bridge.enqueueOrDeliverPdfURLs(urls, openFirst: true)
+        if updates != nil {
+            activateReader().webHost.bridge.enqueueOrDeliverPdfURLs(urls, openFirst: true)
         } else {
             pendingOpenURLs.append(contentsOf: urls)
         }
@@ -53,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
-            mainWindowController?.showAndActivate()
+            _ = activateReader()
         }
         return true
     }
@@ -69,8 +93,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
     // MARK: - Runtime state handling
 
     private func handleRuntimeState(_ state: RuntimeState) {
-        guard let controller = mainWindowController else { return }
-
         switch state {
         case let .checking(headline, detail):
             let payload: [String: Any] = [
@@ -82,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
                 "setupCommand": "",
             ]
             lastRuntimePayload = payload
-            controller.webHost.bridge.send(event: "runtime-status", payload: payload)
+            controllers.filter(\.awaitingRuntime).forEach { $0.webHost.bridge.send(event: "runtime-status", payload: payload) }
 
         case let .starting(headline, detail, logs):
             let payload: [String: Any] = [
@@ -94,11 +116,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
                 "setupCommand": "",
             ]
             lastRuntimePayload = payload
-            controller.webHost.bridge.send(event: "runtime-status", payload: payload)
+            controllers.filter(\.awaitingRuntime).forEach { $0.webHost.bridge.send(event: "runtime-status", payload: payload) }
 
         case let .ready(url, _):
             lastRuntimePayload = nil
-            controller.webHost.loadApp(url: url)
+            runtimeURL = url
+            controllers.forEach { $0.loadReader(at: url) }
 
         case let .error(headline, detail, checks, logs, setupCommand):
             let payload: [String: Any] = [
@@ -110,16 +133,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
                 "setupCommand": setupCommand,
             ]
             lastRuntimePayload = payload
-            controller.webHost.bridge.send(event: "runtime-status", payload: payload)
+            controllers.filter(\.awaitingRuntime).forEach { $0.webHost.bridge.send(event: "runtime-status", payload: payload) }
         }
     }
 
-    private func handleWebLoadFailure(_ error: Error) {
-        guard let controller = mainWindowController else { return }
-        controller.webHost.loadSplash()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            guard let self else { return }
-            self.mainWindowController?.webHost.bridge.send(
+    private func handleWebLoadFailure(_ error: Error, in controller: MainWindowController) {
+        controller.waitForRuntime()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak controller] in
+            guard let controller, controller.awaitingRuntime else { return }
+            controller.webHost.bridge.send(
                 event: "runtime-status",
                 payload: [
                     "state": "error",
@@ -135,20 +157,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
 
     // MARK: - NativeBridgeDelegate
 
-    func bridgeStartWindowDrag() {
-        mainWindowController?.startWindowDrag()
+    func bridgeNewWindow(paperID: String?) {
+        createWindow(paperID: paperID)
     }
 
-    func bridgeToggleWindowZoom() {
-        mainWindowController?.toggleWindowZoom()
-    }
-
-    func bridgeToggleFullscreen() {
-        mainWindowController?.toggleFullscreen()
-    }
-
-    func bridgeRetryRuntime() {
-        mainWindowController?.webHost.loadSplash()
+    func bridgeRetryRuntime(_ controller: MainWindowController) {
+        controller.waitForRuntime()
+        runtimeURL = nil
         supervisor.start()
     }
 
@@ -186,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
         }
     }
 
-    func bridgePickPdfFiles() {
+    func bridgePickPdfFiles(_ controller: MainWindowController) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -194,12 +209,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
         panel.allowedContentTypes = [.pdf]
         panel.prompt = "导入到 Folio"
 
-        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak controller] response in
             guard response == .OK, !panel.urls.isEmpty else { return }
-            self?.mainWindowController?.webHost.bridge.enqueueOrDeliverPdfURLs(panel.urls, openFirst: true)
+            controller?.webHost.bridge.enqueueOrDeliverPdfURLs(panel.urls, openFirst: true)
         }
 
-        if let window = mainWindowController?.window {
+        if let window = controller.window {
             panel.beginSheetModal(for: window, completionHandler: finish)
         } else {
             finish(panel.runModal())
@@ -211,27 +226,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
     }
 
     @MainActor @objc func menuCheckUpdates(_ sender: Any?) {
-        mainWindowController?.showAndActivate()
+        _ = activateReader()
         updates?.act("check")
     }
 
-    @MainActor func bridgeWebAppDidReady() {
+    @MainActor func bridgeWebAppDidReady(_ controller: MainWindowController) {
         updates?.refresh()
-        guard let window = mainWindowController?.window else { return }
-        mainWindowController?.webHost.bridge.sendWindowState(
+        guard let window = controller.window else { return }
+        controller.webHost.bridge.sendWindowState(
             fullscreen: window.styleMask.contains(.fullScreen),
             focused: window.isKeyWindow
         )
-        if let lastRuntimePayload {
-            mainWindowController?.webHost.bridge.send(event: "runtime-status", payload: lastRuntimePayload)
+        if controller.awaitingRuntime, let lastRuntimePayload {
+            controller.webHost.bridge.send(event: "runtime-status", payload: lastRuntimePayload)
         }
     }
 
     // MARK: - Menu Actions
 
+    @objc func menuNewWindow(_ sender: Any?) {
+        createWindow()
+    }
+
+    // Keep the previous paper on the left, and the newly opened one on the right.
+    private var tilePair: (NSWindow, NSWindow, NSRect)? {
+        guard let front = activeController?.window, front.isVisible,
+              !front.styleMask.contains(.fullScreen), let frame = front.screen?.visibleFrame,
+              let other = NSApp.orderedWindows.first(where: {
+                  $0 !== front && $0.windowController is MainWindowController &&
+                  $0.isVisible && !$0.styleMask.contains(.fullScreen) && $0.isOnActiveSpace
+              }),
+              frame.width >= front.minSize.width + other.minSize.width + 4 else { return nil }
+        return (front, other, frame)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(menuTileWindows(_:)) || tilePair != nil
+    }
+
+    @objc func menuTileWindows(_ sender: Any?) {
+        guard let (front, other, frame) = tilePair else { return }
+        let width = floor((frame.width - 4) / 2)
+        other.setFrame(NSRect(x: frame.minX, y: frame.minY, width: width, height: frame.height), display: true)
+        front.setFrame(NSRect(x: frame.minX + width + 4, y: frame.minY, width: frame.width - width - 4, height: frame.height), display: true)
+        other.orderFront(nil)
+        front.makeKeyAndOrderFront(nil)
+    }
+
     @objc func menuOpenSettings(_ sender: Any?) {
-        mainWindowController?.showAndActivate()
-        mainWindowController?.webHost.bridge.sendCommand("open-settings")
+        activateReader().webHost.bridge.sendCommand("open-settings")
     }
 
     @objc func menuOpenDataDirectory(_ sender: Any?) {
@@ -247,17 +290,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
     }
 
     @objc func menuRestartRuntime(_ sender: Any?) {
-        mainWindowController?.webHost.loadSplash()
+        runtimeURL = nil
+        controllers.forEach { $0.waitForRuntime() }
         supervisor.restart()
     }
 
     @objc func menuImportPdf(_ sender: Any?) {
-        mainWindowController?.showAndActivate()
-        bridgePickPdfFiles()
+        bridgePickPdfFiles(activateReader())
     }
 
     @objc func menuPrint(_ sender: Any?) {
-        mainWindowController?.webHost.printCurrentPage(in: mainWindowController?.window)
+        activeController?.webHost.printCurrentPage(in: activeController?.window)
     }
 
     // AppKit consumes Command-Z as a menu equivalent before WebKit sees
@@ -267,7 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
         let fallback = {
             _ = NSApp.sendAction(Selector(redo ? "redo:" : "undo:"), to: nil, from: sender)
         }
-        guard let controller = mainWindowController, controller.window?.isKeyWindow == true else {
+        guard let controller = activeController, controller.window?.isKeyWindow == true else {
             fallback()
             return
         }
@@ -287,28 +330,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate {
     }
 
     @objc func menuFocusSearch(_ sender: Any?) {
-        mainWindowController?.showAndActivate()
-        mainWindowController?.webHost.bridge.sendCommand("focus-search")
+        activateReader().webHost.bridge.sendCommand("focus-search")
     }
 
     @objc func menuGoHome(_ sender: Any?) {
-        mainWindowController?.showAndActivate()
-        mainWindowController?.webHost.bridge.sendCommand("go-home")
+        activateReader().webHost.bridge.sendCommand("go-home")
     }
 
     @objc func menuReload(_ sender: Any?) {
-        mainWindowController?.webHost.reload()
+        activeController?.webHost.reload()
     }
 
     @objc func menuResetZoom(_ sender: Any?) {
-        mainWindowController?.webHost.adjustPageZoom(delta: nil)
+        activeController?.webHost.adjustPageZoom(delta: nil)
     }
 
     @objc func menuZoomIn(_ sender: Any?) {
-        mainWindowController?.webHost.adjustPageZoom(delta: 0.1)
+        activeController?.webHost.adjustPageZoom(delta: 0.1)
     }
 
     @objc func menuZoomOut(_ sender: Any?) {
-        mainWindowController?.webHost.adjustPageZoom(delta: -0.1)
+        activeController?.webHost.adjustPageZoom(delta: -0.1)
     }
 }

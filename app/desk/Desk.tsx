@@ -10,6 +10,8 @@ import {
 } from "react";
 import {
   LibraryBig,
+  AppWindowMac,
+  Pencil,
   FileText,
   List,
   LayoutGrid,
@@ -59,13 +61,13 @@ import samples from "./papers.json";
 import { useStoredRecord } from "./useStoredRecord";
 import { streamAI } from "./translationStream";
 import Recovery from "./Recovery";
-import { trash } from "./organize";
-import { issue, desktopStore } from "./workspace";
+import { renamePaper, trash } from "./organize";
+import { issue, desktopStore, isSecondaryWindow } from "./workspace";
 import Research, { type ResearchTab } from "./Research";
 import { useResearch } from "./useResearch";
 import Find, { type Destination } from "./Find";
 import { importPdfs } from "./pdfDocument";
-import { Modal, ImportDialog } from "./Dialogs";
+import { Modal, ImportDialog, RenamePaperDialog } from "./Dialogs";
 import { UpdateCard } from "./Updates";
 import SettingsModal, { type SettingsTab } from "./SettingsModal";
 import Image from "next/image";
@@ -91,6 +93,7 @@ import {
 } from "./roadmap";
 import {
   decodeIncomingFile,
+  openReaderWindow,
   handleTitlebarDoubleClick,
   handleTitlebarMouseDown,
   subscribeDesktopEvents,
@@ -236,7 +239,7 @@ function Workspace({
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }, [dark]);
-  const [state, updateLibrary] = useStoredRecord(
+  const [state, updateLibrary, saveLibrary] = useStoredRecord(
     "library",
     defaultState,
     ready,
@@ -251,6 +254,28 @@ function Workspace({
   const papers = libraryPapers(state, catalog?.papers ?? samples);
   const byId = new Map(papers.map((p) => [p.id, p]));
   const paper = byId.get(active);
+  const originalTitle =
+    dialog === "rename-paper" && target
+      ? (state.added.find((p) => p.id === target.id)?.title ??
+        (catalog?.papers ?? samples).find((p) => p.id === target.id)?.title ??
+        target.title)
+      : "";
+  // Opening a paper directly in a new window bypasses the in-window open()
+  // action. Log the visit once without changing its saved page.
+  const initialPaper = useRef(ready && isSecondaryWindow() ? active : "");
+  const logOpen = useEffectEvent((id: string) =>
+    updateLibrary((s) => recordVisit(s, id)),
+  );
+  useEffect(() => {
+    if (paper?.id && paper.id === initialPaper.current) {
+      initialPaper.current = "";
+      logOpen(paper.id);
+    }
+  }, [paper?.id]);
+  const windowTitle = paper?.title || "文献库";
+  useEffect(() => {
+    if (ready) document.title = windowTitle + " · Folio";
+  }, [ready, windowTitle]);
   const filing = useFiling({
     state,
     catalog: catalog ?? { papers: samples, folders: [] },
@@ -260,6 +285,7 @@ function Workspace({
     select: setSelected,
     library,
     update: updateLibrary,
+    renamePaper: (p) => begin("rename-paper", p),
     roadmaps,
     saveMaps: persistRoadmaps,
     draft: draftRoadmap,
@@ -722,6 +748,22 @@ function Workspace({
           <BookOpen />
           {p.availability === "reference" ? "查看书目信息" : "打开阅读"}
         </button>
+        <button
+          onClick={() => {
+            setMenu("");
+            openReaderWindow(p.id);
+          }}
+        >
+          <AppWindowMac />
+          在新窗口中打开
+        </button>
+        <button
+          onClick={() => begin("rename-paper", p)}
+          title="重命名文献 (F2)"
+        >
+          <Pencil />
+          重命名
+        </button>
         {(compact || titles[p.id] || p.translatedTitle) && (
           <button
             disabled={busyTitle.includes(p.id)}
@@ -815,6 +857,7 @@ function Workspace({
     return (
       <button
         key={p.id}
+        data-paper-id={p.id}
         ref={continuing ? undefined : (element) => revealTitle(p.id, element)}
         title={p.title}
         className={
@@ -955,6 +998,17 @@ function Workspace({
           }}
         />
         <div className="head-right">
+          {!paper && (
+            <button
+              className="icon-btn"
+              data-caption="新窗口"
+              title="新建窗口"
+              aria-label="新建窗口"
+              onClick={() => openReaderWindow()}
+            >
+              <AppWindowMac />
+            </button>
+          )}
           {paper && (
             <>
               {paper.availability !== "reference" && (
@@ -1646,6 +1700,7 @@ function Workspace({
                                 (rmInfo ? "has-roadmap" : "")
                               }
                               key={p.id}
+                              data-paper-id={p.id}
                               {...filing.drag(p)}
                               onClickCapture={(e) => {
                                 if (
@@ -1991,6 +2046,22 @@ function Workspace({
       )}
       {!paper && menuPaper && paperActions(menuPaper)}
       {filing.overlays}
+      {dialog === "rename-paper" && target && (
+        <RenamePaperDialog
+          key={target.id}
+          title={target.title}
+          original={originalTitle}
+          close={() => setDialog("")}
+          save={async (value) => {
+            await saveLibrary((s) =>
+              renamePaper(s, target, originalTitle, value),
+            );
+            notify(
+              value.trim() === originalTitle ? "已恢复原标题" : "已重命名文献",
+            );
+          }}
+        />
+      )}
       {dialog === "remove" && target && (
         <Modal title="移出文献库" onClose={() => setDialog("")}>
           <div className="dialog-body">

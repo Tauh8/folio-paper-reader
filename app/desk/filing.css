@@ -265,6 +265,28 @@
   gap: 12px;
   overflow-wrap: anywhere;
 }
+.folio .rename-paper #rename-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.folio .rename-paper input {
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+}
+.folio .rename-paper .restore-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  color: var(--green);
+  font-size: 13px;
+}
+.folio .rename-paper .restore-title:disabled {
+  color: var(--muted);
+  opacity: 0.55;
+}
 .folio .filing-dialog label.dest-search,
 .plan-query {
   display: flex;
