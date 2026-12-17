@@ -58,12 +58,55 @@ export function normalizedPath(value: string) {
     ? parts.join(slash)
     : "";
 }
+export const metadataKeys = [
+  "authors",
+  "venue",
+  "year",
+  "translatedTitle",
+  "doi",
+  "abstract",
+] as const;
+export type MetadataKey = (typeof metadataKeys)[number];
+export type MetadataPatch = Partial<Pick<Paper, MetadataKey>>;
+export type MetadataValue = string | number | null;
+export type MetadataDiff = {
+  id: string;
+  before: Partial<Record<MetadataKey, MetadataValue>>;
+  after: Partial<Record<MetadataKey, MetadataValue>>;
+};
+export function hasMetadata(patch?: MetadataPatch) {
+  return !!patch && metadataKeys.some((k) => patch[k] !== undefined);
+}
+export function buildMetadataDiffs(
+  updates: { id: string; patch: MetadataPatch }[],
+  overrides?: Record<string, Partial<Paper>>,
+): MetadataDiff[] {
+  const diffs: MetadataDiff[] = [];
+  for (const { id, patch } of updates) {
+    const prev = overrides?.[id];
+    const before: Partial<Record<MetadataKey, MetadataValue>> = {};
+    const after: Partial<Record<MetadataKey, MetadataValue>> = {};
+    let changed = false;
+    for (const key of metadataKeys) {
+      const value = patch[key];
+      if (value === undefined) continue;
+      const prior = (prev?.[key] ?? null) as MetadataValue;
+      if (prior === value) continue;
+      before[key] = prior;
+      after[key] = value as MetadataValue;
+      changed = true;
+    }
+    if (changed) diffs.push({ id, before, after });
+  }
+  return diffs;
+}
 export type Move = { id: string; from: string; to: string };
 export type Filing = {
   moves: Move[];
   add: string[];
   drop: string[];
   rename?: [string, string];
+  metadata?: MetadataDiff[];
 };
 export function relocate(papers: Paper[], to: string): Move[] {
   return papers
@@ -74,6 +117,7 @@ export function placement(
   moves: Move[],
   folders: string[],
   extra: string[] = [],
+  metadata?: MetadataDiff[],
 ): Filing {
   const existing = new Set(folders);
   return {
@@ -82,6 +126,7 @@ export function placement(
       (p) => !existing.has(p),
     ),
     drop: [],
+    ...(metadata?.length ? { metadata } : {}),
   };
 }
 export function restructure(
@@ -109,12 +154,21 @@ export function restructure(
   };
 }
 export function reverse(change: Filing): Filing {
-  const { moves, add, drop, rename } = change;
+  const { moves, add, drop, rename, metadata } = change;
   return {
     moves: moves.map(({ id, from, to }) => ({ id, from: to, to: from })),
     add: drop,
     drop: add,
     rename: rename ? [rename[1], rename[0]] : undefined,
+    ...(metadata?.length
+      ? {
+          metadata: metadata.map(({ id, before, after }) => ({
+            id,
+            before: after,
+            after: before,
+          })),
+        }
+      : {}),
   };
 }
 export function applyFiling(
@@ -163,12 +217,37 @@ export function applyFiling(
     for (const path of byId.values()) if (removed.has(path)) throw stale();
     for (const path of current) if (removed.has(parent(path))) throw stale();
   }
+  let metadata = state.metadata;
+  if (change.metadata?.length) {
+    const nextMeta: Record<string, Partial<Paper>> = { ...state.metadata };
+    const seenMeta = new Set<string>();
+    for (const diff of change.metadata) {
+      if (!diff.id || seenMeta.has(diff.id) || !byId.has(diff.id))
+        throw stale();
+      seenMeta.add(diff.id);
+      const fields: Record<string, unknown> = { ...nextMeta[diff.id] };
+      for (const key of metadataKeys) {
+        if (!(key in diff.after)) continue;
+        const currentVal = (fields[key] ?? null) as MetadataValue;
+        const expected = (diff.before[key] ?? null) as MetadataValue;
+        if (currentVal !== expected) throw stale();
+        const nextVal = diff.after[key];
+        if (nextVal === null || nextVal === undefined) delete fields[key];
+        else fields[key] = nextVal;
+      }
+      if (Object.keys(fields).length)
+        nextMeta[diff.id] = fields as Partial<Paper>;
+      else delete nextMeta[diff.id];
+    }
+    metadata = nextMeta;
+  }
   return {
     ...state,
     moved,
     moveOrigins,
     folders: [...current],
     hiddenFolders: [...hidden],
+    ...(metadata !== undefined ? { metadata } : {}),
   };
 }
 export function rebind(map: FolderRoadmap, [from, to]: [string, string]) {
@@ -198,7 +277,39 @@ export function rebindAll(
     }),
   );
 }
-export type Advice = { index: number; folder: string; reason: string };
+export type Advice = {
+  index: number;
+  folder: string;
+  reason: string;
+  metadata?: MetadataPatch;
+};
+function cleanMetadata(paper: Paper, raw?: MetadataPatch): MetadataPatch {
+  if (!raw || typeof raw !== "object") return {};
+  const out: MetadataPatch = {};
+  const stringField = (key: Exclude<MetadataKey, "year">, max: number) => {
+    const value = raw[key];
+    if (typeof value !== "string") return;
+    const trimmed = value.trim();
+    if (!trimmed || /\p{Cc}/u.test(trimmed)) return;
+    const clipped = trimmed.slice(0, max);
+    const current =
+      key === "authors" && paper.authors === "作者未注明"
+        ? ""
+        : (paper[key] ?? "").trim();
+    if (clipped !== current) out[key] = clipped;
+  };
+  stringField("authors", 300);
+  stringField("venue", 120);
+  stringField("translatedTitle", 240);
+  stringField("doi", 120);
+  stringField("abstract", 2400);
+  if (typeof raw.year === "number" && Number.isInteger(raw.year)) {
+    if (raw.year >= 1900 && raw.year <= 2100 && raw.year !== paper.year) {
+      out.year = raw.year;
+    }
+  }
+  return out;
+}
 export function recommendations(
   papers: Paper[],
   items: Advice[],
@@ -222,23 +333,29 @@ export function recommendations(
   }
   return papers.map((paper, i) => {
     const item = targets.get(i + 1);
-    const path =
-      item && !repeated.has(i + 1) ? normalizedPath(item.folder) : "";
+    const usable = item && !repeated.has(i + 1) ? item : undefined;
+    const path = usable ? normalizedPath(usable.folder) : "";
     const destination =
       path && (!root || within(path, root)) && (create || existing.has(path))
         ? path
         : paper.folder;
+    const metadata = usable ? cleanMetadata(paper, usable.metadata) : {};
+    const moved = destination !== paper.folder;
+    const enriched = hasMetadata(metadata);
     return {
       paper,
-      suggestion: destination === paper.folder ? "" : destination,
+      suggestion: moved ? destination : "",
       destination,
+      metadata,
       reason:
-        destination === paper.folder
+        !moved && !enriched
           ? "保留原位置"
-          : typeof item?.reason === "string"
-            ? item.reason.slice(0, 110)
-            : "",
-      checked: destination !== paper.folder,
+          : typeof usable?.reason === "string" && usable.reason.trim()
+            ? usable.reason.slice(0, 110)
+            : enriched && !moved
+              ? "补全论文元信息"
+              : "",
+      checked: moved || enriched,
     };
   });
 }

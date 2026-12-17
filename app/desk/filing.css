@@ -532,6 +532,51 @@
 .plan-dest span {
   max-width: 40%;
 }
+.plan-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+.plan-meta-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.plan-meta-field span {
+  flex: none;
+  width: 34px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.plan-meta-field input {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.plan-meta-drop {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.plan-meta-drop:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
 .plan-count,
 .auto-file .error {
   padding: 7px 22px;

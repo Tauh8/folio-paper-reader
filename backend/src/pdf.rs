@@ -179,6 +179,24 @@ pub fn sample(path: &FilePath) -> Result<String> {
         Ok(out)
     })
 }
+pub fn front_matter(path: &FilePath) -> Result<Value> {
+    open(path, |d| {
+        let mut text = d.page(1)?.text()?.plain(2800);
+        if d.len() >= 2 {
+            let p2 = d.page(2)?.text()?.plain(1000);
+            if !p2.trim().is_empty() {
+                text.push_str("\n--- Page 2 ---\n");
+                text.push_str(&p2);
+            }
+        }
+        Ok(json!({
+            "pages": d.len(),
+            "pdfTitle": clip(&d.meta("Title"), 240),
+            "pdfAuthor": clip(&d.meta("Author"), 240),
+            "excerpt": text.split_whitespace().collect::<Vec<_>>().join(" ")
+        }))
+    })
+}
 pub fn search(path: &FilePath, query: &str, cancel: &CancellationToken) -> Result<Value> {
     let query = query.trim().to_lowercase();
     if query.is_empty() || query.len() > 2048 {

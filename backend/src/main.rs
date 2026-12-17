@@ -1,5 +1,6 @@
 //! Folio desktop server. The native shell owns this one loopback listener.
 mod appearance;
+mod context;
 mod filing;
 mod harness;
 mod library;

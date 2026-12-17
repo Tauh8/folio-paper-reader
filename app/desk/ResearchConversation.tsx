@@ -121,19 +121,36 @@ export default function ResearchConversation({
                   {result?.context && (
                     <details className="research-evidence scope-report">
                       <summary>
-                        检索 {result.context.scanned} 篇 · 发给模型{" "}
-                        {result.context.sources.length} 篇相关内容
+                        范围 {result.context.scanned} 篇
+                        {(result.context.cardsUsed ?? 0) > 0 &&
+                          ` · 路线图缓存 ${result.context.cardsUsed} 篇`}
+                        {result.context.sources.length > 0 &&
+                          ` · 精读 ${result.context.sources.length} 篇 PDF`}
+                        {(result.context.compactions ?? 0) > 0 &&
+                          ` · 上下文压缩 ${result.context.compactions} 次`}
                       </summary>
                       <p className="research-muted">
-                        本机检索 {result.context.pages.toLocaleString()}{" "}
-                        页，发送标题、页码与{" "}
-                        {result.context.characters.toLocaleString()} 字正文
-                        {result.context.unavailable > 0
-                          ? "，另有 " +
-                            result.context.unavailable +
-                            " 篇没有可读正文"
+                        {(result.context.cardsUsed ?? 0) > 0
+                          ? `优先参考 ${result.context.cardsUsed} 篇路线图精读卡片`
+                          : "本机检索所选文献"}
+                        {result.context.pages > 0
+                          ? `，访问 ${result.context.pages.toLocaleString()} 页 PDF 原文`
                           : ""}
-                        。点击页码可回看。
+                        ，向模型发送{" "}
+                        {result.context.characters.toLocaleString()} 字上下文
+                        {result.context.contextWindow
+                          ? `（适配 ${Math.round(result.context.contextWindow / 1000)}K 上下文窗口${
+                              (result.context.compactions ?? 0) > 0
+                                ? `，智能压缩 ${result.context.compactions} 次`
+                                : ""
+                            }）`
+                          : ""}
+                        {result.context.unavailable > 0
+                          ? `，另有 ${result.context.unavailable} 篇没有可读正文`
+                          : ""}
+                        。
+                        {result.context.sources.length > 0 &&
+                          "点击页码可回看原文。"}
                       </p>
                       {result.context.sources.map((s) => (
                         <div key={s.id}>

@@ -1,15 +1,128 @@
-//! Local, bounded multi-document retrieval. Document numbers are fixed by the
-//! user's selection; neither search terms nor model responses can add papers.
+//! Local, model-budget-aware multi-document retrieval and scoped paper readers.
+//! Document numbers are fixed by the user's selection; neither search terms
+//! nor model responses can add papers outside the selected scope.
 use super::*;
 use regex::Regex;
+use rusqlite::OptionalExtension;
 use std::collections::{BTreeMap, BTreeSet};
 
 const CHUNK: usize = 1500;
-const LIMIT: usize = 20;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Budget {
+    pub max_passages: usize,
+    pub max_chars: usize,
+}
+
+impl Budget {
+    pub fn from_context(ctx: context::ContextBudget) -> Self {
+        Self {
+            max_passages: ctx.max_passages,
+            max_chars: ctx.retrieval_chars,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PaperMeta {
+    pub title: String,
+    pub translated_title: String,
+    pub authors: String,
+    pub venue: String,
+    pub year: Option<u64>,
+    pub abstract_text: String,
+    pub folder: String,
+}
+
+/// Merge `catalog.json` with local user overrides in `workspace.sqlite3`
+/// (`library.state.metadata` and `library.state.added`) so agents always see
+/// up-to-date titles, authors, venues, years and abstracts.
+pub fn paper_metadata(app: &Runtime, ids: &[String]) -> HashMap<String, PaperMeta> {
+    let wanted: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut map: HashMap<String, PaperMeta> = HashMap::new();
+
+    let mut ingest = |p: &Value, overwrite: bool| {
+        let id = string(p, "id");
+        if id.is_empty() || !wanted.contains(id.as_str()) {
+            return;
+        }
+        if !overwrite && map.contains_key(&id) {
+            return;
+        }
+        map.insert(
+            id,
+            PaperMeta {
+                title: clip(&string(p, "title"), 240),
+                translated_title: clip(&string(p, "translatedTitle"), 200),
+                authors: clip(&string(p, "authors"), 240),
+                venue: clip(&string(p, "venue"), 120),
+                year: p["year"].as_u64().filter(|y| *y > 0),
+                abstract_text: clip(&string(p, "abstract"), 1200),
+                folder: clip(&string(p, "folder"), 240),
+            },
+        );
+    };
+
+    if let Ok(catalog) = app.catalog()
+        && let Some(papers) = catalog["papers"].as_array()
+    {
+        for p in papers {
+            ingest(p, true);
+        }
+    }
+
+    if let Ok(conn) = workspace::db(app)
+        && let Ok(Some(raw)) = conn
+            .query_row(
+                "SELECT value FROM records WHERE name='library.state'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        && let Ok(state) = serde_json::from_str::<Value>(&raw)
+    {
+        if let Some(added) = state["added"].as_array() {
+            for p in added {
+                ingest(p, false);
+            }
+        }
+        if let Some(patches) = state["metadata"].as_object() {
+            for (id, patch) in patches {
+                if !wanted.contains(id.as_str()) {
+                    continue;
+                }
+                let entry = map.entry(id.clone()).or_default();
+                if let Some(v) = patch["title"].as_str().filter(|s| !s.trim().is_empty()) {
+                    entry.title = clip(v.trim(), 240);
+                }
+                if let Some(v) = patch["translatedTitle"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    entry.translated_title = clip(v.trim(), 200);
+                }
+                if let Some(v) = patch["authors"].as_str().filter(|s| !s.trim().is_empty()) {
+                    entry.authors = clip(v.trim(), 240);
+                }
+                if let Some(v) = patch["venue"].as_str().filter(|s| !s.trim().is_empty()) {
+                    entry.venue = clip(v.trim(), 120);
+                }
+                if let Some(y) = patch["year"].as_u64().filter(|y| *y > 0) {
+                    entry.year = Some(y);
+                }
+                if let Some(v) = patch["abstract"].as_str().filter(|s| !s.trim().is_empty()) {
+                    entry.abstract_text = clip(v.trim(), 1200);
+                }
+            }
+        }
+    }
+    map
+}
+
 pub struct Query {
     terms: Vec<(String, usize)>,
-    requested: BTreeSet<u32>,
-    docs: BTreeSet<usize>,
+    pub requested: BTreeSet<u32>,
+    pub docs: BTreeSet<usize>,
 }
 impl Query {
     pub fn new(question: &str, history: &Value, expanded: &Value) -> Self {
@@ -133,7 +246,7 @@ impl Query {
             docs,
         }
     }
-    fn score(&self, lower: &str) -> usize {
+    pub fn score(&self, lower: &str) -> usize {
         self.terms
             .iter()
             .map(|(term, w)| {
@@ -151,11 +264,11 @@ struct Hit {
     score: usize,
     text: String,
 }
-fn retain(hits: &mut Vec<Hit>, item: Hit) {
+fn retain(hits: &mut Vec<Hit>, item: Hit, limit: usize) {
     let i = hits.partition_point(|other| other.score >= item.score);
-    if i < LIMIT {
+    if i < limit {
         hits.insert(i, item);
-        hits.truncate(LIMIT);
+        hits.truncate(limit);
     }
 }
 fn rank_page(
@@ -165,6 +278,7 @@ fn rank_page(
     title_score: usize,
     page: u32,
     text: &str,
+    limit: usize,
 ) {
     let chars: Vec<_> = text.chars().collect();
     for pos in (0..chars.len()).step_by(CHUNK - 160) {
@@ -203,6 +317,7 @@ fn rank_page(
                 score,
                 text,
             },
+            limit,
         );
         if end == chars.len() {
             break;
@@ -212,22 +327,21 @@ fn rank_page(
 pub struct Material {
     pub docs: Vec<Value>,
     pub context: Value,
+    pub ledger: context::PageLedger,
 }
-pub fn gather(
+
+pub fn gather_with_budget(
     app: &Runtime,
     ids: &[String],
     query: Query,
+    budget: Budget,
+    cards: &HashMap<String, Value>,
     cancel: &CancellationToken,
     progress: impl Fn(usize),
 ) -> Result<Material> {
+    let limit = budget.max_passages.max(1);
     let mut cache = search::Pages::open(app)?;
-    let catalog = app.catalog()?;
-    let titles: HashMap<_, _> = catalog["papers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|p| (string(p, "id"), clip(&string(p, "title"), 240)))
-        .collect();
+    let meta = paper_metadata(app, ids);
     let focus: BTreeSet<_> = query
         .docs
         .iter()
@@ -246,13 +360,13 @@ pub fn gather(
             return Err(err(409, "已停止检索"));
         }
         let mut hits = vec![];
-        let weight = titles
+        let weight = meta
             .get(id)
-            .map_or(0, |t| query.score(&t.to_lowercase()) * 2);
+            .map_or(0, |m| query.score(&m.title.to_lowercase()) * 2);
         let outcome = cache.visit(app, id, cancel, |page, text| {
             pages += 1;
             if !text.trim().is_empty() {
-                rank_page(&mut hits, &query, index + 1, weight, page, &text)
+                rank_page(&mut hits, &query, index + 1, weight, page, &text, limit)
             }
         });
         if let Err(e) = outcome
@@ -270,9 +384,9 @@ pub fn gather(
                     continue;
                 }
             }
-            retain(&mut leaders, hits.remove(0));
+            retain(&mut leaders, hits.remove(0), limit);
             for hit in hits {
-                retain(&mut more, hit)
+                retain(&mut more, hit, limit)
             }
         }
         progress(index + 1);
@@ -283,18 +397,41 @@ pub fn gather(
     if leaders.is_empty() {
         return Err(bad("没有可读取的正文，请检查文件并为扫描件完成 OCR"));
     }
-    // Diversify by document before spending the remaining budget on deeper hits.
-    let quota = if ids.len() <= LIMIT { ids.len() } else { 12 };
+    // Diversify across documents first, then allocate remaining budget to deeper hits.
+    let quota = if ids.len() <= limit {
+        ids.len()
+    } else {
+        (limit * 6 / 10).max(12).min(limit)
+    };
     let mut pool = leaders.split_off(quota.min(leaders.len()));
     for hit in more {
-        retain(&mut pool, hit)
+        retain(&mut pool, hit, limit)
     }
-    leaders.extend(pool.into_iter().take(LIMIT - leaders.len()));
-    leaders.sort_by_key(|h| (h.doc, h.page, h.pos));
-    let mut by_doc: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
-    let mut characters = 0;
+    leaders.extend(pool.into_iter().take(limit.saturating_sub(leaders.len())));
+
+    // Respect the model's dynamic character budget while keeping at least the top hit.
+    let mut selected = Vec::new();
+    let mut used_chars = 0usize;
     for h in leaders {
+        let len = h.text.chars().count();
+        if !selected.is_empty() && used_chars + len > budget.max_chars {
+            continue;
+        }
+        used_chars += len;
+        selected.push(h);
+    }
+    selected.sort_by_key(|h| (h.doc, h.page, h.pos));
+
+    let mut by_doc: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
+    let mut ledger: context::PageLedger = HashMap::new();
+    let mut characters = 0;
+    for h in selected {
         characters += h.text.chars().count();
+        let entry = ledger.entry((h.doc, h.page)).or_default();
+        if !entry.is_empty() {
+            entry.push('\n');
+        }
+        entry.push_str(&h.text);
         by_doc
             .entry(h.doc)
             .or_default()
@@ -306,10 +443,175 @@ pub fn gather(
         let id = &ids[doc - 1];
         let numbers: BTreeSet<_> = passages.iter().filter_map(|v| v["page"].as_u64()).collect();
         sources.push(json!({"doc":doc,"id":id,"pages":numbers}));
-        docs.push(json!({"doc":doc,"title":titles.get(id),"pages":passages}));
+        let mut record = json!({
+            "doc": doc,
+            "title": meta.get(id).map(|m| m.title.as_str()).unwrap_or(""),
+            "pages": passages
+        });
+        if let Some(card) = cards.get(id) {
+            record["roadmapCard"] = card.clone();
+        }
+        docs.push(record);
     }
-    let context = json!({"scanned":ids.len(),"unavailable":unavailable,"pages":pages,"characters":characters,"sources":sources});
-    Ok(Material { docs, context })
+    let context = json!({
+        "scanned": ids.len(),
+        "unavailable": unavailable,
+        "pages": pages,
+        "characters": characters,
+        "sources": sources
+    });
+    Ok(Material {
+        docs,
+        context,
+        ledger,
+    })
+}
+
+/// Scoped tool helper: search selected papers (or a subset of doc indices) and
+/// return ranked page excerpts bounded by `max_hits` & `max_chars`.
+pub struct SearchOutcome {
+    pub payload: Value,
+    pub scanned_pages: usize,
+    pub unavailable: usize,
+    pub hits: Vec<(usize, u32, String)>,
+}
+
+pub fn search_scoped(
+    app: &Runtime,
+    ids: &[String],
+    query_text: &str,
+    doc_filter: Option<&[usize]>,
+    max_hits: usize,
+    max_chars: usize,
+    cancel: &CancellationToken,
+) -> Result<SearchOutcome> {
+    let limit = max_hits.clamp(1, 40);
+    let query = Query::new(query_text, &Value::Null, &Value::Null);
+    let mut cache = search::Pages::open(app)?;
+    let meta = paper_metadata(app, ids);
+
+    let targets: Vec<usize> = match doc_filter {
+        Some(list) if !list.is_empty() => {
+            let set: BTreeSet<usize> = list
+                .iter()
+                .copied()
+                .filter(|d| (1..=ids.len()).contains(d))
+                .collect();
+            if set.is_empty() {
+                return Err(bad("指定的文献编号超出当前所选范围"));
+            }
+            set.into_iter().collect()
+        }
+        _ => (1..=ids.len()).collect(),
+    };
+
+    let mut hits = Vec::new();
+    let mut scanned_pages = 0usize;
+    let mut unavailable = 0usize;
+    for doc in targets {
+        if cancel.is_cancelled() {
+            return Err(err(409, "已停止检索"));
+        }
+        let id = &ids[doc - 1];
+        let title_weight = meta
+            .get(id)
+            .map_or(0, |m| query.score(&m.title.to_lowercase()) * 2);
+        let mut doc_hits = Vec::new();
+        let outcome = cache.visit(app, id, cancel, |page, text| {
+            scanned_pages += 1;
+            if !text.trim().is_empty() {
+                rank_page(&mut doc_hits, &query, doc, title_weight, page, &text, limit);
+            }
+        });
+        if let Err(e) = outcome
+            && (e.0 >= 500 || e.0 == 409)
+        {
+            return Err(e);
+        }
+        if doc_hits.is_empty() {
+            unavailable += 1;
+            continue;
+        }
+        if !query.requested.is_empty() {
+            doc_hits.retain(|h| query.requested.contains(&h.page));
+        }
+        for h in doc_hits.into_iter().take(4) {
+            retain(&mut hits, h, limit);
+        }
+    }
+
+    let mut out_hits = Vec::new();
+    let mut kept = Vec::new();
+    let mut used = 0usize;
+    for h in hits {
+        let len = h.text.chars().count();
+        if !kept.is_empty() && used + len > max_chars {
+            break;
+        }
+        used += len;
+        let id = &ids[h.doc - 1];
+        out_hits.push(json!({
+            "doc": h.doc,
+            "title": meta.get(id).map(|m| m.title.as_str()).unwrap_or(""),
+            "page": h.page,
+            "text": h.text
+        }));
+        kept.push((h.doc, h.page, h.text));
+    }
+    Ok(SearchOutcome {
+        payload: json!({
+            "query": query_text,
+            "scannedPages": scanned_pages,
+            "hits": out_hits
+        }),
+        scanned_pages,
+        unavailable,
+        hits: kept,
+    })
+}
+
+pub type PageEntry = (usize, u32, String);
+
+/// Scoped tool helper: read specific PDF pages for one selected paper `doc` (1-based).
+pub fn read_pages_scoped(
+    app: &Runtime,
+    ids: &[String],
+    doc: usize,
+    pages: &[u32],
+    max_chars: usize,
+) -> Result<(Value, Vec<PageEntry>)> {
+    if !(1..=ids.len()).contains(&doc) {
+        return Err(bad("文献编号超出当前所选范围"));
+    }
+    let id = &ids[doc - 1];
+    let path = app.paper(id, true)?;
+    let meta = paper_metadata(app, std::slice::from_ref(id));
+    let title = meta.get(id).map(|m| m.title.as_str()).unwrap_or("");
+
+    let unique_pages: BTreeSet<u32> = pages.iter().copied().filter(|p| *p >= 1).take(6).collect();
+    if unique_pages.is_empty() {
+        return Err(bad("请提供至少一个有效页码"));
+    }
+    let per_page_cap = (max_chars / unique_pages.len()).clamp(2_000, 16_000);
+    let mut page_entries = Vec::new();
+    let mut ledger_entries = Vec::new();
+    let mut total_pages = 0u64;
+    for p in unique_pages {
+        let data = pdf::read_page(&path, p)?;
+        total_pages = data["total"].as_u64().unwrap_or(total_pages);
+        let text = clip(&string(&data, "text"), per_page_cap);
+        page_entries.push(json!({"page": p, "text": text}));
+        ledger_entries.push((doc, p, text));
+    }
+    Ok((
+        json!({
+            "doc": doc,
+            "title": title,
+            "totalPages": total_pages,
+            "pages": page_entries
+        }),
+        ledger_entries,
+    ))
 }
 
 #[cfg(test)]
@@ -336,11 +638,11 @@ mod tests {
         );
         let mut hits = vec![];
         for p in 1..=180 {
-            rank_page(&mut hits, &q, 9, 0, p, "abstract and introduction");
+            rank_page(&mut hits, &q, 9, 0, p, "abstract and introduction", 32);
         }
-        rank_page(&mut hits, &q, 1, 0, 118, "semantic search");
+        rank_page(&mut hits, &q, 1, 0, 118, "semantic search", 32);
         assert_eq!((hits[0].doc, hits[0].page), (9, 118));
-        assert_eq!(hits.len(), LIMIT);
+        assert_eq!(hits.len(), 32);
     }
     #[test]
     fn finds_terms_in_the_middle_of_a_long_page() {
@@ -353,6 +655,7 @@ mod tests {
             0,
             1,
             &format!("{}retrieval{}", "中".repeat(25000), "尾".repeat(25000)),
+            20,
         );
         assert!(hits[0].text.contains("retrieval"));
     }

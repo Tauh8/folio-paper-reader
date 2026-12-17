@@ -95,6 +95,9 @@ impl Profile {
     pub fn identity(&self) -> (&str, &str) {
         (&self.base, &self.model)
     }
+    pub fn budget(&self) -> context::ContextBudget {
+        context::ContextBudget::for_model(&self.model, &self.base)
+    }
 }
 pub async fn source(State(app): State<App>) -> Json<Value> {
     app.profile.lock().unwrap().public()
@@ -440,6 +443,45 @@ pub async fn complete(
             attempts += 1;
             tokio::time::sleep(Duration::from_millis(350 * attempts)).await;
             continue;
+        }
+        let detail = match result {
+            Ok(resp) => resp
+                .text()
+                .await
+                .unwrap_or_default()
+                .chars()
+                .take(1024)
+                .collect::<String>()
+                .to_lowercase(),
+            Err(_) => String::new(),
+        };
+        if code == 413
+            || (matches!(code, 400 | 422)
+                && [
+                    "context_length",
+                    "context length",
+                    "maximum context",
+                    "context window",
+                    "too many tokens",
+                    "token limit",
+                    "prompt is too long",
+                    "exceeds the context",
+                ]
+                .iter()
+                .any(|cue| detail.contains(cue)))
+        {
+            return Err(err(
+                502,
+                "请求超出模型上下文窗口限制，正在尝试压缩或请缩小范围后重试",
+            ));
+        }
+        if !tools.is_empty()
+            && matches!(code, 400 | 404 | 422)
+            && ["tool", "function_call", "function call", "unsupported"]
+                .iter()
+                .any(|cue| detail.contains(cue))
+        {
+            return Err(err(502, "当前模型接口不支持工具调用"));
         }
         return Err(err(
             502,

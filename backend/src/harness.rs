@@ -298,16 +298,25 @@ impl Run {
     async fn work(self: &Arc<Self>, app: &App, p: &model::Profile) -> Result<()> {
         let path = app.paper(&self.pid, true)?;
         let page = self.turn.page;
-        let context = blocking(move || pdf::read_page(&path, page)).await?;
+        let context_page = blocking(move || pdf::read_page(&path, page)).await?;
+        let mut budget = p.budget();
         let mut messages = vec![json!({"role":"system","content":format!("{SYSTEM}{DIAGRAMS}")})];
-        model::history(&mut messages, &self.turn.history, 12);
-        messages.push(json!({"role":"user","content":json!({"当前页":context,"选段":self.turn.quote,"本轮请求":self.turn.question}).to_string()}));
+        context::push_budgeted_history(
+            &mut messages,
+            &self.turn.history,
+            12,
+            budget.history_tokens,
+        );
+        let anchor_blocks = messages.len();
+        messages.push(json!({"role":"user","content":json!({"当前页":context_page,"选段":self.turn.quote,"本轮请求":self.turn.question}).to_string()}));
         let tools = self.turn.tools();
         let mut remaining = 24;
         for _ in 0..12 {
             if self.cancel.is_cancelled() {
                 return Ok(());
             }
+            context::ensure_within_budget(app, p, &mut messages, budget, anchor_blocks, 2, &|_| {})
+                .await;
             let mut first = true;
             let req = model::complete(app, p, &messages, &tools, |delta| {
                 self.tx.send_modify(|s| {
@@ -318,7 +327,38 @@ impl Run {
                     s.text.push_str(delta)
                 })
             });
-            let reply = tokio::select! {biased; _=self.cancel.cancelled()=>return Ok(()),r=req=>r?};
+            let reply = match tokio::select! {biased; _=self.cancel.cancelled()=>return Ok(()),r=req=>r}
+            {
+                Ok(reply) => reply,
+                Err(e) if e.1.contains("上下文窗口") => {
+                    budget = budget.shrink_below(
+                        context::messages_tokens(&messages),
+                        context::message_tokens(&messages[0]) + 160,
+                    );
+                    context::ensure_within_budget(
+                        app,
+                        p,
+                        &mut messages,
+                        budget,
+                        anchor_blocks,
+                        1,
+                        &|_| {},
+                    )
+                    .await;
+                    let mut retry_first = true;
+                    let retry = model::complete(app, p, &messages, &tools, |delta| {
+                        self.tx.send_modify(|s| {
+                            if retry_first && !s.text.is_empty() {
+                                s.text.push_str("\n\n")
+                            }
+                            retry_first = false;
+                            s.text.push_str(delta)
+                        })
+                    });
+                    tokio::select! {biased; _=self.cancel.cancelled()=>return Ok(()),r=retry=>r?}
+                }
+                Err(e) => return Err(e),
+            };
             if reply.calls.is_empty() {
                 return Ok(());
             }
@@ -341,10 +381,6 @@ impl Run {
                 messages.push(
                     json!({"role":"tool","tool_call_id":call.id,"content":result.to_string()}),
                 );
-            }
-            // Retain whole tool exchanges: never separate a tool reply from its call.
-            if messages.iter().map(|m| m.to_string().len()).sum::<usize>() > 600000 {
-                return Err(bad("已达到本轮阅读上限，请分段提问"));
             }
         }
         Err(bad("已达到本轮工具调用上限，请缩小问题范围"))

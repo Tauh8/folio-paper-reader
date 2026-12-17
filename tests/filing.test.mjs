@@ -4,6 +4,7 @@ import { renamePaper } from "../app/desk/organize.ts";
 import { blank, libraryPapers } from "../app/desk/data.ts";
 import {
   applyFiling,
+  buildMetadataDiffs,
   directories,
   foldersIn,
   normalizedPath,
@@ -221,4 +222,96 @@ test("Model output cannot escape a selected subtree, create a disallowed folder,
   ])
     assert.equal(normalizedPath(value), "");
   assert(!validName(" "));
+});
+
+test("AI filing can enrich paper metadata alongside or without folder moves and cleanly undo both", () => {
+  const papers = [
+    {
+      ...paper("p", "A"),
+      authors: "作者未注明",
+      venue: "",
+      year: 0,
+    },
+    {
+      ...paper("q", "A / 子"),
+      authors: "Existing Author",
+      venue: "ICML",
+      year: 2024,
+    },
+  ];
+  const rows = recommendations(
+    papers,
+    [
+      {
+        index: 1,
+        folder: "",
+        reason: "从首页补全作者、会议与年份",
+        metadata: {
+          authors: "Jacob Devlin, Ming-Wei Chang",
+          venue: "NAACL",
+          year: 2019,
+          translatedTitle: "BERT 双向预训练",
+        },
+      },
+      {
+        index: 2,
+        folder: "B",
+        reason: "归入主题并补全 DOI",
+        metadata: {
+          authors: "Existing Author",
+          year: 1400,
+          doi: "10.1234/example",
+        },
+      },
+    ],
+    "",
+    dirs(state),
+    true,
+  );
+  // Paper 1 stays in folder A, checked purely for metadata enrichment.
+  assert.equal(rows[0].destination, "A");
+  assert.equal(rows[0].checked, true);
+  assert.deepEqual(rows[0].metadata, {
+    authors: "Jacob Devlin, Ming-Wei Chang",
+    venue: "NAACL",
+    year: 2019,
+    translatedTitle: "BERT 双向预训练",
+  });
+  // Paper 2 ignores identical authors & out-of-range year, keeps DOI + move.
+  assert.equal(rows[1].destination, "B");
+  assert.deepEqual(rows[1].metadata, { doi: "10.1234/example" });
+
+  const diffs = buildMetadataDiffs(
+    rows.map((r) => ({ id: r.paper.id, patch: r.metadata })),
+    state.metadata,
+  );
+  const action = placement(
+    [{ id: "q", from: "A / 子", to: "B" }],
+    dirs(state),
+    [],
+    diffs,
+  );
+  const next = JSON.parse(JSON.stringify(run(state, action)));
+  const view = libraryPapers(next, catalog.papers);
+  assert.equal(view[0].authors, "Jacob Devlin, Ming-Wei Chang");
+  assert.equal(view[0].venue, "NAACL");
+  assert.equal(view[0].year, 2019);
+  assert.equal(view[1].folder, "B");
+  assert.equal(view[1].doi, "10.1234/example");
+  assert.equal(view[1].title, "Revised");
+
+  // Undo restores both folder location and prior metadata cleanly.
+  const reverted = run(next, reverse(action));
+  assert.deepEqual(reverted.metadata, state.metadata);
+  assert.deepEqual(paths(reverted), paths(state));
+
+  // Stale concurrent metadata edit is detected on undo.
+  const tampered = {
+    ...next,
+    metadata: {
+      ...next.metadata,
+      p: { ...next.metadata.p, authors: "Manual" },
+    },
+  };
+  assert.throws(() => run(tampered, reverse(action)), /变化/);
 });

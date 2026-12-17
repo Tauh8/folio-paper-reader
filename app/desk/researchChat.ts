@@ -13,6 +13,12 @@ export type ResearchResult = {
     pages: number;
     characters: number;
     sources: { id: string; doc: number; pages: number[] }[];
+    cardsUsed?: number;
+    pdfReadDocs?: number;
+    contextWindow?: number;
+    compactions?: number;
+    toolCalls?: number;
+    mode?: "agent" | "retrieval";
   } | null;
 };
 export type Task = {

@@ -95,16 +95,38 @@ class Model(BaseHTTPRequestHandler):
         self.requests.append(body)
         messages = body["messages"]
         system = messages[0]["content"]
-        if "文献归档助手" in system:
+        if "文献归档" in system:
             data = json.loads(messages[-1]["content"])
-            items = [
-                {"index": p["index"], "folder": "学习 / 检索", "reason": "检索评测"}
-                for p in data["papers"]
-            ]
+            items = []
+            for p in data["papers"]:
+                item = {
+                    "index": p["index"],
+                    "folder": ""
+                    if data["instruction"] == "meta-only"
+                    else "学习 / 检索",
+                    "reason": "检索评测并补全元信息"
+                    if data.get("enrichMetadata")
+                    else "检索评测",
+                }
+                if data.get("enrichMetadata"):
+                    item["metadata"] = {
+                        "authors": "Alice Smith, Bob Jones",
+                        "venue": "SIGIR",
+                        "year": 2024,
+                        "translatedTitle": "测试论文中文译名",
+                        "doi": "https://doi.org/10.1234/test.42",
+                    }
+                items.append(item)
             if data["instruction"] == "duplicate":
                 items.append(items[0])
             return self.stream_reply(
                 [{"content": json.dumps({"items": items})}], "stop", "filing"
+            )
+        if "上下文压缩器" in system:
+            return self.stream_reply(
+                [{"content": "压缩摘要：已阅读 [1] 第 1 页，保留关键方法与页码。"}],
+                "stop",
+                "compact",
             )
         if "提取关键词" in system:
             return self.stream_reply(
@@ -120,6 +142,138 @@ class Model(BaseHTTPRequestHandler):
                 else ["你上一条消息是", messages[-3]["content"]]
             )
             return self.stream_reply([{"content": s} for s in parts], "stop", query)
+        if "tools" in body and "联合研究助手" in system:
+            user_msg = next(
+                m["content"]
+                for m in messages
+                if m["role"] == "user" and m["content"].startswith("{")
+            )
+            payload = json.loads(user_msg)
+            question = payload["question"]
+            if question == "fallback-no-tools":
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(encode({"error": {"message": "tools unsupported"}}))
+                return
+            tool_msgs = [m for m in messages if m["role"] == "tool"]
+            if question == "overflow-compact" and not any(
+                "[前序阅读与对话压缩摘要]" in m.get("content", "")
+                or '"compacted":true' in m.get("content", "")
+                for m in messages
+            ):
+                if len(tool_msgs) < 3:
+                    calls = [("read_paper_pages", {"doc": 1, "pages": [1]})]
+                    raw = json.dumps(calls[0][1], ensure_ascii=False)
+                    return self.stream_reply(
+                        [
+                            {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": f"ov{len(tool_msgs)}",
+                                        "type": "function",
+                                        "function": {
+                                            "name": calls[0][0],
+                                            "arguments": raw,
+                                        },
+                                    }
+                                ]
+                            }
+                        ],
+                        "tool_calls",
+                        question,
+                    )
+                self.send_response(413)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(
+                    encode({"error": {"message": "maximum context length"}})
+                )
+                return
+            if question == "overflow-compact":
+                return self.stream_reply(
+                    [
+                        {
+                            "content": json.dumps(
+                                {
+                                    "answer": "已完成上下文压缩并继续作答 [1]。",
+                                    "evidence": [],
+                                },
+                                ensure_ascii=False,
+                            )
+                        }
+                    ],
+                    "stop",
+                    question,
+                )
+            if (
+                question == "roadmap-overview"
+                and payload.get("roadmapCardsAvailable", 0) > 0
+            ):
+                content = {
+                    "answer": "基于路线图精读缓存概述 [1]：核心方向为检索与索引。",
+                    "evidence": [],
+                }
+                return self.stream_reply(
+                    [{"content": json.dumps(content, ensure_ascii=False)}],
+                    "stop",
+                    "roadmap-overview",
+                )
+            if not tool_msgs:
+                if "第 9 篇" in question:
+                    calls = [("read_paper_pages", {"doc": 9, "pages": [2]})]
+                else:
+                    docs = [p["doc"] for p in payload.get("papers", [])]
+                    calls = [
+                        ("read_paper_pages", {"doc": d, "pages": [1]}) for d in docs[:2]
+                    ]
+                events = []
+                for i, (name, args) in enumerate(calls):
+                    raw = json.dumps(args, ensure_ascii=False)
+                    events.append(
+                        {
+                            "tool_calls": [
+                                {
+                                    "index": i,
+                                    "id": f"rc{i}",
+                                    "type": "function",
+                                    "function": {"name": name, "arguments": raw},
+                                }
+                            ]
+                        }
+                    )
+                return self.stream_reply(events, "tool_calls", question)
+            evidence = []
+            for tm in tool_msgs:
+                res = json.loads(tm["content"])
+                doc_num = res.get("doc")
+                for pg in res.get("pages", []):
+                    text = pg.get("text", "")
+                    if len(text) > 80:
+                        evidence.append(
+                            {
+                                "doc": doc_num,
+                                "page": pg["page"],
+                                "point": "本地证据",
+                                "quote": text[:72],
+                            }
+                        )
+                        break
+            evidence.append(
+                {
+                    "doc": 1,
+                    "page": 1,
+                    "quote": "fabricated passage",
+                    "point": "不存在的原文",
+                }
+            )
+            content = {"answer": "本地联合分析 [1] [2]", "evidence": evidence}
+            return self.stream_reply(
+                [{"content": json.dumps(content, ensure_ascii=False)}],
+                "stop",
+                question,
+            )
         if "tools" in body:
             query = json.loads(
                 next(m["content"] for m in reversed(messages) if m["role"] == "user")
@@ -471,6 +625,26 @@ class RustService(unittest.TestCase):
         self.request(endpoint, {**req, "includeAbstract": True})
         meta = json.loads(Model.requests[-1]["messages"][-1]["content"])["papers"][0]
         self.assertEqual(len(meta["abstract"]), 450)
+        enriched = self.request(
+            endpoint,
+            {
+                **req,
+                "instruction": "meta-only",
+                "enrichMetadata": True,
+                "papers": [{**user, "id": "xlj-2"}],
+            },
+        )
+        item = enriched["items"][0]
+        self.assertEqual(item["folder"], "")
+        self.assertEqual(item["metadata"]["authors"], "Alice Smith, Bob Jones")
+        self.assertEqual(item["metadata"]["venue"], "SIGIR")
+        self.assertEqual(item["metadata"]["year"], 2024)
+        self.assertEqual(item["metadata"]["doi"], "10.1234/test.42")
+        sent_enriched = json.loads(Model.requests[-1]["messages"][-1]["content"])[
+            "papers"
+        ][0]
+        self.assertIn("pdfFrontMatter", sent_enriched)
+        self.assertTrue(sent_enriched["pdfFrontMatter"]["excerpt"])
         self.assertEqual(catalog, self.request("/api/library/catalog"))
 
     def test_conversation(self):
@@ -588,30 +762,35 @@ class RustService(unittest.TestCase):
                     "progress": True,
                 },
             )
-            self.assertTrue(any("9 / 9" in event.get("stage", "") for event in events))
+            self.assertTrue(
+                any("精读 [9]" in event.get("stage", "") for event in events)
+            )
             context = events[-1]["result"]["context"]
             self.assertEqual(context["scanned"], 9)
             self.assertEqual(
                 context["sources"], [{"doc": 9, "pages": [2], "id": ids[8]}]
             )
             self.assertEqual(context["unavailable"], 0)
-            self.assertGreater(context["pages"], 9)
-            self.assertLessEqual(context["characters"], 30000)
-            plan = json.loads(Model.requests[-2]["messages"][-1]["content"])
-            self.assertEqual(plan, {"question": question, "previous": None})
-            docs = json.loads(Model.requests[-1]["messages"][-1]["content"])[
-                "documents"
-            ]
-            self.assertEqual(
-                context["characters"],
-                sum(len(p["text"]) for d in docs for p in d["pages"]),
-            )
-            self.assertEqual(
-                {s["id"] for s in context["sources"]}, {ids[d["doc"] - 1] for d in docs}
-            )
+            self.assertGreaterEqual(context["pages"], 1)
+            self.assertEqual(context["mode"], "agent")
+            self.assertGreaterEqual(context["contextWindow"], 16000)
+            self.assertEqual(context["toolCalls"], 1)
             self.assertIn(
                 2, next(s["pages"] for s in context["sources"] if s["doc"] == 9)
             )
+            # Verify fallback to model-budget-aware local retrieval when an
+            # upstream endpoint rejects tool calling.
+            fallback = self.request(
+                "/api/library/research",
+                {
+                    "job": str(uuid4()),
+                    "ids": ids[:2],
+                    "question": "fallback-no-tools",
+                    "share": True,
+                },
+            )
+            self.assertEqual(fallback["context"]["mode"], "retrieval")
+            self.assertGreaterEqual(fallback["context"]["pages"], 2)
         finally:
             for path in paths:
                 path.unlink(missing_ok=True)
@@ -655,6 +834,55 @@ class RustService(unittest.TestCase):
             {**data, "share": True, "ids": ["xlj-1", "xlj-1"]},
             status=422,
         )
+        # Seed a Roadmap reading card cache for xlj-2 and verify the research
+        # agent can answer high-level questions from the cached card without
+        # forcing unnecessary PDF reads.
+        card_file = self.home / "state" / "cards" / "seed-card-xlj-2.json"
+        card_file.write_text(
+            json.dumps(
+                {
+                    "paperId": "xlj-2",
+                    "title": "Sample Paper 2",
+                    "headline": "索引结构与检索优化",
+                    "methodFamily": "信息检索",
+                    "takeaway": "通过倒排列表压缩提升高并发检索吞吐。",
+                    "keyConcepts": ["inverted index", "posting lists"],
+                    "role": "core",
+                    "readPdf": True,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        try:
+            overview = self.request(
+                "/api/library/research",
+                {
+                    "job": str(uuid4()),
+                    "ids": ["xlj-2"],
+                    "question": "roadmap-overview",
+                    "share": True,
+                },
+            )
+            self.assertIn("路线图精读缓存", overview["answer"])
+            self.assertEqual(overview["context"]["cardsUsed"], 1)
+            self.assertEqual(overview["context"]["pdfReadDocs"], 0)
+            self.assertEqual(overview["context"]["toolCalls"], 0)
+            # Verify reactive context compaction recovers from a 413 context-length overflow.
+            compacted = self.request(
+                "/api/library/research",
+                {
+                    "job": str(uuid4()),
+                    "ids": ["xlj-2"],
+                    "question": "overflow-compact",
+                    "share": True,
+                },
+            )
+            self.assertIn("上下文压缩", compacted["answer"])
+            self.assertGreaterEqual(compacted["context"]["compactions"], 1)
+            self.assertLess(compacted["context"]["contextWindow"], 64000)
+        finally:
+            card_file.unlink(missing_ok=True)
 
     def test_initial_text_index(self):
         path = "/api/library/search"

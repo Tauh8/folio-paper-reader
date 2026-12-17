@@ -5,6 +5,7 @@ import {
   FolderInput,
   LoaderCircle,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import type { Paper, Source } from "./data";
@@ -14,16 +15,30 @@ import { localApi } from "./workspace";
 import {
   type Advice,
   type Filing,
+  type MetadataKey,
+  type MetadataPatch,
+  buildMetadataDiffs,
+  hasMetadata,
+  metadataKeys,
   placement,
   recommendations,
   within,
 } from "./filing";
 
-const batch = 24;
+const metaLabels: Record<MetadataKey, string> = {
+  authors: "作者",
+  venue: "来源",
+  year: "年份",
+  translatedTitle: "译名",
+  doi: "DOI",
+  abstract: "摘要",
+};
+
 type Row = ReturnType<typeof recommendations>[number];
 type Props = {
   papers: Paper[];
   folders: string[];
+  stateMetadata?: Record<string, Partial<Paper>>;
   scope: string;
   initial: string;
   source: Source;
@@ -34,6 +49,7 @@ type Props = {
 export default function AutoFile({
   papers,
   folders,
+  stateMetadata,
   scope,
   initial,
   source,
@@ -44,6 +60,7 @@ export default function AutoFile({
   const [root, setRoot] = useState(initial),
     [instruction, setInstruction] = useState(""),
     [create, enableNew] = useState(true),
+    [enrichMetadata, setEnrichMetadata] = useState(true),
     [includeAbstract, shareAbstract] = useState(false);
   const [error, fail] = useState(""),
     [busy, start] = useState(false),
@@ -52,6 +69,7 @@ export default function AutoFile({
     [limit, show] = useState(50);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
+  const batch = enrichMetadata ? 10 : 24;
   const existing = root ? folders.filter((p) => within(p, root)) : folders;
   const choices = Array.from(
     new Set([
@@ -59,21 +77,37 @@ export default function AutoFile({
       ...rows.map((row) => row.suggestion).filter(Boolean),
     ]),
   );
-  const chosen = rows.filter(
-    (r) => r.checked && r.destination !== r.paper.folder,
-  );
+  const actionable = (r: Row) =>
+    r.destination !== r.paper.folder || hasMetadata(r.metadata);
+  const chosen = rows.filter((r) => r.checked && actionable(r));
+  const chosenMoves = chosen.filter((r) => r.destination !== r.paper.folder);
+  const chosenMeta = chosen.filter((r) => hasMetadata(r.metadata));
   const plan = placement(
-    chosen.map(({ paper, destination }) => ({
+    chosenMoves.map(({ paper, destination }) => ({
       id: paper.id,
       from: paper.folder,
       to: destination,
     })),
     folders,
+    [],
+    buildMetadataDiffs(
+      chosenMeta.map(({ paper, metadata }) => ({
+        id: paper.id,
+        patch: metadata,
+      })),
+      stateMetadata,
+    ),
   );
   const filtered = rows
     .map((r, i) => ({ ...r, i }))
     .filter((r) =>
-      [r.paper.title, r.paper.folder, r.destination, r.reason]
+      [
+        r.paper.title,
+        r.paper.folder,
+        r.destination,
+        r.reason,
+        ...metadataKeys.map((k) => String(r.metadata[k] ?? "")),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -82,7 +116,34 @@ export default function AutoFile({
     setRows((prev) =>
       prev.map((row, n) => (n === i ? { ...row, ...patch } : row)),
     );
-  const grouped = filtered.filter((r) => r.destination !== r.paper.folder);
+  const updateMeta = (i: number, key: MetadataKey, raw: string) =>
+    setRows((prev) =>
+      prev.map((row, n) => {
+        if (n !== i) return row;
+        const nextMeta: MetadataPatch = { ...row.metadata };
+        const trimmed = raw.trim();
+        if (!trimmed) {
+          delete nextMeta[key];
+        } else if (key === "year") {
+          const parsed = Number(trimmed);
+          if (Number.isInteger(parsed) && parsed >= 1900 && parsed <= 2100) {
+            nextMeta.year = parsed;
+          } else {
+            delete nextMeta.year;
+          }
+        } else {
+          nextMeta[key] = trimmed;
+        }
+        const canApply =
+          row.destination !== row.paper.folder || hasMetadata(nextMeta);
+        return {
+          ...row,
+          metadata: nextMeta,
+          checked: canApply ? row.checked : false,
+        };
+      }),
+    );
+  const grouped = filtered.filter(actionable);
   const all = grouped.length > 0 && grouped.every((r) => r.checked);
   function toggleAll() {
     const ids = new Set(grouped.map((r) => r.i));
@@ -109,19 +170,35 @@ export default function AutoFile({
           {
             instruction: instruction.trim(),
             create,
-            includeAbstract,
+            enrichMetadata,
+            includeAbstract: enrichMetadata || includeAbstract,
             root,
             share: true,
             target: [source.base, source.model],
             folders: Array.from(known).slice(0, 240),
             papers: group.map(
-              ({ title, authors, venue, year, folder, abstract }) => ({
+              ({
+                id,
                 title,
                 authors,
                 venue,
                 year,
                 folder,
-                abstract: includeAbstract ? abstract?.slice(0, 450) : undefined,
+                abstract,
+                translatedTitle,
+                doi,
+              }) => ({
+                ...(enrichMetadata ? { id } : {}),
+                title,
+                authors,
+                venue,
+                year,
+                folder,
+                ...(enrichMetadata ? { translatedTitle, doi } : {}),
+                abstract:
+                  enrichMetadata || includeAbstract
+                    ? abstract?.slice(0, 450)
+                    : undefined,
               }),
             ),
           },
@@ -145,6 +222,12 @@ export default function AutoFile({
   }
   const preview = rows.length > 0 && !busy;
   const more = rows.length < papers.length;
+  const actionLabel =
+    chosenMoves.length && chosenMeta.length
+      ? `确认应用（${chosen.length} 篇）`
+      : chosenMeta.length
+        ? `确认补全 ${chosenMeta.length} 篇元信息`
+        : `确认移动 ${chosenMoves.length} 篇`;
   return (
     <Dialog
       className={"modal auto-file" + (preview ? " preview" : "")}
@@ -176,7 +259,11 @@ export default function AutoFile({
             {Math.ceil(papers.length / batch)} 批
           </strong>
           <progress value={rows.length} max={papers.length} />
-          <p>已分析 {rows.length} 篇，尚未移动文献。</p>
+          <p>
+            已分析 {rows.length} 篇
+            {enrichMetadata ? "（含 PDF 首页元信息提取）" : ""}
+            ，尚未修改文献库。
+          </p>
           <button
             className="quiet-btn"
             onClick={() => controller.current?.abort()}
@@ -194,12 +281,12 @@ export default function AutoFile({
                 disabled={!grouped.length}
                 onChange={toggleAll}
               />
-              全选可移动项
+              全选可应用项
             </label>
             <label className="plan-query">
               <Search size={15} />
               <input
-                placeholder="筛选标题、目录或理由"
+                placeholder="筛选标题、目录、元信息或理由"
                 aria-label="筛选整理建议"
                 value={query}
                 onChange={(e) => {
@@ -212,53 +299,92 @@ export default function AutoFile({
           <div className="plan-results">
             {filtered
               .slice(0, limit)
-              .map(({ paper, destination, reason, checked, i }) => (
-                <div className="plan-item" key={paper.id}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={destination === paper.folder}
-                    aria-label={"移动 " + paper.title}
-                    onChange={(e) => change(i, { checked: e.target.checked })}
-                  />
-                  <div>
-                    <strong title={paper.title}>{paper.title}</strong>
-                    <div className="plan-dest">
-                      <span title={paper.folder}>
-                        {paper.folder || "未分类"}
-                      </span>
-                      <ArrowRight size={14} />
-                      <select
-                        value={destination}
-                        aria-label={"目标文件夹 " + paper.title}
-                        onChange={(e) =>
-                          change(i, {
-                            destination: e.target.value,
-                            checked: e.target.value !== paper.folder,
-                            reason: "已手动调整",
-                          })
-                        }
-                      >
-                        <option value={paper.folder}>
-                          原位置 · {paper.folder || "未分类"}
-                        </option>
-                        {choices
-                          .filter(
-                            (f) =>
-                              f !== paper.folder && (!root || within(f, root)),
-                          )
-                          .map((f) => (
-                            <option key={f} value={f}>
-                              {folders.includes(f) ? "" : "新建 · "}
-                              {f}
-                            </option>
+              .map(({ paper, destination, metadata, reason, checked, i }) => {
+                const metaEntries = metadataKeys.filter(
+                  (k) => metadata[k] !== undefined,
+                );
+                const canCheck =
+                  destination !== paper.folder || metaEntries.length > 0;
+                return (
+                  <div className="plan-item" key={paper.id}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={!canCheck}
+                      aria-label={"应用建议 " + paper.title}
+                      onChange={(e) => change(i, { checked: e.target.checked })}
+                    />
+                    <div>
+                      <strong title={paper.title}>{paper.title}</strong>
+                      <div className="plan-dest">
+                        <span title={paper.folder}>
+                          {paper.folder || "未分类"}
+                        </span>
+                        <ArrowRight size={14} />
+                        <select
+                          value={destination}
+                          aria-label={"目标文件夹 " + paper.title}
+                          onChange={(e) =>
+                            change(i, {
+                              destination: e.target.value,
+                              checked:
+                                e.target.value !== paper.folder ||
+                                metaEntries.length > 0,
+                              reason:
+                                e.target.value !== paper.folder
+                                  ? "已手动调整"
+                                  : reason,
+                            })
+                          }
+                        >
+                          <option value={paper.folder}>
+                            原位置 · {paper.folder || "未分类"}
+                          </option>
+                          {choices
+                            .filter(
+                              (f) =>
+                                f !== paper.folder &&
+                                (!root || within(f, root)),
+                            )
+                            .map((f) => (
+                              <option key={f} value={f}>
+                                {folders.includes(f) ? "" : "新建 · "}
+                                {f}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      {metaEntries.length > 0 && (
+                        <div className="plan-meta" aria-label="补全元信息">
+                          {metaEntries.map((key) => (
+                            <label key={key} className="plan-meta-field">
+                              <span>{metaLabels[key]}</span>
+                              <input
+                                type="text"
+                                defaultValue={String(metadata[key] ?? "")}
+                                aria-label={`${metaLabels[key]} ${paper.title}`}
+                                onBlur={(e) =>
+                                  updateMeta(i, key, e.target.value)
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="plan-meta-drop"
+                                title={`忽略此项${metaLabels[key]}`}
+                                aria-label={`忽略${metaLabels[key]}`}
+                                onClick={() => updateMeta(i, key, "")}
+                              >
+                                <X size={12} />
+                              </button>
+                            </label>
                           ))}
-                      </select>
+                        </div>
+                      )}
+                      <small>{reason}</small>
                     </div>
-                    <small>{reason}</small>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             {!filtered.length && <p>没有匹配的建议</p>}
             {limit < filtered.length && (
               <button className="quiet-btn" onClick={() => show(limit + 50)}>
@@ -267,7 +393,10 @@ export default function AutoFile({
             )}
           </div>
           <div className="plan-count">
-            已选 {chosen.length} 篇 · 新建 {plan.add.length} 个文件夹
+            已选 {chosen.length} 篇
+            {chosenMoves.length > 0 && ` · 移动 ${chosenMoves.length} 篇`}
+            {chosenMeta.length > 0 && ` · 补全 ${chosenMeta.length} 篇元信息`}
+            {plan.add.length > 0 && ` · 新建 ${plan.add.length} 个文件夹`}
             {more && " · 其余 " + (papers.length - rows.length) + " 篇尚未分析"}
           </div>
         </>
@@ -280,18 +409,21 @@ export default function AutoFile({
               rows={3}
               maxLength={1200}
               value={instruction}
-              placeholder="例如，把检索和排序分开，综述单独放，拿不准的留在原处。"
+              placeholder="例如，按研究主题归类并补全缺失的作者、会议和年份；综述单独放，拿不准的留在原处。"
               onChange={(e) => setInstruction(e.target.value)}
             />
           </label>
           <div className="plan-examples">
-            {["按研究主题归类", "按年份和会议分层", "综述单独归档"].map(
-              (text) => (
-                <button key={text} onClick={() => setInstruction(text)}>
-                  {text}
-                </button>
-              ),
-            )}
+            {[
+              "按研究主题归类并补全作者和会议",
+              "仅补全缺失的作者、会议、年份和译名",
+              "按年份和会议分层",
+              "综述单独归档",
+            ].map((text) => (
+              <button key={text} onClick={() => setInstruction(text)}>
+                {text}
+              </button>
+            ))}
           </div>
           <label>
             整理到
@@ -313,17 +445,38 @@ export default function AutoFile({
           <label>
             <input
               type="checkbox"
-              checked={includeAbstract}
-              onChange={(e) => shareAbstract(e.target.checked)}
+              checked={enrichMetadata}
+              onChange={(e) => setEnrichMetadata(e.target.checked)}
             />{" "}
-            使用已有摘要（每篇最多 450 字符）
+            阅读论文首页内容以补全缺失元信息（作者、会议/期刊、年份、译名、DOI、摘要）
           </label>
+          {!enrichMetadata && (
+            <label>
+              <input
+                type="checkbox"
+                checked={includeAbstract}
+                onChange={(e) => shareAbstract(e.target.checked)}
+              />{" "}
+              使用已有摘要（每篇最多 450 字符）
+            </label>
+          )}
           <p>
-            生成时向所选模型发送整理要求、目录名称和这 {papers.length}{" "}
-            篇的标题、作者、年份及期刊或会议
-            {includeAbstract ? "和摘要节选" : ""}。共{" "}
-            {Math.ceil(papers.length / batch)} 批，可能计费。PDF
-            留在本机，确认后才更新文献库中的位置。
+            {enrichMetadata ? (
+              <>
+                生成时会在本机提取这 {papers.length}{" "}
+                篇论文的首页文字与书目信息（若有路线图精读缓存一并参考），连同整理要求和目录名发送给所选模型，用于分类并补全元信息。共{" "}
+                {Math.ceil(papers.length / batch)} 批，可能计费。原始 PDF
+                文件留在本机，确认后才更新文献库。
+              </>
+            ) : (
+              <>
+                生成时向所选模型发送整理要求、目录名称和这 {papers.length}{" "}
+                篇的标题、作者、年份及期刊或会议
+                {includeAbstract ? "和摘要节选" : ""}。共{" "}
+                {Math.ceil(papers.length / batch)} 批，可能计费。PDF
+                留在本机，确认后才更新文献库中的位置。
+              </>
+            )}
             {existing.length > 240 &&
               " 每批最多参考 240 个目标目录，建议缩小范围。"}
           </p>
@@ -364,8 +517,12 @@ export default function AutoFile({
               disabled={!chosen.length}
               onClick={() => apply(plan)}
             >
-              <FolderInput size={16} />
-              确认移动 {chosen.length} 篇
+              {chosenMoves.length ? (
+                <FolderInput size={16} />
+              ) : (
+                <Sparkles size={16} />
+              )}
+              {actionLabel}
             </button>
           ) : (
             <button
@@ -373,7 +530,7 @@ export default function AutoFile({
               disabled={
                 !instruction.trim() ||
                 !papers.length ||
-                (!create && !existing.length)
+                (!create && !existing.length && !enrichMetadata)
               }
               onClick={() => void suggest()}
             >

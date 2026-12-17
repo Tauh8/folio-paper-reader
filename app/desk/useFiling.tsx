@@ -139,6 +139,7 @@ export function useFiling({
         );
         if (dest !== undefined) open(dest);
         else select([]);
+        const metaCount = plan.metadata?.length ?? 0;
         notify(
           back
             ? "已撤销整理"
@@ -146,9 +147,13 @@ export function useFiling({
               ? "文件夹已更新"
               : plan.drop.length
                 ? "已删除文件夹，文献已保留"
-                : plan.moves.length
-                  ? "已移动 " + plan.moves.length + " 篇文献"
-                  : "已新建文件夹",
+                : plan.moves.length && metaCount
+                  ? `已移动 ${plan.moves.length} 篇文献并补全 ${metaCount} 篇元信息`
+                  : plan.moves.length
+                    ? "已移动 " + plan.moves.length + " 篇文献"
+                    : metaCount
+                      ? `已补全 ${metaCount} 篇文献元信息`
+                      : "已新建文件夹",
         );
         return next;
       } catch (e) {
@@ -312,6 +317,7 @@ export function useFiling({
             scope={ai.scope}
             initial={ai.root}
             folders={folders}
+            stateMetadata={state.metadata}
             source={source}
             close={() => setAI(null)}
             settings={() => {

@@ -55,8 +55,133 @@ async fn card(app: &App, p: &model::Profile, paper: &Value) -> Result<(Value, bo
     data["title"] = paper["title"].clone();
     data["year"] = paper["year"].clone();
     data["readPdf"] = json!(!excerpt.trim().is_empty());
+    if let Some(ver) = version {
+        data["pdfVersion"] = json!(ver);
+    }
     let _ = atomic(&cache, data.to_string().as_bytes());
     Ok((data, false))
+}
+
+/// Load cached Roadmap reading cards for the requested paper IDs from both
+/// `state/cards/*` and saved `roadmaps` records in `workspace.sqlite3`.
+/// Never fails if caches are missing or partially corrupted.
+pub fn cached_cards(app: &Runtime, ids: &[String]) -> HashMap<String, Value> {
+    let wanted: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+    if wanted.is_empty() {
+        return HashMap::new();
+    }
+    let versions: HashMap<&str, String> = ids
+        .iter()
+        .filter_map(|id| {
+            let path = app.paper(id, true).ok()?;
+            let ver = library::version(&path).ok()?;
+            Some((id.as_str(), ver))
+        })
+        .collect();
+    // (exact_version_match, mtime_nanos, card_json)
+    let mut best: HashMap<String, (bool, u128, Value)> = HashMap::new();
+
+    if let Ok(entries) = fs::read_dir(app.state.join("cards")) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_symlink() || !path.is_file() {
+                continue;
+            }
+            let Ok(raw) = fs::read(&path) else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_slice::<Value>(&raw) else {
+                continue;
+            };
+            let pid = string(&v, "paperId");
+            if pid.is_empty() || !wanted.contains(pid.as_str()) {
+                continue;
+            }
+            let headline = string(&v, "headline");
+            let takeaway = string(&v, "takeaway");
+            if headline.is_empty() && takeaway.is_empty() {
+                continue;
+            }
+            let exact = v["pdfVersion"]
+                .as_str()
+                .is_some_and(|cv| versions.get(pid.as_str()).is_some_and(|cur| cur == cv));
+            let mtime = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            let card = json!({
+                "headline": clip(&headline, 160),
+                "methodFamily": clip(&string(&v, "methodFamily"), 80),
+                "takeaway": clip(&takeaway, 420),
+                "keyConcepts": v["keyConcepts"].as_array().map(|a| {
+                    a.iter().filter_map(Value::as_str).take(8).map(|s| clip(s, 48)).collect::<Vec<_>>()
+                }).unwrap_or_default(),
+                "role": clip(&string(&v, "role"), 32),
+                "priority": clip(&string(&v, "priority"), 32),
+                "readPdf": v["readPdf"] == true,
+                "source": "roadmap_card_cache"
+            });
+            let replace = match best.get(&pid) {
+                None => true,
+                Some((prev_exact, prev_mtime, _)) => {
+                    (exact && !*prev_exact) || (exact == *prev_exact && mtime >= *prev_mtime)
+                }
+            };
+            if replace {
+                best.insert(pid, (exact, mtime, card));
+            }
+        }
+    }
+
+    // Supplement any remaining papers from saved Roadmap nodes in workspace.sqlite3.
+    if best.len() < wanted.len()
+        && let Ok(conn) = workspace::db(app)
+        && let Ok(raw) =
+            conn.query_row("SELECT value FROM records WHERE name='roadmaps'", [], |r| {
+                r.get::<_, String>(0)
+            })
+        && let Ok(Value::Object(maps)) = serde_json::from_str::<Value>(&raw)
+    {
+        for roadmap in maps.values() {
+            let Some(nodes) = roadmap["nodes"].as_array() else {
+                continue;
+            };
+            for node in nodes {
+                let pid = string(node, "paperId");
+                if pid.is_empty() || !wanted.contains(pid.as_str()) || best.contains_key(&pid) {
+                    continue;
+                }
+                let headline = string(node, "headline");
+                let takeaway = string(node, "takeaway");
+                if headline.is_empty() && takeaway.is_empty() {
+                    continue;
+                }
+                best.insert(
+                    pid,
+                    (
+                        false,
+                        0,
+                        json!({
+                            "headline": clip(&headline, 160),
+                            "methodFamily": clip(&string(node, "methodFamily"), 80),
+                            "takeaway": clip(&takeaway, 420),
+                            "keyConcepts": node["keyConcepts"].as_array().map(|a| {
+                                a.iter().filter_map(Value::as_str).take(8).map(|s| clip(s, 48)).collect::<Vec<_>>()
+                            }).unwrap_or_default(),
+                            "role": clip(&string(node, "role"), 32),
+                            "priority": clip(&string(node, "priority"), 32),
+                            "readPdf": node["readPdf"] == true,
+                            "source": "roadmap_node"
+                        }),
+                    ),
+                );
+            }
+        }
+    }
+
+    best.into_iter().map(|(k, (_, _, v))| (k, v)).collect()
 }
 type Feed = mpsc::UnboundedSender<Value>;
 async fn pipeline(app: &App, p: &model::Profile, v: &Value, job: Uuid, tx: &Feed) -> Result<Value> {
