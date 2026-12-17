@@ -1,77 +1,97 @@
 <h1 align="center"><img src="public/favicon.svg" width="34" alt=""> Folio</h1>
 
-<p align="center"><strong>读论文，问 AI，点页码回到原文。</strong></p>
+<p align="center"><strong>读论文，本该如此丝滑。</strong></p>
 
-<p align="center">本地优先的开源论文阅读器，支持 macOS 和本机 Web。<br>并排读两篇 PDF，翻译跨页长句，把笔记写在段落旁。</p>
+<p align="center">
+  基于 Swift、Rust 与 PDFium 打造的原生开源论文阅读器。<br>
+  专为双栏论文精准划词与流畅精读设计，集成 AI 文献管理、多 Agent 研究路线图与支持页码级溯源的科研问答。
+</p>
+
+<p align="center">
+  <a href="https://github.com/Tauh8/folio-paper-reader/releases/latest"><img src="https://img.shields.io/github/v/release/Tauh8/folio-paper-reader?label=macOS&color=0f6b54" alt="最新版本"></a>
+  <a href="https://github.com/Tauh8/folio-paper-reader/actions/workflows/check.yml"><img src="https://github.com/Tauh8/folio-paper-reader/actions/workflows/check.yml/badge.svg?branch=main" alt="Folio checks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569.svg" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/Native-Swift%20%C2%B7%20Rust%20%C2%B7%20PDFium-1e293b.svg" alt="Swift · Rust · PDFium">
+</p>
 
 <p align="center">
   <a href="https://github.com/Tauh8/folio-paper-reader/releases/latest"><strong>下载 macOS 版</strong></a> ·
+  <a href="#开始使用">快速上手</a> ·
   <a href="docs/guide.md">使用指南</a> ·
   <a href="CHANGELOG.md">更新记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
-![Folio 在左侧展示 BERT 论文第 3 页的图 1，右侧用流程图回答微调问题，并给出可点击的页码](docs/media/folio-reader.png)
+---
 
-> **BERT 微调时，只训练新加的输出层吗？**
->
-> 打开 [BERT 示例论文](public/papers/bert.pdf)，对照第 1 页摘要和第 3 页图 1。摘要说只需新增一个输出层，图注还告诉我们，微调时所有参数都会更新。[跟着试一遍 →](docs/guide.md#跟着-bert-试一遍)
+## 原生丝滑的阅读手感
 
-截图取自 Folio 0.10.0 示例库，问答使用预设回复。[示例论文来源与许可](THIRD_PARTY_NOTICES.md)
+大多数论文工具要么轻快却不懂学术排版，要么功能繁杂却卡顿掉帧。Folio 在底层交互上持续打磨，让每一次翻页、划词、缩放与提问都不打断阅读心流：
+
+- **原生轻快架构**：macOS 客户端采用 Swift + AppKit + WKWebView 原生外壳，内置独立 Rust 后端与 PDFium 字符级引擎，安装即读。
+- **双栏与跨页精准划词**：自动识别学术双栏阅读顺序，过滤插图标签、处理跨行连字符并按印刷行绘制统一色带。
+- **丝滑翻译与反查定位**：选段即时流式翻译（支持自动译与按需译切换），并支持由译文反查原文定位。
+- **克制且自适应的阅读空间**：支持全库与文内检索（`⇧⌘F` / `⌘F`）、专注模式（`F`）、深浅界面切换（PDF 保持原色），并内置增量写回标准 PDF 的批注、页边记录、100 步撤销重做与独立多窗口阅读。
+
+![Folio 流畅阅读界面：双栏论文精读、批注高亮、自适应底部笔记条与多视图对照](docs/media/folio-windows.png)
+
+## AI 科研问答与研究工作台
+
+Folio 将单篇精读与跨文献研究统一到本地工作流中，所有 AI 回答均附带**可定位原文的精确页码引证**，点击即可直达对应段落核验。
+
+- **单篇伴读问答与交互式流程图**：阅读助手基于工具调用实时检索当前论文，支持 Markdown、KaTeX 数学公式与交互式流程图（悬停追踪节点上下游、点击锁定路径、独立画布拖拽与缩放）。在明确授权后，助手可直接将摘要与结论写入页内批注。[查看单篇问答与流程图](docs/guide.md#提问和查看流程图)
+- **整文件夹研究工作台**：基于本机 SQLite FTS5 全文索引与受限工具调用 Agent，可直接针对多篇论文或整个文件夹（单次最高可选 10,000 篇）进行连续对话与方法、数据集、指标的横向对比。按所选模型的最大上下文窗口自适应规划预算，并在多轮深读接近上限时自动执行**多层上下文压缩**（结构化微压缩 + 语义滚动压缩）；若范围内已有 **Roadmap 精读卡片缓存**，推荐优先复用精读缓存快速把握脉络与筛选候选，需核对细节或按用户要求查看指定页码时再调用检索与读页工具深入访问 PDF 原文。回答下方透明呈现缓存复用、PDF 查阅页码与上下文压缩状态，所有原文引证均可点击回溯核验。[查看研究工作台](docs/guide.md#全文检索和文件夹问答)
+
+## 多 Agent 研究路线图
+
+面对数十上百篇文献的陌生课题，Folio 可直接基于文件夹启动多 Agent 并发精读管线（[研究路线图](docs/guide.md#研究路线图)）：
+
+- 并发读文件夹内的本地 PDF 并沉淀持久化阅读卡片缓存，规划两级专题结构，生成可拖拽、可渐进展开的交互式知识脉络画布。
+- 点击任意节点即可定位关联论文并直接打开阅读；认可路线图仅建立无损映射，不改动原有文件夹结构。
+
+## AI 文献管理与外部 Agent 联动
+
+- **可审阅的 AI 智能整理与元信息补全**：选中多篇论文、检索结果或当前目录，输入自然语言规则，Folio 不仅给出分类与新建目录建议，还能在本机提取论文首页内容（并参考已有路线图精读缓存），自动补全缺失的**作者、期刊/会议、年份、中文译名、DOI 与摘要**。所有目录移动与元信息更新均支持逐篇筛选、行内编辑或取消勾选，确认后统一生效并支持一键撤销。[查看整理文献](docs/guide.md#整理文献)
+- **外部 AI Agent Skill（`folio-paper-manager`）**：内置标准 [SKILL.md](skills/folio-paper-manager/SKILL.md) 与本机 HTTP 接口，支持外部 AI Agent 导入 PDF、自动拉取元数据、去重并批量整理目录，窗口切回即可实时同步。[了解外部工具接入](docs/guide.md#使用外部-ai-工具整理文献)
+- **完备的本地文献治理**：支持多选拖拽、按 `F2` 仅重命名库内标题、重复文献合并、回收站、定时自动快照备份与校验恢复，以及 Markdown 笔记与 BibTeX 书目导出。
 
 ## 开始使用
 
-在 Mac 上，从 [GitHub Releases](https://github.com/Tauh8/folio-paper-reader/releases/latest) 下载 DMG。需要 macOS 13 或更高版本。Apple Silicon 选 `arm64`，Intel 选 `x86_64`。安装包使用本地签名，尚未经 Apple 公证。请先[核对安装包](SUPPORT.md#核对安装包)，再将 Folio 拖入「应用程序」。
+| 平台 | 当前状态 | 入口 |
+| :--- | :--- | :--- |
+| **macOS 13+**（Apple Silicon / Intel） | 正式发布 | 下载 [GitHub Releases](https://github.com/Tauh8/folio-paper-reader/releases/latest) 独立 DMG，内置 Sparkle 签名自动更新 |
+| **Windows 原生版** | 开发骨架 | 参见 [Win32 与 WebView2 工程进度](desktop/windows/README.md)，欢迎参与贡献 |
 
-导入一篇 PDF 后就能离线阅读、搜索和批注。需要翻译或问答时，按 `⌘,` 打开「模型与翻译」，[连接模型](docs/guide.md#连接模型)。支持 DeepSeek、OpenAI、Claude、Gemini、通义千问、Kimi、智谱和自定义兼容接口。
+### 安装与配置模型
 
-## 阅读一篇论文
-
-### 把摘要和图表放在一起看
-
-在文献库右键另一篇论文，选「在新窗口中打开」。在 Mac 上点「窗口 → 左右并排」，两边可以独立翻页、缩放。按 ⌘N 还能再开一个窗口。[查看多窗口用法](docs/guide.md#多窗口对照阅读)
-
-同一篇也可以开两次。下图将两个阅读视图并排展示，左边保留摘要和笔记，右边打开图 1。
-
-![两个 Folio 阅读视图并排展示，左侧是摘要和第二条旁注，右侧停在图 1](docs/media/folio-windows.png)
-
-### 读到哪，记到哪
-
-- **[跨栏、跨页翻译](docs/guide.md#跨栏与跨页划词)**　从上一页右栏拖到下一页左栏，整段一起翻译。可以开启自动翻译，也可以选好后再点「翻译」。
-- **[页边笔记](docs/guide.md#在-pdf-上写批注和页边笔记)**　原文和旁注用颜色、编号对应。窄窗口里，笔记移到底部逐条翻阅。高亮和手写可擦除、撤销，文字笔记可导出 Markdown。
-
-## 全文检索和文件夹问答
-
-在文献库搜一个术语，可以直接跳到出现它的那一页。想比较一组论文，选「问这个文件夹」，试着问「哪些论文用了相同的数据集？它们的评测指标有什么不同？」
-
-[研究工作台](docs/guide.md#全文检索和文件夹问答)会在本机检索相关段落。展开回答下方的检索记录，能看到这一轮实际用到的论文和页码。点击引文，回到对应 PDF 核对。
-
-[整理文献](docs/guide.md#整理文献)时，可以拖动多篇论文到文件夹，也可以请 AI 按研究主题提出分类方案，逐篇确认后再移动。选中一篇按 F2 可改库内标题，磁盘上的 PDF 文件名保持不变。
+1. **安装应用**：在 [Releases](https://github.com/Tauh8/folio-paper-reader/releases/latest) 按芯片选择 `arm64`（Apple Silicon）或 `x86_64`（Intel）安装包。当前安装包采用本地签名，尚未经 Apple 公证；请先[核对 SHA-256 与安装说明](SUPPORT.md#核对安装包)，再将 `Folio.app` 拖入「应用程序」。
+2. **离线即用**：导入 PDF 即可离线阅读、全文检索与批注（扫描页划词需本机安装 Tesseract）；也可以用仓库自带的 [BERT 示例论文](public/papers/bert.pdf) 按[入门导引](docs/guide.md#跟着-bert-试一遍)快速体验。
+3. **按需连接模型**：需要翻译、问答、AI 整理或路线图时，按 `⌘,` 打开「模型与翻译」，可接入 **DeepSeek、OpenAI、Claude、Gemini、通义千问、Kimi、智谱 GLM** 或任意 **OpenAI 兼容接口**（含本机回环模型服务；单篇问答需模型支持工具调用），并可在用量面板设置每日调用上限。[模型配置说明](docs/guide.md#连接模型)
 
 ## 数据与隐私
 
-- PDF、阅读记录和全文索引默认保存在 `~/.local/share/folio/`。全文检索依赖 PDF 文字层。扫描页的划词识别需要本机 Tesseract。
-- 使用 AI 时，所选服务会收到任务所需的内容，例如问题、对话历史、论文节选或书目信息。文件夹问答每轮最多选取 20 段、共 30,000 个字符。请核对[各功能的发送范围](docs/guide.md#数据与隐私)。
-- 模型密钥以明文保存在本机。分享日志或迁移数据前，请查看[备份说明](docs/guide.md#回收备份和迁移)和[安全指南](SECURITY.md)。
+| 项目 | 本地存储与发送边界 |
+| :--- | :--- |
+| **文献与批注** | 默认保存在 `~/.local/share/folio/`；批注增量写回标准 PDF，首次修改前自动将原件备份至 `state/originals/`。 |
+| **工作区与索引** | 阅读状态与全文索引存储在本地 SQLite（`state/workspace.sqlite3`、`state/search.sqlite3`），支持回收站与自动快照备份。 |
+| **AI 发送范围** | 仅向所选模型发送当前任务所需内容（问题、近期对话、选段、书目信息、路线图精读缓存或本机按需读取的 PDF 片段）；研究工作台按模型上下文窗口自动规划并压缩上下文；AI 整理勾选元信息补全时仅发送论文首页节选，原始 PDF 留在本机。详见[各功能发送范围](docs/guide.md#数据与隐私)。 |
+| **密钥与安全** | 模型密钥以明文保存在本机私有目录；迁移、备份或分享诊断日志前请查阅[备份说明](docs/guide.md#回收备份和迁移)与[安全指南](SECURITY.md)。 |
 
-## 源码运行
+## 架构与源码构建
 
-macOS 或 Linux 需要 Rust 1.91+、Node.js 22.13+、npm 和带 pip 的 Python 3。在仓库根目录运行以下命令，随后打开 [本机阅读器](http://127.0.0.1:17321)。默认使用本机文献库，开发时建议[隔离测试数据](CONTRIBUTING.md#在独立文献库里试用)。
+Folio 由 **Swift / AppKit / WKWebView** 原生桌面外壳、**Rust + PDFium + SQLite FTS5** 本机服务，以及 **Vite + React + PDF.js** 阅读界面构成。贡献者可在 macOS 上准备 Swift、Rust 1.91+、Node.js 22.13+、npm 和带 pip 的 Python 3，从仓库根目录构建桌面应用：
 
-~~~sh
+```sh
 npm ci
-npm run desktop:build
-npm run desktop:start
-~~~
+npm run desktop:macos
+```
 
-[桌面客户端](desktop/README.md) · [Rust 后端与 Harness](backend/README.md) · [划词测试](docs/selection-testing.md) · [Windows 开发进度](desktop/windows/README.md)
+开发调试建议[使用独立测试库](CONTRIBUTING.md#在独立文献库里试用)，避免影响日常文献库。
 
-## 参与项目
+[桌面客户端架构](desktop/README.md) · [Rust 后端与 Harness](backend/README.md) · [PDF 划词回归测试](docs/selection-testing.md) · [Windows 工程进度](desktop/windows/README.md)
 
-[使用帮助](SUPPORT.md) · [反馈问题或建议](https://github.com/Tauh8/folio-paper-reader/issues/new/choose) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md)
+## 参与项目与许可
 
-Folio 原创代码采用 [MIT 许可证](LICENSE)。依赖和示例论文的许可见[第三方说明](THIRD_PARTY_NOTICES.md)。
+[使用指南](docs/guide.md) · [常见问题与帮助](SUPPORT.md) · [反馈问题或建议](https://github.com/Tauh8/folio-paper-reader/issues/new/choose) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md)
 
-[![最新版本](https://img.shields.io/github/v/release/Tauh8/folio-paper-reader?label=macOS&color=0f6b54)](https://github.com/Tauh8/folio-paper-reader/releases/latest)
-[![Folio checks](https://github.com/Tauh8/folio-paper-reader/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Tauh8/folio-paper-reader/actions/workflows/check.yml)
-[![MIT](https://img.shields.io/badge/License-MIT-475569.svg)](LICENSE)
+Folio 原创代码采用 [MIT 许可证](LICENSE)。第三方依赖及示例论文许可详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

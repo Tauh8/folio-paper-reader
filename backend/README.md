@@ -20,7 +20,7 @@ npm run desktop:start
 
 桌面设置中的模型用于阅读问答、翻译、图表修复、译文定位、AI 整理和路线图。接口必须支持 `POST /chat/completions`。问答需要支持函数调用。兼容 SSE 增量响应和普通 JSON 响应。Folio 负责工具执行、证据、请求控制和回执。推理由配置的模型完成。
 
-[AI 整理](src/filing.rs)每批处理 1 至 24 篇论文，至多参考 240 个目标目录。接口核对当前模型和请求范围，仅发送允许的书目字段及用户选择的摘要节选。模型只能返回按编号排列的建议，编号缺失、重复或越界时整批拒绝。阅读器校验目标范围，用户核对并确认后写入工作区。
+[AI 整理](src/filing.rs)每批处理 1 至 24 篇论文，至多参考 240 个目标目录。接口核对当前模型和请求范围；开启 `enrichMetadata` 时在本机提取论文首页与第二页节选（按模型上下文窗口动态限长）并参考缓存的路线图卡片，返回目录建议及经服务端校验清洗的 `metadata`（`authors`、`venue`、`year`、`translatedTitle`、`doi`、`abstract`）。模型只能返回按编号排列的建议，编号缺失、重复或越界时整批拒绝。阅读器校验目标范围与元信息字段，用户核对并确认后原子写入工作区并支持一键撤销。
 
 可在 `$FOLIO_HOME/reader.env` 配置服务。指向局域网以外的服务时请使用公开的 HTTPS 地址。只有受信任的本机配置可以指定回环地址，本地免鉴权服务可留空密钥。
 
@@ -45,8 +45,9 @@ FOLIO_MODEL_KEY=
 
 ## 研究问答与全文检索
 
-- [research.rs](src/research.rs) 处理研究工作台的提问、历史上下文、用量和引用核验。文献范围来自用户选择。工作台只读，写入 PDF 的工具只在单篇阅读问答中按授权开放。
-- [retrieval.rs](src/retrieval.rs) 按用户选定的文献编号和问题中的页码限定候选范围，从本机页文本选出最多 20 段，每段最多 1,500 个字符。回答中的文献编号沿用用户的选择顺序。排查引用时可先比较界面的检索记录和实际 PDF 页序。
+- [context.rs](src/context.rs) 依据模型名称与端点识别各模型最大上下文窗口（支持 `FOLIO_MODEL_CONTEXT` 覆盖），计算工作预算、工具返回上限与检索上限，并在单篇问答与研究工作台循环中执行三层上下文压缩（结构化去重微压缩 → 模型语义滚动摘要压缩 → 溢出自适应裁剪重试），严格保持工具调用与回执成对不被拆散。
+- [research.rs](src/research.rs) 以受限工具链 Agent 处理研究工作台问答（开放只读工具 `get_roadmap_cards`、`search_papers`、`read_paper_pages`、`list_papers`）。推荐优先利用 `roadmap::cached_cards` 精读缓存，再按需检索与精读 PDF 原文；若接口不支持工具调用则自动降级为自适应预算的本地检索路径。所有 PDF 引文均在本地通过 PDFium 核验坐标。
+- [retrieval.rs](src/retrieval.rs) 提供按模型上下文窗口动态分配预算的本地检索与限定范围读页能力，合并 `catalog.json` 与工作区最新元信息。回答中的文献编号沿用用户的选择顺序。
 - [search.rs](src/search.rs) 在 `state/search.sqlite3` 保存页文本和 SQLite FTS5 三元组索引。索引可由 PDF 文字层重建。阅读器的逐页 OCR 结果不会自动加入全文索引。
 - [workspace.rs](src/workspace.rs) 管理 `state/workspace.sqlite3` 和 `state/snapshots/`。测试存储和恢复操作请使用[独立数据目录](../CONTRIBUTING.md#在独立文献库里试用)，先核对需要备份的[文件范围](../docs/guide.md#回收备份和迁移)。
 
