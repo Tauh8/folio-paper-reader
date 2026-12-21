@@ -586,6 +586,23 @@ def running(port=0, *, desktop=None):
             "FOLIO_MODEL_KEY": TOKEN,
             "FOLIO_MODEL": "test-model",
         }
+        if os.name == "nt":
+            for key in (
+                "SYSTEMROOT",
+                "WINDIR",
+                "SYSTEMDRIVE",
+                "COMSPEC",
+                "PATHEXT",
+                "OS",
+                "PROCESSOR_ARCHITECTURE",
+                "NUMBER_OF_PROCESSORS",
+            ):
+                if key in os.environ:
+                    env[key] = os.environ[key]
+            env["USERPROFILE"] = directory
+            env["LOCALAPPDATA"] = directory
+            env["TEMP"] = directory
+            env["TMP"] = directory
         if desktop:
             env["READER_IMPORT_SOURCE"] = str(home / "source")
         elif desktop is False:

@@ -25,10 +25,10 @@ fn main() {
             if ico.is_file() {
                 res.set_icon(ico.to_str().unwrap());
             }
-            if manifest.is_file() {
-                if let Ok(xml) = std::fs::read_to_string(&manifest) {
-                    res.set_manifest(&xml);
-                }
+            if manifest.is_file()
+                && let Ok(xml) = std::fs::read_to_string(&manifest)
+            {
+                res.set_manifest(&xml);
             }
             res.compile().expect("failed to compile Windows resources");
         }

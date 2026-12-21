@@ -58,7 +58,7 @@ if (Test-Path $Runtime) {
 $nodeScript = @'
 const fs = require("node:fs");
 const path = require("node:path");
-const root = process.argv[1];
+const root = process.argv[2];
 const protocol = JSON.parse(fs.readFileSync(path.join(root, "desktop/shared/bridge-protocol.json"), "utf8"));
 const swiftBridge = fs.readFileSync(path.join(root, "desktop/macos/Sources/NativeBridge.swift"), "utf8");
 const winProtocol = fs.readFileSync(path.join(root, "desktop/windows/src/protocol.rs"), "utf8");
@@ -77,7 +77,7 @@ for (const required of ["window.webkit?.messageHandlers?.folio", "window.chrome?
 console.log(`PASS: protocol parity verified (${Object.keys(protocol.webToNativeActions).length} actions, ${Object.keys(protocol.nativeToWebEvents).length} events)`);
 '@
 
-node -e $nodeScript $RepoRoot
+$nodeScript | node - $RepoRoot.Path
 if ($LASTEXITCODE -ne 0) { throw "Protocol parity check failed" }
 
 Write-Host "PASS: $BundleDir passed all Windows bundle, runtime, and protocol checks."
