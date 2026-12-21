@@ -37,6 +37,8 @@ def encode(v):
 
 class Model(BaseHTTPRequestHandler):
     requests = []
+    search_requests = []
+    fetch_requests = []
     started = threading.Event()
 
     def do_GET(self):
@@ -87,10 +89,44 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if (
-            self.headers.get("Authorization") != "Bearer " + TOKEN
-            or self.path != "/v1/chat/completions"
-        ):
+        if self.headers.get("Authorization") != "Bearer " + TOKEN:
+            return self.send_error(401)
+        if self.path == "/v1/tools/search":
+            self.search_requests.append(body)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(
+                encode(
+                    {
+                        "results": [
+                            {
+                                "rerank_score": 2.9,
+                                "title": "Product Quantization Guide",
+                                "url": "https://example.org/pq",
+                                "snippet": "PQ splits vectors into subspaces for fast ANN search.",
+                                "summary": "Overview of Product Quantization and SIMD LUT.",
+                            }
+                        ]
+                    }
+                )
+            )
+            return
+        if self.path == "/v1/tools/fetch":
+            self.fetch_requests.append(body)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(
+                encode(
+                    {
+                        "title": "Product Quantization Guide",
+                        "content": "# Product Quantization\nSubspace quantization compresses vectors with SIMD LUT.",
+                    }
+                )
+            )
+            return
+        if self.path != "/v1/chat/completions":
             return self.send_error(401)
         self.requests.append(body)
         messages = body["messages"]
@@ -133,6 +169,46 @@ class Model(BaseHTTPRequestHandler):
                 [{"content": '{"terms":["Related Work","network"]}'}], "stop", "plan"
             )
         if "Folio AI 助手" in system:
+            if "tools" in body:
+                tool_msgs = [m for m in messages if m["role"] == "tool"]
+                user_q = next(
+                    m["content"] for m in reversed(messages) if m["role"] == "user"
+                )
+                if user_q == "web-standalone" and not tool_msgs:
+                    raw = json.dumps(
+                        {"query": "Product Quantization SIMD", "count": 3},
+                        ensure_ascii=False,
+                    )
+                    return self.stream_reply(
+                        [
+                            {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "ws0",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "web_search",
+                                            "arguments": raw,
+                                        },
+                                    }
+                                ]
+                            }
+                        ],
+                        "tool_calls",
+                        user_q,
+                    )
+                if user_q == "web-standalone":
+                    return self.stream_reply(
+                        [
+                            {"content": "乘积量化（PQ）通过子空间切分压缩向量，详见 "},
+                            {
+                                "content": "[Product Quantization Guide](https://example.org/pq)。"
+                            },
+                        ],
+                        "stop",
+                        user_q,
+                    )
             query = messages[-1]["content"]
             if query == "reject":
                 return self.send_error(401)
@@ -220,6 +296,40 @@ class Model(BaseHTTPRequestHandler):
                     "stop",
                     "roadmap-overview",
                 )
+            if question == "research-web":
+                if not tool_msgs:
+                    raw = json.dumps(
+                        {"query": "Product Quantization background", "count": 4},
+                        ensure_ascii=False,
+                    )
+                    return self.stream_reply(
+                        [
+                            {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "rw0",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "web_search",
+                                            "arguments": raw,
+                                        },
+                                    }
+                                ]
+                            }
+                        ],
+                        "tool_calls",
+                        question,
+                    )
+                content = {
+                    "answer": "结合背景知识，PQ 参考 [Product Quantization Guide](https://example.org/pq)。",
+                    "evidence": [],
+                }
+                return self.stream_reply(
+                    [{"content": json.dumps(content, ensure_ascii=False)}],
+                    "stop",
+                    question,
+                )
             if not tool_msgs:
                 if "第 9 篇" in question:
                     calls = [("read_paper_pages", {"doc": 9, "pages": [2]})]
@@ -291,7 +401,20 @@ class Model(BaseHTTPRequestHandler):
             parts = []
             calls = []
             count = sum(m["role"] == "tool" for m in messages)
-            if query == "sequence" and count == 0:
+            if query == "web-knowledge" and count == 0:
+                calls = [
+                    ("web_search", {"query": "SIMD Product Quantization", "count": 3})
+                ]
+            elif query == "web-knowledge" and count == 1:
+                calls = [("read_web_page", {"url": "https://example.org/pq"})]
+            elif query == "web-knowledge" and count >= 2:
+                parts = [
+                    "乘积量化（PQ）通过子空间切分压缩向量，参考 ",
+                    "[Product Quantization Guide](https://example.org/pq)。",
+                ]
+            elif query == "web-denied" and count == 0:
+                calls = [("web_search", {"query": "blocked query"})]
+            elif query == "sequence" and count == 0:
                 calls = [("search_paper", {"query": "Related Work"})]
             elif query == "sequence" and count == 1:
                 calls = [
@@ -467,7 +590,8 @@ def running(port=0, *, desktop=None):
             env["READER_IMPORT_SOURCE"] = str(home / "source")
         elif desktop is False:
             env["READER_DESKTOP"] = "0"
-        proc = subprocess.Popen([RUNTIME / "bin/folio"], env=env, cwd=directory)
+        exe = "folio.exe" if os.name == "nt" else "folio"
+        proc = subprocess.Popen([RUNTIME / "bin" / exe], env=env, cwd=directory)
         try:
             for _ in range(150):
                 if proc.poll() is not None:
@@ -947,7 +1071,10 @@ class RustService(unittest.TestCase):
         current = self.request("/api/reader/source")
         self.assertNotIn("key", current)
         self.assertEqual(self.request("/api/reader/source", current), current)
-        self.assertEqual((self.home / "state/model.json").stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(
+                (self.home / "state/model.json").stat().st_mode & 0o777, 0o600
+            )
         self.assertEqual(
             self.request(BASE + "/file", headers={"Range": "bytes=0-3"}, status=206),
             b"%PDF",
@@ -1129,6 +1256,75 @@ class RustService(unittest.TestCase):
         )
         for m in Model.requests[-1]["messages"][-3:]:
             self.assertIn("error", json.loads(m["content"]))
+
+    def test_web_search(self):
+        search_before = len(Model.search_requests)
+        fetch_before = len(Model.fetch_requests)
+        # 1. Single-paper assistant with web_search=True calls DeepSeek search & fetch.
+        feed = self.request(BASE + "/chat", turn("web-knowledge", web_search=True))
+        self.assertEqual(feed[-1]["type"], "done", feed)
+        self.assertIn("Product Quantization Guide", feed[-1]["text"])
+        self.assertIn("https://example.org/pq", feed[-1]["text"])
+        tool_names = [t["function"]["name"] for t in Model.requests[-1]["tools"]]
+        self.assertIn("web_search", tool_names)
+        self.assertIn("read_web_page", tool_names)
+        self.assertEqual(len(Model.search_requests), search_before + 1)
+        self.assertEqual(
+            Model.search_requests[-1]["query"], "SIMD Product Quantization"
+        )
+        self.assertEqual(len(Model.fetch_requests), fetch_before + 1)
+        self.assertEqual(Model.fetch_requests[-1]["url"], "https://example.org/pq")
+
+        # 2. Single-paper assistant with web_search=False blocks web tools.
+        denied_before = len(Model.search_requests)
+        denied = self.request(BASE + "/chat", turn("web-denied", web_search=False))[-1]
+        self.assertEqual(denied["type"], "done", denied)
+        denied_tools = [t["function"]["name"] for t in Model.requests[-1]["tools"]]
+        self.assertNotIn("web_search", denied_tools)
+        self.assertEqual(len(Model.search_requests), denied_before)
+        self.assertIn(
+            "error", json.loads(Model.requests[-1]["messages"][-1]["content"])
+        )
+
+        # 3. Research Workspace standalone web search (no papers attached).
+        standalone = self.request(
+            "/api/library/research",
+            {
+                "job": str(uuid4()),
+                "ids": [],
+                "question": "web-standalone",
+                "web_search": True,
+                "stream": True,
+                "progress": True,
+            },
+        )
+        self.assertEqual(standalone[-1]["type"], "done", standalone)
+        self.assertTrue(any("联网搜索" in e.get("stage", "") for e in standalone))
+        standalone_res = standalone[-1]["result"]
+        self.assertIn("Product Quantization Guide", standalone_res["answer"])
+        self.assertEqual(standalone_res["context"]["scanned"], 0)
+        self.assertEqual(standalone_res["context"]["webSearches"], 1)
+
+        # 4. Research Workspace with attached paper + web search for knowledge Q&A.
+        attached = self.request(
+            "/api/library/research",
+            {
+                "job": str(uuid4()),
+                "ids": ["xlj-2"],
+                "question": "research-web",
+                "share": True,
+                "web_search": True,
+                "stream": True,
+                "progress": True,
+            },
+        )
+        self.assertEqual(attached[-1]["type"], "done", attached)
+        self.assertTrue(any("联网搜索" in e.get("stage", "") for e in attached))
+        attached_res = attached[-1]["result"]
+        self.assertIn("Product Quantization Guide", attached_res["answer"])
+        self.assertEqual(attached_res["evidence"], [])
+        self.assertEqual(attached_res["context"]["scanned"], 1)
+        self.assertEqual(attached_res["context"]["webSearches"], 1)
 
     def test_cancellation(self):
         data = turn("slow", writable=True)

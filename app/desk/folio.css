@@ -951,8 +951,9 @@ html[data-theme]
 }
 .folio .composer .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 6px 8px;
   justify-content: flex-start;
 }
 .folio .composer .add-excerpt {
@@ -973,6 +974,47 @@ html[data-theme]
 .folio .add-excerpt svg {
   width: 14px;
   height: 14px;
+}
+.folio .composer .web-search-toggle {
+  font-size: 12px;
+  padding: 5px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-secondary);
+  border-radius: 15px;
+  background: var(--surface-subtle);
+  border: 1px solid transparent;
+  transition:
+    background 0.14s,
+    color 0.14s,
+    border-color 0.14s;
+}
+.folio .composer .web-search-toggle:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.folio .composer .web-search-toggle[aria-pressed="true"] {
+  color: var(--ai-ink);
+  background: var(--ai-wash);
+  border-color: color-mix(in srgb, var(--ai-ink) 28%, transparent);
+  font-weight: 550;
+}
+.folio .composer .web-search-toggle svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.folio .chat-thinking,
+.folio .chat-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.folio .chat-stage {
+  margin-top: 8px;
 }
 .native.folio .composer-actions .send {
   margin-left: auto;

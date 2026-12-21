@@ -259,6 +259,35 @@ fn compact_tool_stub(content: &str) -> String {
             })
             .to_string();
         }
+        if let Some(results) = v["results"].as_array() {
+            let summary: Vec<Value> = results
+                .iter()
+                .take(5)
+                .map(|r| {
+                    json!({
+                        "title": clip(&string(r, "title"), 100),
+                        "url": clip(&string(r, "url"), 240),
+                        "snippet": clip(&string(r, "snippet"), 120)
+                    })
+                })
+                .collect();
+            return json!({
+                "compacted": true,
+                "query": v["query"],
+                "resultCount": results.len(),
+                "results": summary
+            })
+            .to_string();
+        }
+        if v["url"].is_string() && v["content"].is_string() {
+            return json!({
+                "compacted": true,
+                "url": clip(&string(&v, "url"), 240),
+                "title": clip(&string(&v, "title"), 120),
+                "preview": clip(&string(&v, "content"), 260)
+            })
+            .to_string();
+        }
         if let Some(arr) = v.as_array() {
             let summary: Vec<Value> = arr
                 .iter()

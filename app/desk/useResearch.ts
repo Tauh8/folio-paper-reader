@@ -33,6 +33,7 @@ export class LiveReply {
   };
   append(delta: string, stage?: string) {
     if (stage) this.stage = stage;
+    else if (delta) this.stage = "";
     this.text += delta;
     for (const notify of this.listeners) notify();
   }
@@ -65,7 +66,7 @@ export function useResearch() {
     source: Source,
     previous: Task[],
   ) {
-    const { id, ids, question } = task;
+    const { id, ids, question, webSearch } = task;
     const { signal } = live.controller;
     function finish(update: Partial<Task>) {
       change((old) => old.map((t) => (t.id === id ? { ...t, ...update } : t)));
@@ -86,6 +87,7 @@ export function useResearch() {
           stream: true,
           progress: true,
           share: ids.length > 0,
+          web_search: !!webSearch,
           target: [source.base, source.model],
         }),
         signal,
@@ -117,6 +119,7 @@ export function useResearch() {
     question: string,
     source: Source,
     retry?: string,
+    webSearch = false,
   ) {
     const previous = saved();
     if (
@@ -133,6 +136,7 @@ export function useResearch() {
       question,
       time: Date.now(),
       status: "running",
+      ...(webSearch ? { webSearch: true } : {}),
     };
     const live = new LiveReply();
     jobs.current.set(id, live);

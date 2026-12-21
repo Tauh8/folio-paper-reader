@@ -35,7 +35,15 @@ function Reply({
   const text = live ? partial : answer;
   if (!text && !live) return null;
   return text ? (
-    <Markdown text={text} pending={!!live} />
+    <>
+      <Markdown text={text} pending={!!live} />
+      {live && stage && (
+        <div role="status" className="research-thinking">
+          <LoaderCircle className="spin" />
+          {stage}
+        </div>
+      )}
+    </>
   ) : (
     <div role="status" className="research-thinking">
       <LoaderCircle className="spin" />
@@ -121,23 +129,46 @@ export default function ResearchConversation({
                   {result?.context && (
                     <details className="research-evidence scope-report">
                       <summary>
-                        范围 {result.context.scanned} 篇
+                        {result.context.scanned > 0
+                          ? `范围 ${result.context.scanned} 篇`
+                          : (result.context.webSearches ?? 0) > 0
+                            ? `联网搜索 ${result.context.webSearches} 次`
+                            : "范围 0 篇"}
                         {(result.context.cardsUsed ?? 0) > 0 &&
                           ` · 路线图缓存 ${result.context.cardsUsed} 篇`}
                         {result.context.sources.length > 0 &&
                           ` · 精读 ${result.context.sources.length} 篇 PDF`}
+                        {result.context.scanned > 0 &&
+                          (result.context.webSearches ?? 0) > 0 &&
+                          ` · 联网搜索 ${result.context.webSearches} 次`}
                         {(result.context.compactions ?? 0) > 0 &&
                           ` · 上下文压缩 ${result.context.compactions} 次`}
                       </summary>
                       <p className="research-muted">
-                        {(result.context.cardsUsed ?? 0) > 0
-                          ? `优先参考 ${result.context.cardsUsed} 篇路线图精读卡片`
-                          : "本机检索所选文献"}
-                        {result.context.pages > 0
-                          ? `，访问 ${result.context.pages.toLocaleString()} 页 PDF 原文`
-                          : ""}
-                        ，向模型发送{" "}
-                        {result.context.characters.toLocaleString()} 字上下文
+                        {result.context.scanned === 0 &&
+                        (result.context.webSearches ?? 0) > 0 ? (
+                          <>
+                            通过 DeepSeek 官方联网搜索查询{" "}
+                            {result.context.webSearches} 次，引入{" "}
+                            {result.context.characters.toLocaleString()}{" "}
+                            字公开网页资料
+                          </>
+                        ) : (
+                          <>
+                            {(result.context.cardsUsed ?? 0) > 0
+                              ? `优先参考 ${result.context.cardsUsed} 篇路线图精读卡片`
+                              : "本机检索所选文献"}
+                            {result.context.pages > 0
+                              ? `，访问 ${result.context.pages.toLocaleString()} 页 PDF 原文`
+                              : ""}
+                            {(result.context.webSearches ?? 0) > 0
+                              ? `，并通过 DeepSeek 联网搜索 ${result.context.webSearches} 次`
+                              : ""}
+                            ，向模型发送{" "}
+                            {result.context.characters.toLocaleString()}{" "}
+                            字上下文
+                          </>
+                        )}
                         {result.context.contextWindow
                           ? `（适配 ${Math.round(result.context.contextWindow / 1000)}K 上下文窗口${
                               (result.context.compactions ?? 0) > 0

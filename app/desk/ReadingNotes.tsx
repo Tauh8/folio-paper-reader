@@ -77,12 +77,16 @@ export function ReadingNotes({
   page,
   links,
   manage,
+  marginHidden,
+  onToggleMargin,
 }: {
   marks: Mark[];
   page: number;
   links: Links;
   notes: Mark[];
   manage: () => void;
+  marginHidden?: boolean;
+  onToggleMargin?: () => void;
 }) {
   const [query, search] = useState(""),
     [scope, filter] = useState("全部");
@@ -105,7 +109,17 @@ export function ReadingNotes({
           <strong>
             文档批注 <span>{rows.length}</span>
           </strong>
-          <button onClick={manage}>管理与导出</button>
+          <div className="notes-head-actions">
+            {onToggleMargin && notes.length > 0 && (
+              <button
+                onClick={onToggleMargin}
+                title={marginHidden ? "在阅读区显示旁注" : "隐藏阅读区旁注条"}
+              >
+                {marginHidden ? "显示旁注" : "隐藏旁注"}
+              </button>
+            )}
+            <button onClick={manage}>管理与导出</button>
+          </div>
         </div>
         {!!marks.length && (
           <>
@@ -185,12 +199,14 @@ export function NoteStrip({
   links,
   open,
   expand,
+  hide,
 }: {
   marks: Mark[];
   page: number;
   links: Links;
   open: () => void;
   expand: () => void;
+  hide: () => void;
 }) {
   const [picked, pick] = useState("");
   let index = marks.findIndex(
@@ -241,6 +257,14 @@ export function NoteStrip({
       </button>
       <button className="expand-margin" onClick={expand} title="随原文显示旁注">
         <PanelRightOpen size={15} /> 展开旁注
+      </button>
+      <button
+        className="hide-margin"
+        onClick={hide}
+        title="隐藏旁注条"
+        aria-label="隐藏旁注条"
+      >
+        <X size={15} />
       </button>
     </div>
   );

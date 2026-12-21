@@ -15,6 +15,7 @@ export type ResearchResult = {
     sources: { id: string; doc: number; pages: number[] }[];
     cardsUsed?: number;
     pdfReadDocs?: number;
+    webSearches?: number;
     contextWindow?: number;
     compactions?: number;
     toolCalls?: number;
@@ -29,6 +30,7 @@ export type Task = {
   question: string;
   time: number;
   status: "running" | "stopped" | "failed" | "done";
+  webSearch?: boolean;
   error?: string;
   partial?: string;
   result?: ResearchResult;

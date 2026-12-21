@@ -288,14 +288,38 @@
   justify-content: space-between;
   padding-left: 10px;
 }
+.margin-head-actions,
+.notes-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.notes-head-actions {
+  gap: 10px;
+}
 .margin-head button,
-.expand-margin {
+.expand-margin,
+.hide-margin {
   font-size: 12px;
   gap: 5px;
   border-radius: 9px;
   height: 28px;
   padding-inline: 8px;
   color: var(--ink-secondary);
+}
+.hide-margin {
+  width: 28px;
+  padding-inline: 0;
+  color: var(--muted);
+}
+.hide-margin:hover {
+  color: var(--ink);
+}
+.margin-restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
 }
 .margin-head button:first-child {
   font-weight: 600;

@@ -229,6 +229,18 @@ function PdfReader({
   const [autoTranslate, setAuto] = useState(() =>
     readLocal("reader.autoTranslate", true),
   );
+  const [marginHidden, setMarginHidden] = useState(() =>
+    readLocal("reader.hideMargin", false),
+  );
+  const [marginNotesCount, setMarginNotesCount] = useState(0);
+  function toggleMarginHidden(next: boolean) {
+    setMarginHidden(next);
+    try {
+      saveLocal("reader.hideMargin", next);
+    } catch {
+      /* Session only */
+    }
+  }
   const [manual, setManual] = useState(false);
   const [menu, setMenu] = useState<{
     selection: Excerpt;
@@ -539,6 +551,9 @@ function PdfReader({
             <PaperMarks
               noteHost={aside ? noteHost : null}
               focus={mode === "focus"}
+              marginHidden={marginHidden}
+              onToggleMargin={toggleMarginHidden}
+              onMarginNotes={setMarginNotesCount}
               openNotes={() => {
                 setPanel("open");
                 setTab("notes");
@@ -656,8 +671,20 @@ function PdfReader({
             !smart ||
             layout?.mode === "details" ||
             layout?.recognized ||
-            roadmapContext) && (
+            roadmapContext ||
+            (marginHidden && marginNotesCount > 0 && mode !== "focus")) && (
             <footer className="doc-foot">
+              {marginHidden && marginNotesCount > 0 && mode !== "focus" && (
+                <button
+                  type="button"
+                  className="layout-status margin-restore"
+                  title="显示随文旁注与底部旁注条"
+                  onClick={() => toggleMarginHidden(false)}
+                >
+                  <NotebookPen size={13} />
+                  显示旁注 ({marginNotesCount})
+                </button>
+              )}
               {roadmapContext && (
                 <div className="reader-roadmap-nav">
                   <button

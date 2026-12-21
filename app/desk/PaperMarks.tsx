@@ -65,6 +65,9 @@ export type MarkApi = {
 type Props = {
   noteHost: HTMLDivElement | null;
   focus: boolean;
+  marginHidden?: boolean;
+  onToggleMargin?: (hidden: boolean) => void;
+  onMarginNotes?: (count: number) => void;
   openNotes: () => void;
   ink: Drawing;
   onDraw: (ink: Drawing) => void;
@@ -150,6 +153,9 @@ function PenSize({
 export default function PaperMarks({
   noteHost,
   focus,
+  marginHidden = false,
+  onToggleMargin,
+  onMarginNotes,
   openNotes,
   ink,
   onDraw,
@@ -464,6 +470,9 @@ export default function PaperMarks({
       firstPosition(a) - firstPosition(b),
   );
   const notes = hidden || focus ? [] : orderNotes(ordered.filter(wantsMargin));
+  useEffect(() => {
+    onMarginNotes?.(notes.length);
+  }, [notes.length, onMarginNotes]);
   const listed = ordered.filter(
     (m) =>
       (!noteIds || noteIds.includes(m.id)) &&
@@ -598,12 +607,17 @@ export default function PaperMarks({
             manage={openList}
             marks={ordered}
             notes={notes}
+            marginHidden={marginHidden}
+            onToggleMargin={
+              onToggleMargin ? () => onToggleMargin(!marginHidden) : undefined
+            }
           />,
           noteHost,
         )}
       {frame &&
         !noteHost &&
         !focus &&
+        !marginHidden &&
         notes.length > 0 &&
         createPortal(
           <MarginTrack
@@ -613,6 +627,7 @@ export default function PaperMarks({
             links={links}
             page={page}
             open={openNotes}
+            hide={() => onToggleMargin?.(true)}
           />,
           frame,
         )}

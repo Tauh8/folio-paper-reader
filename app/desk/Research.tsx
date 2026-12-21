@@ -34,6 +34,7 @@ import {
   handleTitlebarDoubleClick,
   handleTitlebarMouseDown,
 } from "../../lib/desktop-bridge";
+import WindowControls from "./WindowControls";
 import { reference, bibtex, downloadText } from "./references";
 
 type Composer = {
@@ -146,6 +147,16 @@ export default function Research({
     })),
     [usage, setUsage] = useState<ModelUsage[]>([]);
   const [busy, setBusy] = useState(false);
+  const [webSearch, setWebSearch] = useState(() =>
+    readLocal("research.webSearch", false),
+  );
+  function toggleWebSearch() {
+    setWebSearch((prev) => {
+      const next = !prev;
+      saveLocal("research.webSearch", next);
+      return next;
+    });
+  }
   const running = jobs.tasks.filter((t) => t.status === "running").length;
   const toolScope =
     tab === "引用"
@@ -189,6 +200,7 @@ export default function Research({
         retry?.question ?? question.trim(),
         source,
         retry?.id,
+        retry?.webSearch ?? webSearch,
       )
     )
       return;
@@ -407,6 +419,7 @@ export default function Research({
             <PanelRight />
           </button>
         </div>
+        <WindowControls />
       </header>
       <div className="research-body">
         <ResearchComposer
@@ -422,6 +435,8 @@ export default function Research({
           running={running}
           permissions={() => switchTab("用量与权限")}
           run={() => send()}
+          webSearch={webSearch}
+          toggleWebSearch={toggleWebSearch}
           stop={
             last?.status === "running" ? () => jobs.stop(last.id) : undefined
           }

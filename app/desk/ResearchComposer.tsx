@@ -5,6 +5,7 @@ import {
   BookOpen,
   FilePlus2,
   Files,
+  Globe,
   SlidersHorizontal,
   Square,
   X,
@@ -26,6 +27,8 @@ type Props = {
   running: number;
   permissions: () => void;
   run: () => void;
+  webSearch: boolean;
+  toggleWebSearch: () => void;
   stop?: () => void;
   children?: ReactNode;
   status: string;
@@ -44,6 +47,8 @@ export default function ResearchComposer({
   running,
   permissions,
   run,
+  webSearch,
+  toggleWebSearch,
   stop,
   children,
   status,
@@ -59,8 +64,11 @@ export default function ResearchComposer({
     "将问题和同一范围内最近 6 轮问答发送给 " +
     source.model +
     (attached
-      ? "。先在本机查找相关页，只发送命中文献的标题、页码和正文（最多 3 万字），PDF 文件留在本机。超过 6 篇时先用模型提炼检索词。"
-      : "，不读取文献库。");
+      ? "。按模型上下文窗口自适应管理与压缩上下文，优先复用路线图精读缓存，按需在本地检索或精读 PDF 原文，PDF 文件留在本机。"
+      : "，不读取本地文献库。") +
+    (webSearch
+      ? "已开启 DeepSeek 官方联网搜索，需要外部或最新资料时将检索公开网页。"
+      : "");
   function submit() {
     if (!question.trim() || stop || full) return;
     if (issue) choose();
@@ -172,6 +180,20 @@ export default function ResearchComposer({
             >
               <FilePlus2 />
               添加文献
+            </button>
+            <button
+              type="button"
+              className="research-add web-search-toggle"
+              aria-pressed={webSearch}
+              onClick={toggleWebSearch}
+              title={
+                webSearch
+                  ? "已开启 DeepSeek 官方联网搜索，点击关闭"
+                  : "开启 DeepSeek 官方联网搜索，补充背景知识与最新资料"
+              }
+            >
+              <Globe size={14} />
+              <span>联网搜索</span>
             </button>
             {question.length >= 1600 && <small>{question.length}/1800</small>}
             <button

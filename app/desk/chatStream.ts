@@ -3,6 +3,7 @@ type Update = {
   type: "running" | "done" | "error" | "stopped";
   text: string;
   replace: boolean;
+  stage?: string | null;
   receipts?: Receipt[];
   error?: string;
 };

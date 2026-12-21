@@ -3,6 +3,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   ArrowDown,
   ChevronRight,
+  Globe,
+  LoaderCircle,
   Plus,
   NotebookPen,
   ArrowUp,
@@ -69,12 +71,16 @@ export default function AssistantChat({
   );
   const [draft, setDraft] = useState(() => readLocal("draft." + pid, "")),
     [busy, setBusy] = useState(false),
+    [stage, setStage] = useState(""),
     [error, setError] = useState("");
   const { viewport, content, away, bottom } = useAnswerScroll(
     messages.at(-1)?.id,
   );
   const [writable, setWritable] = useState(() =>
     readLocal("assistant.annotate", false),
+  );
+  const [webSearch, setWebSearch] = useState(() =>
+    readLocal("assistant.webSearch", false),
   );
   const input = useQuestionInput(draft);
   const currentRun = useRef("");
@@ -160,6 +166,7 @@ export default function AssistantChat({
       writable:
         writable &&
         !(resume && (entry.receipts?.length || entry.written?.length)),
+      web_search: webSearch,
     });
   }
   async function observe(base: Entry[], entry: Entry, body?: object) {
@@ -169,6 +176,7 @@ export default function AssistantChat({
     ctrl.current = request;
     currentRun.current = entry.runId;
     setError("");
+    setStage("");
     setBusy(true);
     const prefix = entry.content.slice(0, entry.prefixLength || 0);
     writing.current = { base, entry };
@@ -197,6 +205,7 @@ export default function AssistantChat({
           }
           entry.incomplete = event.type !== "done";
           entry.stopped = event.type === "stopped" || event.type === "error";
+          setStage(event.type === "running" ? event.stage || "" : "");
           setError(
             event.error || (event.type === "stopped" ? "回答已停止" : ""),
           );
@@ -228,6 +237,7 @@ export default function AssistantChat({
         persist();
         ctrl.current = null;
         writing.current = null;
+        setStage("");
         setBusy(false);
       }
     }
@@ -291,13 +301,26 @@ export default function AssistantChat({
                 )}
               </small>
               {m.content ? (
-                <Markdown
-                  text={m.content}
-                  pending={busy && i === messages.length - 1}
-                  go={go}
-                />
+                <>
+                  <Markdown
+                    text={m.content}
+                    pending={busy && i === messages.length - 1}
+                    go={go}
+                  />
+                  {busy && i === messages.length - 1 && stage && (
+                    <div className="chat-stage" role="status">
+                      <LoaderCircle size={13} className="spin" />
+                      {stage}
+                    </div>
+                  )}
+                </>
+              ) : busy && i === messages.length - 1 ? (
+                <span className="chat-thinking" role="status">
+                  <LoaderCircle size={14} className="spin" />
+                  {stage || (webSearch ? "正在思考与检索…" : "正在查阅论文…")}
+                </span>
               ) : (
-                <span>{busy ? "正在查阅论文…" : "尚未收到回答"}</span>
+                <span>尚未收到回答</span>
               )}
               {Array.from(
                 new Set([
@@ -372,7 +395,13 @@ export default function AssistantChat({
           ref={input}
           rows={1}
           aria-label="输入论文问题"
-          placeholder={attach && quote ? "围绕选段提问…" : "就这篇论文提问…"}
+          placeholder={
+            attach && quote
+              ? "围绕选段提问…"
+              : webSearch
+                ? "就论文或知识问题提问（已开启联网搜索）…"
+                : "就这篇论文或相关知识提问…"
+          }
           value={draft}
           maxLength={3000}
           onChange={(e) => {
@@ -417,6 +446,26 @@ export default function AssistantChat({
             <i aria-hidden="true" />
             允许批注
           </label>
+          <button
+            type="button"
+            className="web-search-toggle"
+            aria-pressed={webSearch}
+            title={
+              webSearch
+                ? "已开启 DeepSeek 官方联网搜索，点击关闭"
+                : "开启 DeepSeek 官方联网搜索，补充背景知识与最新资料"
+            }
+            onClick={() => {
+              setWebSearch((prev) => {
+                const next = !prev;
+                saveLocal("assistant.webSearch", next);
+                return next;
+              });
+            }}
+          >
+            <Globe size={13} />
+            <span>联网搜索</span>
+          </button>
           {draft.length > 2600 && <small>{draft.length}/3000</small>}
           {busy ? (
             <button className="send" aria-label="停止生成" onClick={stop}>

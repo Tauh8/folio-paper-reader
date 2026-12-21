@@ -1,6 +1,6 @@
 import { Note, NoteStrip, type Links } from "./ReadingNotes";
 import { useLayoutEffect, useRef, useState } from "react";
-import { NotebookPen, PanelRightClose } from "lucide-react";
+import { NotebookPen, PanelRightClose, X } from "lucide-react";
 import { readLocal, saveLocal } from "./data";
 import { firstPosition, arrangeNotes, type Mark } from "./marks";
 
@@ -11,6 +11,7 @@ export function MarginTrack({
   page: current,
   links,
   open,
+  hide,
 }: {
   frame: HTMLElement;
   hosts: HTMLElement[];
@@ -18,6 +19,7 @@ export function MarginTrack({
   page: number;
   links: Links;
   open: () => void;
+  hide: () => void;
 }) {
   const [folded, setFolded] = useState(() =>
     readLocal("reader.foldNotes", false),
@@ -111,9 +113,19 @@ export function MarginTrack({
         <button onClick={open} title="打开文档笔记">
           <NotebookPen size={14} /> 旁注 · {notes.length}
         </button>
-        <button onClick={() => fold(true)} title="收起旁注，在底部逐条阅读">
-          <PanelRightClose size={14} /> 收起
-        </button>
+        <div className="margin-head-actions">
+          <button onClick={() => fold(true)} title="收起旁注，在底部逐条阅读">
+            <PanelRightClose size={14} /> 收起
+          </button>
+          <button
+            className="hide-margin"
+            onClick={hide}
+            title="隐藏旁注"
+            aria-label="隐藏旁注"
+          >
+            <X size={14} />
+          </button>
+        </div>
       </div>
       <NoteStrip
         page={current}
@@ -121,6 +133,7 @@ export function MarginTrack({
         links={links}
         open={open}
         expand={() => fold(false)}
+        hide={hide}
       />
       <div ref={track} className="margin-pages">
         {hosts.map((el) => {
