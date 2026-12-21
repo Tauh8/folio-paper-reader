@@ -20,7 +20,7 @@ bash desktop/macos/Tests/verify-bundle.sh desktop/build/Folio.app
 | `npm run desktop:build` | 重建前端，在 `desktop/build/runtime/` 组装服务和资源。之后可用 `npm run desktop:start` 启动。 |
 | `npm run desktop:macos` | 构建当前架构的 `desktop/build/Folio.app`，保留已安装的应用。 |
 | `npm run desktop:macos:install` | 构建并替换 `/Applications/Folio.app`。请先退出应用、备份数据。 |
-| `npm run desktop:macos:release` | 在本机生成独立应用和 `desktop/build/Folio.dmg`。正式分发还需执行[发布与签发步骤](../service/README.md#macos-签名更新)。 |
+| `npm run desktop:macos:release` | 在本机生成独立应用和 `desktop/build/Folio.dmg`。正式分发还需执行[发布与签发步骤](../docs/deployment.md#macos-签名更新)。 |
 
 本机构建也会使用默认文献库。验证文献写入或迁移时请使用测试数据。检查当前架构的划词交互可运行 `npm run desktop:client` 和 `npm run test:selection:macos`，参见[原生回归说明](../docs/selection-testing.md#用公开样本快速复测)。
 

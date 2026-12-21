@@ -18,7 +18,11 @@ import { version } from "../../package.json";
 import { Dialog } from "./Dialogs";
 import type { Source } from "./data";
 import { UpdateSettings } from "./Updates";
-import type { UpdateState } from "../../lib/desktop-bridge";
+import {
+  getDesktopPlatform,
+  isMacLikePlatform,
+  type UpdateState,
+} from "../../lib/desktop-bridge";
 import ModelSettings from "./ModelSettings";
 import type { FolderRoadmap } from "./roadmap";
 
@@ -407,7 +411,14 @@ export default function SettingsModal({
                 <div className="settings-row">
                   <div>
                     <strong>应用版本</strong>
-                    <small>Folio Paper Reader · macOS 原生桌面工作台</small>
+                    <small>
+                      Folio Paper Reader ·{" "}
+                      {getDesktopPlatform() === "windows"
+                        ? "Windows 原生桌面工作台"
+                        : getDesktopPlatform() === "macos"
+                          ? "macOS 原生桌面工作台"
+                          : "桌面文献工作台"}
+                    </small>
                   </div>
                   <span className="settings-mono">v{version}</span>
                 </div>
@@ -431,8 +442,8 @@ export default function SettingsModal({
                     <small>快速搜索文献 / 打开系统设置</small>
                   </div>
                   <div className="settings-kbds">
-                    <kbd>⌘K</kbd>
-                    <kbd>⌘,</kbd>
+                    <kbd>{isMacLikePlatform() ? "⌘K" : "Ctrl+K"}</kbd>
+                    <kbd>{isMacLikePlatform() ? "⌘," : "Ctrl+,"}</kbd>
                   </div>
                 </div>
               </div>

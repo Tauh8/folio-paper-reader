@@ -59,6 +59,7 @@ export type DesktopEvent =
         platform?: DesktopPlatform;
         fullscreen?: boolean;
         focused?: boolean;
+        maximized?: boolean;
         appVersion?: string;
       };
     };
@@ -128,15 +129,39 @@ export function postDesktopMessage(
 /** Native windows always start at the app's own origin. The browser can
  * choose a window or a tab according to its popup preferences. */
 export function openReaderWindow(id?: string): void {
-  if (
-    getDesktopPlatform() === "macos" &&
-    postDesktopMessage("window.new", id ? { id } : {})
-  )
+  if (isDesktopShell() && postDesktopMessage("window.new", id ? { id } : {}))
     return;
   const url = new URL(window.location.href);
   url.searchParams.set("window", "secondary");
   url.hash = id ? "read/" + encodeURIComponent(id) : "";
   window.open(url.href, "_blank", "popup,noopener");
+}
+
+export function isWindowsDesktop(): boolean {
+  return getDesktopPlatform() === "windows";
+}
+
+export function isMacLikePlatform(): boolean {
+  const desktop = getDesktopPlatform();
+  if (desktop) return desktop === "macos";
+  if (typeof navigator === "undefined") return true;
+  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+}
+
+export function minimizeDesktopWindow(): void {
+  postDesktopMessage("window.minimize");
+}
+
+export function toggleMaximizeDesktopWindow(): void {
+  postDesktopMessage("window.toggleZoom");
+}
+
+export function closeDesktopWindow(): void {
+  postDesktopMessage("window.close");
+}
+
+export function setDesktopTheme(dark: boolean): void {
+  postDesktopMessage("window.setTheme", { dark });
 }
 
 export function decodeIncomingFile(item: DesktopIncomingFile): File | null {
@@ -193,6 +218,9 @@ export function subscribeDesktopEvents(
       }
       if (typeof envelope.payload.focused === "boolean") {
         root.dataset.desktopFocused = String(envelope.payload.focused);
+      }
+      if (typeof envelope.payload.maximized === "boolean") {
+        root.dataset.desktopMaximized = String(envelope.payload.maximized);
       }
     }
     listener(envelope);

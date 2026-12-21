@@ -22,7 +22,7 @@ EXE = "folio.exe" if os.name == "nt" else "folio"
 def pdfium(out, work):
     # Use the existing wheel lock strictly as a source of the native library
     # and redistributable notices. No Python modules enter the bundle.
-    lock = (ROOT / "service/requirements.txt").read_text()
+    lock = (ROOT / "tests/requirements.txt").read_text(encoding="utf-8")
     block = re.search(r"^pypdfium2==.*(?:\n    --hash=.*)+", lock, re.M)[0]
     version = block.split()[0].split("==")[1]
     explicit = os.getenv("FOLIO_PDFIUM")
@@ -31,7 +31,7 @@ def pdfium(out, work):
         site = lib.parent.parent
     else:
         req = work / "pdfium.txt"
-        req.write_text(block + "\n")
+        req.write_text(block + "\n", encoding="utf-8")
         site = work / "wheel"
         subprocess.run(
             [
@@ -79,7 +79,7 @@ def rust_notices(out):
         )
     )
     seen = set()
-    with (out / "licenses/rust.txt").open("w") as notes:
+    with (out / "licenses/rust.txt").open("w", encoding="utf-8") as notes:
         for package in metadata["packages"]:
             if not package["source"]:
                 continue
@@ -90,7 +90,7 @@ def rust_notices(out):
                     ("LICENSE", "COPYING", "NOTICE")
                 ):
                     continue
-                data = f.read_text(errors="replace")
+                data = f.read_text(encoding="utf-8", errors="replace")
                 if data not in seen:
                     print(data, file=notes)
                     seen.add(data)

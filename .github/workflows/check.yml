@@ -35,6 +35,7 @@ jobs:
         with:
           name: selection-${{ matrix.os }}
           path: selection.log
+
   reader:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -48,14 +49,13 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: service/requirements.txt
+          cache-dependency-path: tests/requirements.txt
       - run: npm ci
-      - run: python -m pip install --require-hashes -r service/requirements.txt
+      - run: python -m pip install --require-hashes -r tests/requirements.txt
       - run: python -m pip install ruff==0.17.6
-      - run: ruff check service scripts/folio.py scripts/build-runtime.py scripts/publish-update.py tests/browser/*.py tests/rust_*.py
-      - run: ruff format --check service scripts/folio.py scripts/build-runtime.py scripts/publish-update.py tests/browser/*.py tests/rust_*.py
+      - run: ruff check scripts/build-runtime.py scripts/publish-update.py desktop/windows/scripts/make_icon.py tests/browser/*.py tests/rust_*.py
+      - run: ruff format --check scripts/build-runtime.py scripts/publish-update.py desktop/windows/scripts/make_icon.py tests/browser/*.py tests/rust_*.py
       - run: npm run check
-      - run: python -m unittest discover -s service -q
       - run: npm run build
       - name: Set up Rust
         run: |
@@ -64,5 +64,52 @@ jobs:
       - run: cargo fmt --manifest-path backend/Cargo.toml --check
       - run: cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path backend/Cargo.toml --locked
+      - run: cargo fmt --manifest-path desktop/windows/Cargo.toml --check
+      - run: cargo test --manifest-path desktop/windows/Cargo.toml --locked
       - run: npm run desktop:build
       - run: python tests/rust_backend.py
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - name: Set up Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.91.1 --profile minimal --component rustfmt,clippy
+          "RUSTUP_TOOLCHAIN=1.91.1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - run: npm ci
+      - run: python -m pip install --require-hashes -r tests/requirements.txt
+      - run: cargo fmt --manifest-path backend/Cargo.toml --check
+      - run: cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo test --manifest-path backend/Cargo.toml --locked
+      - run: cargo fmt --manifest-path desktop/windows/Cargo.toml --check
+      - run: cargo clippy --manifest-path desktop/windows/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo test --manifest-path desktop/windows/Cargo.toml --locked
+      - run: npm run desktop:build
+      - run: python tests/rust_backend.py -v
+      - name: Build and verify Windows desktop bundle & installer
+        shell: pwsh
+        run: |
+          pwsh -File desktop/windows/scripts/build.ps1 -BundleRuntime -Portable -Installer -Arch x64
+          pwsh -File desktop/windows/Tests/verify-bundle.ps1 desktop/build/Folio-win-x64
+      - name: Upload Windows verification artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-win-x64-preview
+          retention-days: 7
+          path: |
+            desktop/build/Folio-*-win-x64-setup.exe
+            desktop/build/Folio-*-win-x64-setup.exe.sha256
+            desktop/build/Folio-*-win-x64-portable.zip
+            desktop/build/Folio-*-win-x64-portable.zip.sha256

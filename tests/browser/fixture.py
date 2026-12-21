@@ -173,5 +173,6 @@ doi_reference = {
             "folders": [paper["folder"], long_reference["folder"]],
             "papers": [paper, long_reference, abstract_paper, doi_reference],
         }
-    )
+    ),
+    encoding="utf-8",
 )

@@ -60,6 +60,7 @@
       }
 
       .sk-header {
+        position: relative;
         height: 49px;
         flex: none;
         display: flex;
@@ -72,6 +73,50 @@
 
       html[data-desktop-fullscreen="true"] .sk-header {
         padding-left: 24px;
+      }
+
+      html[data-desktop-platform="windows"] .sk-header {
+        padding: 0 144px 0 20px;
+      }
+
+      html[data-desktop-platform="windows"][data-desktop-fullscreen="true"]
+        .sk-header {
+        padding-right: 20px;
+      }
+
+      .sk-win-controls {
+        display: none;
+        position: absolute;
+        top: 0;
+        right: 0;
+        height: 49px;
+        align-items: stretch;
+      }
+
+      html[data-desktop-platform="windows"]:not([data-desktop-fullscreen="true"])
+        .sk-win-controls {
+        display: flex;
+      }
+
+      .sk-win-btn {
+        width: 46px;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--ink);
+        display: grid;
+        place-items: center;
+      }
+
+      .sk-win-btn:hover {
+        background: rgba(23, 55, 47, 0.08);
+      }
+
+      .sk-win-btn.close:hover {
+        background: #c42b1c;
+        color: #ffffff;
       }
 
       .sk-brand {
@@ -462,6 +507,23 @@
           <span class="sk-wordmark">Folio</span>
         </div>
         <div class="sk-block pill" style="width: 22px; height: 22px"></div>
+        <div class="sk-win-controls" aria-label="窗口控制">
+          <button type="button" class="sk-win-btn" id="winMinBtn" aria-label="最小化">
+            <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+              <path d="M0 5h10" stroke="currentColor" stroke-width="1" />
+            </svg>
+          </button>
+          <button type="button" class="sk-win-btn" id="winMaxBtn" aria-label="最大化">
+            <svg viewBox="0 0 10 10" width="10" height="10" fill="none" aria-hidden="true">
+              <rect x="0.5" y="0.5" width="9" height="9" stroke="currentColor" stroke-width="1" />
+            </svg>
+          </button>
+          <button type="button" class="sk-win-btn close" id="winCloseBtn" aria-label="关闭">
+            <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+              <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1.05" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       <div class="sk-tabs">
@@ -600,10 +662,21 @@
 
       const dragBar = document.getElementById("dragBar");
       dragBar.addEventListener("mousedown", (e) => {
+        if (e.target && e.target.closest && e.target.closest("button")) return;
         if (e.button === 0 && e.detail === 1) postNative("window.startDrag");
       });
-      dragBar.addEventListener("dblclick", () => {
+      dragBar.addEventListener("dblclick", (e) => {
+        if (e.target && e.target.closest && e.target.closest("button")) return;
         postNative("window.toggleZoom");
+      });
+      document.getElementById("winMinBtn").addEventListener("click", () => {
+        postNative("window.minimize");
+      });
+      document.getElementById("winMaxBtn").addEventListener("click", () => {
+        postNative("window.toggleZoom");
+      });
+      document.getElementById("winCloseBtn").addEventListener("click", () => {
+        postNative("window.close");
       });
 
       let currentSetupCommand = "";
@@ -629,7 +702,17 @@
       });
 
       window.__FOLIO_DESKTOP_RECEIVE__ = function (envelope) {
-        if (!envelope || envelope.event !== "runtime-status") return;
+        if (!envelope) return;
+        if (envelope.event === "window-state" && envelope.payload) {
+          const root = document.documentElement;
+          if (envelope.payload.platform) root.dataset.desktopPlatform = envelope.payload.platform;
+          if (typeof envelope.payload.fullscreen === "boolean")
+            root.dataset.desktopFullscreen = String(envelope.payload.fullscreen);
+          if (typeof envelope.payload.maximized === "boolean")
+            root.dataset.desktopMaximized = String(envelope.payload.maximized);
+          return;
+        }
+        if (envelope.event !== "runtime-status") return;
         const p = envelope.payload || {};
         const headline = document.getElementById("headline");
         const errorHeadline = document.getElementById("errorHeadline");

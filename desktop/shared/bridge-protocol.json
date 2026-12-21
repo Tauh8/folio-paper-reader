@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-07/schema",
   "title": "Folio Desktop Native Bridge Protocol",
   "version": "1.0.0",
-  "description": "Platform-agnostic bidirectional JSON message contract shared by the macOS (Swift + WKWebView) and Windows (C++/Win32 + WebView2) native shells.",
+  "description": "Platform-agnostic bidirectional JSON message contract shared by the macOS (Swift + WKWebView) and Windows (Rust/Win32 + WebView2) native shells.",
   "transports": {
     "macos": {
       "webToNative": "window.webkit.messageHandlers.folio.postMessage(envelope)",
@@ -16,7 +16,8 @@
   "htmlAttributes": {
     "platform": "data-desktop-platform (macos | windows)",
     "fullscreen": "data-desktop-fullscreen (true | false)",
-    "windowFocused": "data-desktop-focused (true | false)"
+    "windowFocused": "data-desktop-focused (true | false)",
+    "maximized": "data-desktop-maximized (true | false)"
   },
   "webToNativeActions": {
     "window.new": {
@@ -34,6 +35,20 @@
     "window.toggleFullscreen": {
       "description": "Toggle native OS fullscreen mode for the calling window.",
       "payload": {}
+    },
+    "window.minimize": {
+      "description": "Minimize the calling native window.",
+      "payload": {}
+    },
+    "window.close": {
+      "description": "Close the calling native window.",
+      "payload": {}
+    },
+    "window.setTheme": {
+      "description": "Sync light/dark appearance with the native window chrome (e.g. Windows DWM immersive dark mode).",
+      "payload": {
+        "dark": "boolean"
+      }
     },
     "shell.openExternal": {
       "description": "Open an external http/https URL in the user's default system browser.",
@@ -103,11 +118,12 @@
       }
     },
     "window-state": {
-      "description": "Notify web UI about native window fullscreen/focus/platform state changes.",
+      "description": "Notify web UI about native window fullscreen/focus/maximized/platform state changes.",
       "payload": {
         "platform": "macos | windows",
         "fullscreen": "boolean",
         "focused": "boolean",
+        "maximized": "boolean?",
         "appVersion": "string"
       }
     },

@@ -55,6 +55,14 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
             owner.toggleWindowZoom()
         case "window.toggleFullscreen":
             owner.toggleFullscreen()
+        case "window.minimize":
+            owner.window?.miniaturize(nil)
+        case "window.close":
+            owner.window?.performClose(nil)
+        case "window.setTheme":
+            if let dark = payload["dark"] as? Bool {
+                owner.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            }
         case "shell.openExternal":
             if let raw = payload["url"] as? String,
                let url = URL(string: raw),

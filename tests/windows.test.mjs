@@ -33,6 +33,18 @@ test("The Mac bridge receives only a paper id or an empty payload for a new libr
   ]);
 });
 
+test("The Windows WebView2 bridge opens native secondary windows too", (t) => {
+  const sent = [];
+  const webview = { postMessage: (message) => sent.push(message) };
+  globals(t, { window: { chrome: { webview } } });
+  openReaderWindow("xlj-9");
+  openReaderWindow();
+  assert.deepEqual(sent, [
+    { v: 1, action: "window.new", payload: { id: "xlj-9" } },
+    { v: 1, action: "window.new", payload: {} },
+  ]);
+});
+
 test("Browser fallback keeps the app path and never navigates the source window", (t) => {
   const opened = [];
   const href = "http://127.0.0.1:17400/reader?lang=zh#read/xlj-2";

@@ -1,24 +1,53 @@
-# Folio Windows 客户端工程
+# Folio Windows 客户端工程（纯 Rust · Win32 + Edge WebView2）
 
-**当前阶段为开发骨架。** 仓库包含 Win32 窗口、单实例控制、DPI 设置、PDF 命令行参数解析和资源构建脚本。WebView2 阅读界面、Rust 服务托管和文件打开流程仍待接入。当前[发布页](https://github.com/Tauh8/folio-paper-reader/releases)提供 macOS 安装包。
+Folio Windows 原生客户端使用 **纯 Rust（`windows` + `webview2-com`）** 构建，与 macOS 的 Swift + WKWebView 原生壳保持架构对称：
 
-## 在 Windows 上构建窗口
+- **零外部运行时**：应用内自带 `Folio.exe` 原生壳、Rust 后端 `runtime\bin\folio.exe`、原生 `pdfium.dll` 与静态阅读器前端，用户安装后无需 Node.js、Python 或 Rust 环境。
+- **融合自定义标题栏**：基于 `WS_OVERLAPPEDWINDOW` + `WM_NCCALCSIZE` + DWM 扩展帧，保留 Windows 11 原生圆角、阴影、边缘缩放与分屏贴靠（Aero Snap / Snap Layouts），49px 顶栏直接融合右上角最小化 / 最大化·还原 / 关闭三键，并实时同步深浅色主题。
+- **可靠进程树托管**：内置 Win32 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），应用退出或异常结束时自动回收 `folio.exe` 与 OCR 子进程，不留僵尸进程。
+- **标准数据目录**：默认使用 `%LOCALAPPDATA%\Folio`（可通过 `FOLIO_HOME` 覆盖），WebView2 数据独立保存在 `%LOCALAPPDATA%\Folio\WebView2`。
+- **完整桌面集成**：支持单实例 PDF 打开 / `folio://read/<id>` 深链转发、原生多窗口并排阅读（`Ctrl+N` / `Ctrl+Shift+T` 左右并排）、原生打开/保存对话框与全部 [bridge-protocol.json](../shared/bridge-protocol.json) 协议能力。
 
-需要 Visual Studio 2022 或 Build Tools 的 C++ 桌面开发组件、CMake 3.24+ 和 PowerShell。项目使用 C++20。从仓库根目录执行以下命令。
+## 从源码构建（Windows 10 / 11）
+
+需要 **Rust 1.91+（MSVC 工具链）**、**Node.js 22.13+**、**Python 3.12**（安装 `tests/requirements.txt` 用于提取锁定哈希的 `pdfium.dll` 和生成 `Folio.ico`）；生成安装包需要 **Inno Setup 6**。无需单独下载 CMake 或 WebView2 NuGet SDK。
+
+从仓库根目录在 PowerShell 执行：
 
 ~~~powershell
-.\desktop\windows\scripts\build.ps1
+npm ci
+python -m pip install --require-hashes -r tests/requirements.txt
+
+# 构建独立运行目录（desktop\build\Folio-win-x64\）
+pwsh -File desktop/windows/scripts/build.ps1 -BuildWeb -BundleRuntime -Arch x64
+
+# 校验构建产物与跨平台协议一致性
+pwsh -File desktop/windows/Tests/verify-bundle.ps1 desktop/build/Folio-win-x64
+
+# 额外生成 Inno Setup 安装包与绿色便携 ZIP（含 .sha256）
+pwsh -File desktop/windows/scripts/build.ps1 -BuildWeb -BundleRuntime -Portable -Installer -Arch x64
 ~~~
 
-[脚本](scripts/build.ps1)默认构建 x64，将结果放入 `desktop\build\Folio-win-x64\`。再次构建会清空对应输出目录。可用 `-Arch ARM64` 指定另一架构，`-Portable` 额外压缩生成的文件。压缩包仅供工程调试。
+## 在 macOS / Linux 上做交叉静态校验
 
-- [CMake 配置](CMakeLists.txt)允许缺少 WebView2 SDK 时编译窗口骨架。可通过 `-WebView2SdkDir` 指定已解压的 [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) 包目录。
-- `-BuildWeb` 额外执行 Web 类型检查与生产构建。先准备 Node.js 22.13+ 和 npm，在仓库根目录运行 `npm ci`。完整的阅读器运行时仍需另行集成。
+无需 Windows 机器即可在本地对全部 Win32 + WebView2 Rust 代码执行类型检查与 Clippy 校验：
 
-## 可以参与的工作
+~~~sh
+rustup target add x86_64-pc-windows-msvc
+cargo test --manifest-path desktop/windows/Cargo.toml
+cargo clippy --manifest-path desktop/windows/Cargo.toml --target x86_64-pc-windows-msvc -- -D warnings
+~~~
 
-1. 在 [main.cpp](src/main.cpp) 初始化 WebView2，连接本机服务，按[共享协议](../shared/bridge-protocol.json)实现消息桥接。
-2. 在 [RuntimeSupervisor.h](src/RuntimeSupervisor.h) 对应的进程管理层接入 [Rust 服务](../../backend/README.md)，验证启动、端口占用、已有服务复用和退出清理。
-3. 补齐系统打开 PDF、向已有实例转发文献和标题栏适配。完成安装、签名与双架构回归验证后再提供用户安装包。
+## 常用快捷键
 
-提交 PR 时请说明测试使用的 Windows 版本、架构、SDK 和实际验证的功能。详见[贡献指南](../../CONTRIBUTING.md)。
+| 快捷键 | 功能 |
+| :--- | :--- |
+| `Ctrl+N` | 新建窗口 |
+| `Ctrl+Shift+T` | 与上一个可见窗口左右并排 |
+| `Ctrl+O` | 导入 PDF |
+| `Ctrl+K` / `Ctrl+F` / `Ctrl+Shift+F` | 搜索文献 / 文内查找 / 全库检索 |
+| `Ctrl+,` | 打开系统设置 |
+| `Ctrl+1` | 返回文献库首页 |
+| `Ctrl+0` / `Ctrl+=` / `Ctrl+-` | 重置 / 放大 / 缩小界面 |
+| `F11` | 进入或退出全屏 |
+| `Ctrl+Shift+D` / `Ctrl+Shift+L` | 打开数据目录 / 定位运行日志 |

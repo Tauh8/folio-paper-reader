@@ -33,6 +33,7 @@ fn home() -> Result<PathBuf> {
             .ok_or_else(missing)?,
     )
     .canonicalize()
+    .map(clean_path)
     .map_err(Into::into)
 }
 fn targets() -> Result<Vec<Value>> {

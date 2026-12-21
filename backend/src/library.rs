@@ -45,7 +45,7 @@ impl Runtime {
             return None;
         }
         let current = self.paper(pid, true).ok()?;
-        (path.canonicalize().ok()? != current).then_some(path)
+        (clean_path(path.canonicalize().ok()?) != current).then_some(path)
     }
     pub fn file_location(&self, pid: &str) -> Value {
         let desktop = self.desktop.then_some(match env::consts::OS {
@@ -249,27 +249,37 @@ pub async fn desktop(
     if !app.desktop || !matches!(action.as_str(), "open" | "source" | "reveal") {
         return Err(missing());
     }
-    let path = if action == "source" {
+    let path = clean_path(if action == "source" {
         app.source_path(&pid).ok_or_else(missing)?
     } else {
         app.paper(&pid, true)?
-    };
+    });
     let reveal = action == "reveal";
-    let mut cmd = if cfg!(target_os = "macos") {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
         let mut cmd = tokio::process::Command::new("/usr/bin/open");
         if reveal {
             cmd.arg("-R");
         }
         cmd.arg(path);
         cmd
-    } else if cfg!(windows) {
+    };
+    #[cfg(windows)]
+    let mut cmd = {
         let mut cmd = tokio::process::Command::new("explorer.exe");
         if reveal {
-            cmd.arg("/select,");
+            let raw = path.to_string_lossy();
+            if raw.contains('"') {
+                return Err(bad("文件路径包含非法字符"));
+            }
+            cmd.raw_arg(format!("/select,\"{raw}\""));
+        } else {
+            cmd.arg(&path);
         }
-        cmd.arg(path);
         cmd
-    } else {
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let mut cmd = {
         let mut cmd = tokio::process::Command::new("xdg-open");
         cmd.arg(if reveal {
             path.parent().unwrap()

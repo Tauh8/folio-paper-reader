@@ -3470,8 +3470,54 @@ html[data-desktop-platform="macos"][data-desktop-fullscreen="true"]
   padding-left: 20px;
 }
 html[data-desktop-platform="windows"] .native .app-header {
-  padding-right: var(--desktop-titlebar-right-inset, 140px);
+  position: relative;
+  padding-right: var(--desktop-titlebar-right-inset, 144px);
   user-select: none;
+}
+html[data-desktop-platform="windows"][data-desktop-fullscreen="true"]
+  .native
+  .app-header {
+  padding-right: 16px;
+}
+.win-caption-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 49px;
+  display: flex;
+  align-items: stretch;
+  z-index: 40;
+}
+html[data-desktop-fullscreen="true"] .win-caption-controls {
+  display: none;
+}
+.win-caption-btn {
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: default;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+.win-caption-btn:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.06));
+}
+.win-caption-btn.win-caption-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+.win-caption-btn:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+html[data-desktop-focused="false"] .win-caption-btn {
+  color: var(--muted);
 }
 html[data-desktop-platform] .native .document-tabs {
   user-select: none;

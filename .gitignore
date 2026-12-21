@@ -45,7 +45,6 @@ yarn-error.log*
 .DS_Store
 /public/pdfjs/
 
-/service/__pycache__/
 /.venv-reader/
 
 # Private libraries, local configuration and tool caches
@@ -58,6 +57,7 @@ __pycache__/
 # Native desktop build outputs
 /desktop/build/
 /desktop/windows/Resources/Folio.ico
+/desktop/windows/target/
 
 # Rust desktop service
 /backend/target/

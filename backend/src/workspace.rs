@@ -301,7 +301,8 @@ fn snapshot(app: &Runtime, kind: &str) -> Result<Value> {
         &tmp.path().join("info.json"),
         &serde_json::to_vec(&info).unwrap(),
     )?;
-    fs::rename(tmp.path(), dir.join(id))?;
+    let staged = tmp.keep();
+    fs::rename(staged, dir.join(id))?;
     Ok(info)
 }
 fn automatic(app: &Runtime) -> Result<()> {

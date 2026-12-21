@@ -96,10 +96,13 @@ import {
   openReaderWindow,
   handleTitlebarDoubleClick,
   handleTitlebarMouseDown,
+  isMacLikePlatform,
+  setDesktopTheme,
   subscribeDesktopEvents,
   type DesktopEvent,
   type UpdateState,
 } from "../../lib/desktop-bridge";
+import WindowControls from "./WindowControls";
 type View = "all" | "recent" | "stars" | string;
 const noRoadmaps: RoadmapStore = {};
 const coverNames: Record<string, string> = {
@@ -236,8 +239,12 @@ function Workspace({
     setDialog("research");
   }
   const [destination, setDestination] = useState<Destination>();
+  const macKeys = ready ? isMacLikePlatform() : true;
+  const modKey = macKeys ? "⌘" : "Ctrl+";
+  const shiftModKey = macKeys ? "⇧⌘" : "Ctrl+Shift+";
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
+    setDesktopTheme(dark);
   }, [dark]);
   const [state, updateLibrary, saveLibrary] = useStoredRecord(
     "library",
@@ -1052,7 +1059,7 @@ function Workspace({
           {desktopStore() && paper?.availability !== "reference" && paper && (
             <button
               className="icon-btn"
-              title="文内查找 (⌘F)"
+              title={`文内查找 (${modKey}F)`}
               data-caption="查找"
               aria-label="文内查找"
               onClick={() => setDialog("find")}
@@ -1064,7 +1071,7 @@ function Workspace({
             <button
               type="button"
               className="icon-btn header-search"
-              title="搜索文献 (⌘K)"
+              title={`搜索文献 (${modKey}K)`}
               data-caption="搜索"
               aria-label="搜索文献"
               onClick={() => {
@@ -1079,7 +1086,7 @@ function Workspace({
             type="button"
             className="head-settings-btn"
             aria-label="系统设置"
-            title="系统设置 (⌘,)"
+            title={`系统设置 (${modKey},)`}
             data-caption="设置"
             onClick={() => {
               setSettingsTab("model");
@@ -1089,6 +1096,7 @@ function Workspace({
             <Settings size={17} />
           </button>
         </div>
+        <WindowControls />
       </header>
       <div className="native-body">
         {!paper && (
@@ -1117,7 +1125,7 @@ function Workspace({
                 {desktopStore() && (
                   <button
                     className="nav-item"
-                    title="全文检索 (⇧⌘F)"
+                    title={`全文检索 (${shiftModKey}F)`}
                     onClick={() => setDialog("fulltext")}
                   >
                     <FileSearch />
@@ -1308,7 +1316,7 @@ function Workspace({
                           placeholder="搜索标题、作者或年份"
                           aria-label="搜索文献"
                         />
-                        {!query && <kbd>⌘ K</kbd>}
+                        {!query && <kbd>{macKeys ? "⌘ K" : "Ctrl K"}</kbd>}
                         {query && (
                           <button
                             className="tiny-btn"

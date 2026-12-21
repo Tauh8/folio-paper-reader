@@ -361,7 +361,7 @@ fn apply(
     if assistant.is_some_and(CancellationToken::is_cancelled) {
         return Err(err(409, "回答已停止"));
     }
-    tmp.persist(path).map_err(|e| e.error)?;
+    persist_file(tmp, &path)?;
     Ok(results)
 }
 

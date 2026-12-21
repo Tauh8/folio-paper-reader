@@ -1,9 +1,14 @@
 //! All PDFium handles are scoped to a blocking task and closed under the same lock.
 use super::*;
 use pdfium_render::prelude::{
-    FPDF_DOCUMENT, FPDF_PAGE, FPDF_TEXTPAGE, FS_RECTF, Pdfium, PdfiumLibraryBindings,
+    FPDF_DOCUMENT, FPDF_FILEACCESS, FPDF_PAGE, FPDF_TEXTPAGE, FS_RECTF, Pdfium,
+    PdfiumLibraryBindings,
 };
-use std::sync::OnceLock;
+use std::{
+    ffi::{c_int, c_uchar, c_ulong, c_void},
+    io::{Read, Seek, SeekFrom},
+    sync::OnceLock,
+};
 use tokio::io::AsyncWriteExt;
 use unicode_normalization::UnicodeNormalization;
 
@@ -19,12 +24,15 @@ pub fn init(path: PathBuf) -> Result<()> {
 fn api() -> &'static dyn PdfiumLibraryBindings {
     PDFIUM.get().expect("PDFium").bindings()
 }
-struct Doc(FPDF_DOCUMENT);
+struct Doc {
+    raw: FPDF_DOCUMENT,
+    _file: Box<std::fs::File>,
+}
 struct Page(FPDF_PAGE);
 struct Text(FPDF_TEXTPAGE);
 impl Drop for Doc {
     fn drop(&mut self) {
-        api().FPDF_CloseDocument(self.0)
+        api().FPDF_CloseDocument(self.raw)
     }
 }
 impl Drop for Page {
@@ -37,13 +45,43 @@ impl Drop for Text {
         api().FPDFText_ClosePage(self.0)
     }
 }
+unsafe extern "C" fn read_block(
+    param: *mut c_void,
+    position: c_ulong,
+    buf: *mut c_uchar,
+    size: c_ulong,
+) -> c_int {
+    if param.is_null() || buf.is_null() {
+        return 0;
+    }
+    let file = unsafe { &mut *(param as *mut std::fs::File) };
+    let slice = unsafe { std::slice::from_raw_parts_mut(buf, size as usize) };
+    #[allow(clippy::unnecessary_cast)]
+    let pos = position as u64;
+    if file.seek(SeekFrom::Start(pos)).is_err() {
+        return 0;
+    }
+    i32::from(file.read_exact(slice).is_ok())
+}
 fn open<T>(path: &FilePath, read: impl FnOnce(&Doc) -> Result<T>) -> Result<T> {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
-    let raw = api().FPDF_LoadDocument(path.to_str().ok_or_else(missing)?, None);
+    let file = std::fs::File::open(path).map_err(|_| bad("请使用可读取且已解锁的 PDF"))?;
+    let len = file
+        .metadata()
+        .map_err(|_| bad("请使用可读取且已解锁的 PDF"))?
+        .len();
+    let len = c_ulong::try_from(len).map_err(|_| bad("PDF 体积超出限制"))?;
+    let mut boxed = Box::new(file);
+    let mut access = FPDF_FILEACCESS {
+        m_FileLen: len,
+        m_GetBlock: Some(read_block),
+        m_Param: (&mut *boxed as *mut std::fs::File).cast(),
+    };
+    let raw = api().FPDF_LoadCustomDocument(&mut access, None);
     if raw.is_null() {
         return Err(bad("请使用可读取且已解锁的 PDF"));
     }
-    let doc = Doc(raw);
+    let doc = Doc { raw, _file: boxed };
     if doc.len() == 0 || api().FPDF_GetSecurityHandlerRevision(raw) >= 0 {
         return Err(bad("PDF 没有页面或尚未解锁"));
     }
@@ -51,13 +89,13 @@ fn open<T>(path: &FilePath, read: impl FnOnce(&Doc) -> Result<T>) -> Result<T> {
 }
 impl Doc {
     fn len(&self) -> u32 {
-        api().FPDF_GetPageCount(self.0).max(0) as u32
+        api().FPDF_GetPageCount(self.raw).max(0) as u32
     }
     fn page(&self, n: u32) -> Result<Page> {
         if n == 0 || n > self.len() {
             return Err(bad("页码超出范围"));
         }
-        let raw = api().FPDF_LoadPage(self.0, (n - 1) as i32);
+        let raw = api().FPDF_LoadPage(self.raw, (n - 1) as i32);
         if raw.is_null() {
             return Err(bad("无法打开此页"));
         }
@@ -65,7 +103,7 @@ impl Doc {
     }
     fn meta(&self, key: &str) -> String {
         let mut buf = [0u16; 2048];
-        let n = api().FPDF_GetMetaText(self.0, key, buf.as_mut_ptr().cast(), 4096) as usize;
+        let n = api().FPDF_GetMetaText(self.raw, key, buf.as_mut_ptr().cast(), 4096) as usize;
         if !(2..=4096).contains(&n) {
             return String::new();
         }
@@ -415,6 +453,8 @@ pub async fn ocr(
     let _slot = app.ocr.acquire().await.unwrap();
     let mut cmd = tokio::process::Command::new("tesseract");
     use std::process::Stdio;
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
     cmd.args(["stdin", "stdout", "tsv"])
         .env("OMP_THREAD_LIMIT", "1")
         .kill_on_drop(true)

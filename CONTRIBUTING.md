@@ -80,12 +80,11 @@ flowchart TD
 npm ci
 python3.12 -m venv .venv-reader
 . .venv-reader/bin/activate
-python -m pip install --require-hashes -r service/requirements.txt
+python -m pip install --require-hashes -r tests/requirements.txt
 python -m pip install ruff==0.17.6
-ruff check service scripts/folio.py scripts/build-runtime.py scripts/publish-update.py tests/browser/*.py tests/rust_*.py
-ruff format --check service scripts/folio.py scripts/build-runtime.py scripts/publish-update.py tests/browser/*.py tests/rust_*.py
+ruff check scripts/build-runtime.py scripts/publish-update.py tests/browser/*.py tests/rust_*.py
+ruff format --check scripts/build-runtime.py scripts/publish-update.py tests/browser/*.py tests/rust_*.py
 npm run check
-python -m unittest discover -s service -q
 npm run build
 rustup toolchain install 1.91.1 --profile minimal --component rustfmt,clippy
 export RUSTUP_TOOLCHAIN=1.91.1
@@ -118,15 +117,15 @@ npm run test:selection:macos
 | [阅读器](app/desk/) | `pdfDocument.ts` 加载文档，`pageLayout.ts` 缓存版面，`readingOrder.ts` 和 `bodyLayout.ts` 计算正文顺序。`selectionLayer.ts` 管文字层，`selectionGeometry.ts` 与 `selection.ts` 管高亮和手势。 |
 | [回答渲染](app/desk/Markdown.tsx) | `diagramText.ts` 识别代码块，`Diagram.tsx` 调度渲染和放大，`flowLayout.ts`、`FlowGraphic.tsx` 和 `flowTrace.ts` 负责布局、绘图和路径聚焦。`useAnswerScroll.ts` 管理跟随滚动。 |
 | [Rust 服务](backend/README.md) | `harness.rs` 管单篇问答和工具授权，`research.rs`、`retrieval.rs` 与 `search.rs` 负责研究问答与搜索，`workspace.rs` 负责工作区和快照。`marks.rs` 与 `appearance.rs` 处理 PDF 批注。 |
-| [桌面构建](desktop/README.md) | `desktop/web` 与 `scripts/build-desktop.mjs` 生成客户端，`scripts/build-runtime.py` 打包运行时。Swift 代码在 `desktop/macos/Sources`。 |
-| [部署与兼容性](service/README.md) | `service/` 保留旧 Python 文献接口和测试，`scripts/folio.py` 管理源码安装、启动与回退。`app/api/reader` 和 `worker/` 用于独立 Web 部署。 |
+| [桌面构建](desktop/README.md) | `desktop/web` 与 `scripts/build-desktop.mjs` 生成客户端，`scripts/build-runtime.py` 打包运行时。macOS Swift 代码在 `desktop/macos/Sources`，Windows Rust 代码在 `desktop/windows/src`。 |
+| [配置、迁移与发布](docs/deployment.md) | 记录 `reader.env` 配置、数据目录迁移与桌面签名发布流程。`app/api/reader` 和 `worker/` 用于独立 Web 部署。 |
 
 ## 依赖和演示素材
 
-- 修改 npm 或 Cargo 依赖时同步锁文件。更新 Python 依赖时编辑 `service/requirements.in`，用下方命令重建哈希锁。检查上游许可并同步[第三方说明](THIRD_PARTY_NOTICES.md)。
+- 修改 npm 或 Cargo 依赖时同步锁文件。更新构建/测试用 Python 依赖时编辑 `tests/requirements.in`，用下方命令重建哈希锁。检查上游许可并同步[第三方说明](THIRD_PARTY_NOTICES.md)。
 - [中文首页](README.md)和[英文首页](README.en.md)介绍核心体验与安装入口，具体步骤放在[使用指南](docs/guide.md)，故障排查放在[使用帮助](SUPPORT.md)。调整功能时请同步核对菜单名、链接和快捷键。
 - 演示素材放在 `docs/media/`。使用隔离的示例库和可公开的论文，注明演示版本、预设回复和拼接画面。请给图片写替代文字，确认手机宽度下也能看清重点，避免展示个人目录、密钥和真实对话。
 
 ~~~sh
-uv pip compile --python-version 3.12 --universal --generate-hashes --no-emit-index-url --no-header service/requirements.in -o service/requirements.txt
+uv pip compile --python-version 3.12 --universal --generate-hashes --no-emit-index-url --no-header tests/requirements.in -o tests/requirements.txt
 ~~~

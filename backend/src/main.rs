@@ -79,12 +79,51 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
         .await
         .map_err(|_| err(500, "后台任务未能完成"))?
 }
+pub(crate) fn clean_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(s) = path.to_str() {
+            if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{rest}"));
+            }
+            if let Some(rest) = s.strip_prefix(r"\\?\") {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
+}
+pub(crate) fn persist_file(file: NamedTempFile, path: &FilePath) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let mut file = file;
+        for attempt in 0..8 {
+            match file.persist(path) {
+                Ok(_) => return Ok(()),
+                Err(e)
+                    if attempt < 7
+                        && (e.error.kind() == std::io::ErrorKind::PermissionDenied
+                            || matches!(e.error.raw_os_error(), Some(5 | 32))) =>
+                {
+                    file = e.file;
+                    std::thread::sleep(Duration::from_millis(20 * (attempt + 1)));
+                }
+                Err(e) => return Err(e.error.into()),
+            }
+        }
+        unreachable!()
+    }
+    #[cfg(not(windows))]
+    {
+        file.persist(path).map_err(|e| e.error)?;
+        Ok(())
+    }
+}
 fn atomic(path: &FilePath, bytes: &[u8]) -> Result<()> {
     let mut file = NamedTempFile::new_in(path.parent().ok_or_else(missing)?)?;
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
-    file.persist(path).map_err(|e| e.error)?;
-    Ok(())
+    persist_file(file, path)
 }
 struct Runtime {
     storage: std::sync::RwLock<()>,
@@ -249,12 +288,24 @@ async fn main() -> Result<()> {
     let home = env::var_os("FOLIO_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(
-                env::var_os("HOME")
-                    .or_else(|| env::var_os("USERPROFILE"))
-                    .expect("HOME"),
-            )
-            .join(".local/share/folio")
+            #[cfg(windows)]
+            {
+                if let Some(local) = env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+                    return PathBuf::from(local).join("Folio");
+                }
+                PathBuf::from(
+                    env::var_os("USERPROFILE")
+                        .or_else(|| env::var_os("HOME"))
+                        .expect("LOCALAPPDATA or USERPROFILE"),
+                )
+                .join("AppData")
+                .join("Local")
+                .join("Folio")
+            }
+            #[cfg(not(windows))]
+            {
+                PathBuf::from(env::var_os("HOME").expect("HOME")).join(".local/share/folio")
+            }
         });
     fs::create_dir_all(&home)?;
     let cfg = config(&home.join("reader.env"))?;
@@ -309,7 +360,7 @@ async fn main() -> Result<()> {
         storage: Default::default(),
         backing: Default::default(),
         backup_error: Default::default(),
-        lib: lib.canonicalize()?,
+        lib: clean_path(lib.canonicalize()?),
         state,
         source: cfg("READER_IMPORT_SOURCE").map(PathBuf::from),
         desktop: cfg("READER_DESKTOP").as_deref() == Some("1"),

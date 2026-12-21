@@ -14,7 +14,7 @@
 
 请标明实际受影响的版本。如条件允许，可在独立测试库中确认[最新稳定版](https://github.com/Tauh8/folio-paper-reader/releases/latest)是否受影响。历史版本的问题也可以报告。修复涉及的版本请以[发布说明](CHANGELOG.md)和[安全公告](https://github.com/Tauh8/folio-paper-reader/security/advisories)为准。
 
-从本仓库的 Releases 下载应用并[核对安装包](SUPPORT.md#核对安装包)。macOS 自动更新使用签名清单和安装包校验。当前手动下载的应用尚未经 Apple 公证。发布密钥应保存在仓库之外，详见[签名更新](service/README.md#macos-签名更新)。
+从本仓库的 Releases 下载应用并[核对安装包](SUPPORT.md#核对安装包)。macOS 自动更新使用签名清单和安装包校验。当前手动下载的应用尚未经 Apple 公证。发布密钥应保存在仓库之外，详见[签名更新](docs/deployment.md#macos-签名更新)。
 
 ## 本机数据与模型调用
 

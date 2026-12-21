@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -13,7 +13,13 @@ import { checkColumnHeading } from "./column-heading.mjs";
 
 const engine = process.env.FOLIO_BROWSER || "chromium";
 const record = process.argv.includes("--record");
-const python = process.env.FOLIO_PYTHON || "python3.12";
+const python =
+  process.env.FOLIO_PYTHON ||
+  (process.platform === "win32" ? "python" : "python3.12");
+const runtimeBin = path.resolve(
+  "desktop/build/runtime/bin",
+  process.platform === "win32" ? "folio.exe" : "folio",
+);
 const home = await mkdtemp(path.join(os.tmpdir(), "folio-browser-"));
 const env = { ...process.env, FOLIO_HOME: home };
 const received = [];
@@ -368,19 +374,14 @@ async function scrollWhileStreaming() {
 }
 
 try {
-  const web = await freePort(),
-    api = await freePort();
-  execFileSync(python, ["scripts/folio.py", "init"], { env });
-  const config = path.join(home, "reader.env");
-  await writeFile(
-    config,
-    (await readFile(config, "utf8"))
-      .replace(":17322", ":" + api)
-      .replace("FOLIO_PORT=17321", "FOLIO_PORT=" + web),
-  );
+  const web = await freePort();
   execFileSync(python, ["tests/browser/fixture.py", home]);
-  runner = spawn(python, ["scripts/folio.py", "start", "--checkout"], {
-    env,
+  runner = spawn(runtimeBin, [], {
+    env: {
+      ...env,
+      FOLIO_PORT: String(web),
+      READER_DESKTOP: "0",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   runner.stdout.on("data", (chunk) => {

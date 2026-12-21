@@ -47,7 +47,7 @@ PDF_UTI="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSItemCont
 test "${BUNDLE_ID}" = "app.folio.reader" || { echo "FAIL: unexpected bundle id ${BUNDLE_ID}" >&2; exit 1; }
 test "${PDF_UTI}" = "com.adobe.pdf" || { echo "FAIL: missing com.adobe.pdf document association" >&2; exit 1; }
 
-# Verify bridge protocol contract parity across JSON spec, macOS Swift, Windows C++, and Web TypeScript.
+# Verify bridge protocol contract parity across JSON spec, macOS Swift, Windows Rust, and Web TypeScript.
 node - "${REPO_ROOT}" <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
@@ -60,8 +60,8 @@ const swiftBridge = fs.readFileSync(
   path.join(root, "desktop/macos/Sources/NativeBridge.swift"),
   "utf8",
 );
-const winHeader = fs.readFileSync(
-  path.join(root, "desktop/windows/src/BridgeProtocol.h"),
+const winProtocol = fs.readFileSync(
+  path.join(root, "desktop/windows/src/protocol.rs"),
   "utf8",
 );
 const webBridge = fs.readFileSync(
@@ -73,14 +73,14 @@ for (const action of Object.keys(protocol.webToNativeActions)) {
   if (!swiftBridge.includes(`"${action}"`)) {
     throw new Error(`NativeBridge.swift missing action: ${action}`);
   }
-  if (!winHeader.includes(`"${action}"`)) {
-    throw new Error(`Windows BridgeProtocol.h missing action: ${action}`);
+  if (!winProtocol.includes(`"${action}"`)) {
+    throw new Error(`Windows protocol.rs missing action: ${action}`);
   }
 }
 
 for (const event of Object.keys(protocol.nativeToWebEvents)) {
-  if (!winHeader.includes(`"${event}"`)) {
-    throw new Error(`Windows BridgeProtocol.h missing event: ${event}`);
+  if (!winProtocol.includes(`"${event}"`)) {
+    throw new Error(`Windows protocol.rs missing event: ${event}`);
   }
 }
 
