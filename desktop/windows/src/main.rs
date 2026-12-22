@@ -8,6 +8,7 @@
 mod config;
 mod protocol;
 mod supervisor;
+mod updater;
 
 #[cfg(windows)]
 mod app;

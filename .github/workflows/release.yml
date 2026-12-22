@@ -208,7 +208,7 @@ jobs:
           核对 SHA-256 后打开镜像，将 **Folio.app** 拖入 **Applications** 文件夹。应用使用本地签名，尚未经 Apple 公证。
 
           ### Windows（10 / 11 · x64）
-          - [安装版（推荐，无需管理员权限）](https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Folio-${TAG}-win-x64-setup.exe)
+          - [安装版（推荐，支持应用内签名自动更新，无需管理员权限）](https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Folio-${TAG}-win-x64-setup.exe)
           - [绿色便携版（解压即用）](https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Folio-${TAG}-win-x64-portable.zip)
 
           数据默认保存在 \`%LOCALAPPDATA%\\Folio\`。安装包尚未购置代码签名证书，如 Windows SmartScreen 提示未知发布者，请先核对下方 SHA-256 摘要再选择「仍要运行」。
@@ -237,4 +237,4 @@ jobs:
               --title "${TAG}" --notes-file release-notes.md
           fi
           gh release view "${TAG}" --json url,assets --jq '{url, assets: [.assets[].name]}'
-          echo '发布者请在持有发布密钥的 Mac 上检出此标签，再运行 `python3.12 scripts/publish-update.py --publish` 签发 macOS 两种架构的更新清单。' >> "$GITHUB_STEP_SUMMARY"
+          echo '发布者请在持有发布密钥的 Mac 上检出此标签，再运行 `python3.12 scripts/publish-update.py --publish` 签发 macOS（arm64 / x86_64）与 Windows（x64）更新清单。' >> "$GITHUB_STEP_SUMMARY"

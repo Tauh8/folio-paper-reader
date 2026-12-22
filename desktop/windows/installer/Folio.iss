@@ -4,7 +4,7 @@
 ; registers optional "Open with Folio" for .pdf and `folio://` deep links.
 
 #ifndef AppVersion
-  #define AppVersion "0.10.0"
+  #define AppVersion "1.0.0"
 #endif
 #ifndef Arch
   #define Arch "x64"
@@ -81,8 +81,23 @@ Root: HKA; Subkey: "Software\Classes\folio\shell\open\command"; ValueType: strin
 
 [Run]
 Filename: "{app}\Folio.exe"; Description: "启动 Folio"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Folio.exe"; Flags: nowait postinstall; Check: ShouldAutoLaunchAfterUpdate
 
 [Code]
+function ShouldAutoLaunchAfterUpdate(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), '/LAUNCHAFTERUPDATE') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
 function HasWebView2Runtime(): Boolean;
 var
   Ver: String;

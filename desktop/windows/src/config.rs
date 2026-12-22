@@ -36,6 +36,8 @@ pub struct AppConfig {
     pub logs_dir: PathBuf,
     pub runtime_log: PathBuf,
     pub webview_data_dir: PathBuf,
+    pub updates_dir: PathBuf,
+    pub updater_prefs_file: PathBuf,
     pub window_bounds_file: PathBuf,
     pub exe_dir: PathBuf,
 }
@@ -52,6 +54,8 @@ impl AppConfig {
         let logs_dir = home_dir.join("logs");
         let runtime_log = logs_dir.join("desktop-runtime.log");
         let webview_data_dir = home_dir.join("WebView2");
+        let updates_dir = home_dir.join("updates");
+        let updater_prefs_file = home_dir.join("state").join("updater.json");
         let window_bounds_file = home_dir.join("state").join("window-bounds.json");
 
         Self {
@@ -60,6 +64,8 @@ impl AppConfig {
             logs_dir,
             runtime_log,
             webview_data_dir,
+            updates_dir,
+            updater_prefs_file,
             window_bounds_file,
             exe_dir,
         }
@@ -88,6 +94,7 @@ impl AppConfig {
             &self.home_dir.join("state"),
             &self.logs_dir,
             &self.webview_data_dir,
+            &self.updates_dir,
         ] {
             let _ = fs::create_dir_all(dir);
         }

@@ -8,6 +8,7 @@ use crate::{
     single_instance::{self, WINDOW_CLASS_NAME},
     supervisor::{RuntimeState, RuntimeSupervisor},
     titlebar::{self, FullscreenState},
+    updater::WindowsUpdater,
     webview::WebViewHost,
 };
 use serde_json::{Value, json};
@@ -26,11 +27,11 @@ use windows::Win32::{
     },
     System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::{
-        CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW,
-        GetWindowRect, IDC_ARROW, LoadCursorW, LoadIconW, MSG, PostMessageW, PostQuitMessage,
-        RegisterClassExW, SW_MAXIMIZE, SW_MINIMIZE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
-        SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WM_ACTIVATE, WM_APP,
-        WM_CLOSE, WM_COPYDATA, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCALCSIZE,
+        CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+        GetMessageW, GetWindowRect, IDC_ARROW, LoadCursorW, LoadIconW, MSG, PostMessageW,
+        PostQuitMessage, RegisterClassExW, SW_MAXIMIZE, SW_MINIMIZE, SW_SHOW, SWP_NOACTIVATE,
+        SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WM_ACTIVATE,
+        WM_APP, WM_CLOSE, WM_COPYDATA, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCALCSIZE,
         WM_NCHITTEST, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
     },
 };
@@ -80,6 +81,8 @@ pub enum AppEvent {
         oversized: Vec<String>,
         open_first: bool,
     },
+    UpdateStateChanged(Value),
+    QuitForUpdate,
 }
 
 struct EventBus {
@@ -217,6 +220,7 @@ struct AppController {
     hinstance: HINSTANCE,
     config: AppConfig,
     supervisor: RuntimeSupervisor,
+    updater: WindowsUpdater,
     rx: mpsc::Receiver<AppEvent>,
     windows: HashMap<isize, WindowRecord>,
     window_order: Vec<isize>,
@@ -233,6 +237,7 @@ pub fn run(startup: StartupRequest) -> i32 {
     let config = AppConfig::load();
     config.ensure_data_directories();
     let supervisor = RuntimeSupervisor::new(config.clone());
+    let updater = WindowsUpdater::new(config.clone());
 
     let (tx, rx) = mpsc::channel::<AppEvent>();
     let _ = BUS.set(EventBus {
@@ -256,6 +261,7 @@ pub fn run(startup: StartupRequest) -> i32 {
         hinstance,
         config,
         supervisor: supervisor.clone(),
+        updater: updater.clone(),
         rx,
         windows: HashMap::new(),
         window_order: Vec::new(),
@@ -281,6 +287,7 @@ pub fn run(startup: StartupRequest) -> i32 {
     });
 
     supervisor.start();
+    updater.start();
 
     let mut msg = MSG::default();
     let exit_code = unsafe {
@@ -291,10 +298,12 @@ pub fn run(startup: StartupRequest) -> i32 {
         msg.wParam.0 as i32
     };
 
+    updater.shutdown();
     supervisor.stop_if_owned();
     APP.with(|cell| {
         cell.borrow_mut().take();
     });
+    updater.launch_pending_installer_on_exit();
     exit_code
 }
 
@@ -523,6 +532,26 @@ impl AppController {
                     }
                 }
             }
+            AppEvent::UpdateStateChanged(payload) => {
+                for rec in self.windows.values() {
+                    if rec.web_app_ready
+                        && let Some(wv) = &rec.webview
+                    {
+                        wv.send_event(protocol::event::UPDATES, payload.clone());
+                    }
+                }
+            }
+            AppEvent::QuitForUpdate => {
+                let ids: Vec<isize> = self.window_order.clone();
+                for id in ids {
+                    self.on_window_close(id);
+                    if let Some(rec) = self.windows.get(&id) {
+                        unsafe {
+                            let _ = DestroyWindow(rec.hwnd);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -662,6 +691,9 @@ impl AppController {
                         return;
                     }
                     rec.web_app_ready = true;
+                    if let Some(wv) = &rec.webview {
+                        wv.send_event(protocol::event::UPDATES, self.updater.snapshot_json());
+                    }
                     if let Some(cmd) = rec.pending_command.take() {
                         rec.send_command(&cmd);
                     }
@@ -672,7 +704,17 @@ impl AppController {
                 }
             }
             protocol::action::APP_UPDATE => {
-                // Reserved for macOS Sparkle updates; Windows releases are downloaded from GitHub Releases.
+                if !from_local_app {
+                    return;
+                }
+                if let Some(command) = msg.payload.get("command").and_then(Value::as_str) {
+                    let value = msg
+                        .payload
+                        .get("value")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    self.updater.act(command, value);
+                }
             }
             _ => {}
         }

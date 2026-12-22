@@ -1,6 +1,6 @@
 [package]
 name = "folio-desktop"
-version = "0.10.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.91"
 license = "MIT"
@@ -12,8 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 url = "2"
 
 [target.'cfg(windows)'.dependencies]
@@ -23,6 +25,7 @@ windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_Networking_WinHttp",
   "Win32_Security",
   "Win32_System_Com",
   "Win32_System_DataExchange",

@@ -6,6 +6,7 @@ Folio Windows 原生客户端使用 **纯 Rust（`windows` + `webview2-com`）**
 - **融合自定义标题栏**：基于 `WS_OVERLAPPEDWINDOW` + `WM_NCCALCSIZE` + DWM 扩展帧，保留 Windows 11 原生圆角、阴影、边缘缩放与分屏贴靠（Aero Snap / Snap Layouts），49px 顶栏直接融合右上角最小化 / 最大化·还原 / 关闭三键，并实时同步深浅色主题。
 - **可靠进程树托管**：内置 Win32 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），应用退出或异常结束时自动回收 `folio.exe` 与 OCR 子进程，不留僵尸进程。
 - **标准数据目录**：默认使用 `%LOCALAPPDATA%\Folio`（可通过 `FOLIO_HOME` 覆盖），WebView2 数据独立保存在 `%LOCALAPPDATA%\Folio\WebView2`。
+- **签名应用内自动更新**：与 macOS 共用同一把 Ed25519 发布签名公钥（`updater.rs`），通过 WinHTTP（自动遵循系统代理）拉取 `folio-updates` 分支的 `folio-win-x64.json` 签名清单，严格校验 GitHub Release 域名与安装包 SHA-256 摘要，支持定时检查、后台下载、立即重启静默升级以及退出时安装。
 - **完整桌面集成**：支持单实例 PDF 打开 / `folio://read/<id>` 深链转发、原生多窗口并排阅读（`Ctrl+N` / `Ctrl+Shift+T` 左右并排）、原生打开/保存对话框与全部 [bridge-protocol.json](../shared/bridge-protocol.json) 协议能力。
 
 ## 从源码构建（Windows 10 / 11）
