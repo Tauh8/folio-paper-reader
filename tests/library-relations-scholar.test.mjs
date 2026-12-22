@@ -16,12 +16,20 @@ import {
   normalizeVenue,
   splitAuthors,
   buildRelationGraph,
+  recommendedAuthorThreshold,
   normalizeTableColumnPrefs,
   toggleTableColumn,
   moveTableColumn,
   visibleTableColumns,
   DEFAULT_TABLE_COLUMN_PREFS,
 } from "../app/desk/libraryMeta.ts";
+import {
+  BarnesHutTree,
+  SpatialGrid,
+  buildFlatGraphState,
+  computeGraphBounds,
+  stepBarnesHut,
+} from "../app/desk/graphEngine.ts";
 import {
   formatScholarBadges,
   scholarSortScore,
@@ -239,4 +247,115 @@ test("EasyScholar badge formatting and rank sorting", () => {
   );
   assert.ok(scholarSortScore(tpami) > scholarSortScore(mid));
   assert.equal(scholarSortScore(undefined), -1);
+});
+
+test("3,200-paper scale benchmark: Barnes-Hut O(N log N) layout, spatial grid, and ego-graph stay fast and bounded", () => {
+  const venues = [
+    "NeurIPS 2024",
+    "ICML 2024",
+    "ICLR 2024",
+    "CVPR 2024",
+    "ACL 2024",
+    "SIGIR 2024",
+    "VLDB 2024",
+    "KDD 2024",
+    "",
+    "",
+  ];
+  const hugePapers = Array.from({ length: 3200 }, (_, i) => {
+    const a1 = `Author ${(i % 600) + 1}`;
+    const a2 = i % 3 === 0 ? `Lead ${(i % 140) + 1}` : `Unique ${i}`;
+    return {
+      id: `hp-${i}`,
+      title: `Large-Scale Retrieval Study #${i}`,
+      authors: `${a1}, ${a2}`,
+      venue: i < 320 ? "NeurIPS 2024" : venues[i % venues.length],
+      year: 2020 + (i % 6),
+      pages: 12,
+      sourceUrl: "",
+      pdfUrl: "",
+      folder: "VectorDB",
+      outline: [],
+    };
+  });
+
+  let state = blank;
+  for (let i = 0; i < 40; i++) {
+    state = linkPapers(state, `hp-${i}`, `hp-${i + 1}`);
+  }
+
+  assert.equal(recommendedAuthorThreshold(3200), 4);
+  assert.equal(recommendedAuthorThreshold(50), 2);
+
+  const t0 = performance.now();
+  const graph = buildRelationGraph(hugePapers, state, {
+    showAuthors: true,
+    showVenues: true,
+    showManual: true,
+    minAuthorPapers: 4,
+    hideIsolated: true,
+  });
+  const buildMs = performance.now() - t0;
+  assert.ok(
+    buildMs < 500,
+    `3,200-paper buildRelationGraph must finish quickly, took ${buildMs.toFixed(1)}ms`,
+  );
+  assert.equal(graph.stats.totalPapers, 3200);
+  assert.ok(graph.nodes.length >= 2500);
+  assert.ok(graph.edges.length >= 3000);
+
+  // Run 10 Barnes-Hut O(N log N) iterations across thousands of nodes
+  const flat = buildFlatGraphState({ nodes: graph.nodes, edges: graph.edges });
+  const tree = new BarnesHutTree(flat.count * 2);
+  const stack = new Int32Array(flat.count * 2);
+  const t1 = performance.now();
+  for (let s = 0; s < 10; s++) {
+    stepBarnesHut(flat, tree, stack, 0.7 - s * 0.05);
+  }
+  const simMs = performance.now() - t1;
+  assert.ok(
+    simMs < 1500,
+    `10 Barnes-Hut steps on ${flat.count} nodes should run rapidly, took ${simMs.toFixed(1)}ms`,
+  );
+
+  // All coordinates must stay finite and well-bounded (never exploding to Infinity/NaN)
+  for (let i = 0; i < flat.count; i++) {
+    assert.ok(
+      Number.isFinite(flat.x[i]) && Math.abs(flat.x[i]) < 20_000,
+      `Node ${i} x out of bounds: ${flat.x[i]}`,
+    );
+    assert.ok(
+      Number.isFinite(flat.y[i]) && Math.abs(flat.y[i]) < 20_000,
+      `Node ${i} y out of bounds: ${flat.y[i]}`,
+    );
+  }
+
+  const bounds = computeGraphBounds(flat.x, flat.y, flat.count);
+  assert.ok(bounds.width > 140 && bounds.height > 140);
+
+  // SpatialGrid O(1) hit-testing finds exact target node
+  const grid = new SpatialGrid(48);
+  grid.rebuild(flat.x, flat.y, flat.count);
+  const probeIdx = 12;
+  const hit = grid.hitTest(
+    flat.x[probeIdx],
+    flat.y[probeIdx],
+    flat.x,
+    flat.y,
+    flat.radius,
+    4,
+  );
+  assert.equal(hit, probeIdx);
+
+  // Local Ego-Graph isolates a clean 1-hop neighborhood around a paper
+  const ego = buildRelationGraph(hugePapers, state, {
+    showAuthors: true,
+    showVenues: true,
+    showManual: true,
+    minAuthorPapers: 4,
+    focusNodeId: "paper:hp-0",
+    focusHops: 1,
+  });
+  assert.ok(ego.nodes.length >= 2 && ego.nodes.length < 30);
+  assert.ok(ego.nodes.some((n) => n.id === "paper:hp-0"));
 });

@@ -600,11 +600,19 @@ export type RelationGraphData = {
   edges: GraphEdge[];
   stats: {
     papers: number;
+    totalPapers: number;
+    isolatedHidden: number;
     authors: number;
     venues: number;
     manualLinks: number;
   };
 };
+
+export function recommendedAuthorThreshold(paperCount: number): number {
+  if (paperCount >= 1800) return 4;
+  if (paperCount >= 500) return 3;
+  return 2;
+}
 
 export function buildRelationGraph(
   papers: Paper[],
@@ -613,12 +621,19 @@ export function buildRelationGraph(
     showAuthors: boolean;
     showVenues: boolean;
     showManual: boolean;
+    minAuthorPapers?: number;
+    minVenuePapers?: number;
+    hideIsolated?: boolean;
+    focusNodeId?: string;
+    focusHops?: 1 | 2;
   },
 ): RelationGraphData {
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
   const nodeMap = new Map<string, GraphNode>();
   const paperIds = new Set(papers.map((p) => p.id));
+  const minAuthor = Math.max(2, options.minAuthorPapers ?? 2);
+  const minVenue = Math.max(2, options.minVenuePapers ?? 2);
 
   for (const p of papers) {
     const id = `paper:${p.id}`;
@@ -634,20 +649,24 @@ export function buildRelationGraph(
     nodeMap.set(id, node);
   }
 
-  // 1. Shared exact full authors (only connect authors appearing in >= 2 papers)
+  // 1. Shared exact full authors (only connect authors appearing in >= minAuthor papers)
   let authorHubCount = 0;
   if (options.showAuthors) {
     const authorToPapers = new Map<string, string[]>();
     for (const p of papers) {
       for (const author of splitAuthors(p.authors)) {
-        const list = authorToPapers.get(author) ?? [];
+        let list = authorToPapers.get(author);
+        if (!list) {
+          list = [];
+          authorToPapers.set(author, list);
+        }
         list.push(p.id);
-        authorToPapers.set(author, list);
       }
     }
     for (const [author, pids] of authorToPapers.entries()) {
+      if (pids.length < minAuthor) continue;
       const uniquePids = Array.from(new Set(pids));
-      if (uniquePids.length < 2) continue;
+      if (uniquePids.length < minAuthor) continue;
       const authorId = `author:${author}`;
       const authorNode: GraphNode = {
         id: authorId,
@@ -674,7 +693,7 @@ export function buildRelationGraph(
     }
   }
 
-  // 2. Shared normalized venues (connect venues appearing in >= 2 papers)
+  // 2. Shared normalized venues (connect venues appearing in >= minVenue papers)
   let venueHubCount = 0;
   if (options.showVenues) {
     const venueToPapers = new Map<
@@ -684,16 +703,17 @@ export function buildRelationGraph(
     for (const p of papers) {
       const nv = normalizeVenue(p.venue);
       if (!nv) continue;
-      const bucket = venueToPapers.get(nv.key) ?? {
-        display: nv.display,
-        pids: [],
-      };
+      let bucket = venueToPapers.get(nv.key);
+      if (!bucket) {
+        bucket = { display: nv.display, pids: [] };
+        venueToPapers.set(nv.key, bucket);
+      }
       bucket.pids.push(p.id);
-      venueToPapers.set(nv.key, bucket);
     }
     for (const [key, bucket] of venueToPapers.entries()) {
+      if (bucket.pids.length < minVenue) continue;
       const uniquePids = Array.from(new Set(bucket.pids));
-      if (uniquePids.length < 2) continue;
+      if (uniquePids.length < minVenue) continue;
       const venueId = `venue:${key}`;
       const venueNode: GraphNode = {
         id: venueId,
@@ -720,19 +740,22 @@ export function buildRelationGraph(
     }
   }
 
-  // 3. Manual bidirectional paper-to-paper relations
+  // 3. Manual bidirectional paper-to-paper relations in single O(E) pass
   let manualEdgeCount = 0;
-  if (options.showManual) {
+  if (options.showManual && state.relations) {
     const seenPairs = new Set<string>();
-    for (const p of papers) {
-      for (const other of relatedPaperIds(state, p.id, paperIds)) {
+    for (const [srcId, targets] of Object.entries(state.relations)) {
+      if (!paperIds.has(srcId)) continue;
+      const aNode = nodeMap.get(`paper:${srcId}`);
+      if (!aNode) continue;
+      for (const other of targets) {
+        if (other === srcId || !paperIds.has(other)) continue;
         const pairKey =
-          p.id < other ? `${p.id}\0${other}` : `${other}\0${p.id}`;
+          srcId < other ? `${srcId}\0${other}` : `${other}\0${srcId}`;
         if (seenPairs.has(pairKey)) continue;
         seenPairs.add(pairKey);
-        const aNode = nodeMap.get(`paper:${p.id}`);
         const bNode = nodeMap.get(`paper:${other}`);
-        if (!aNode || !bNode) continue;
+        if (!bNode) continue;
         edges.push({
           id: `e:manual:${pairKey}`,
           source: aNode.id,
@@ -746,14 +769,96 @@ export function buildRelationGraph(
     }
   }
 
+  // 4. Optional local Ego-Graph drill-down (1-hop or 2-hop neighborhood)
+  let finalNodes = nodes;
+  let finalEdges = edges;
+  if (options.focusNodeId && nodeMap.has(options.focusNodeId)) {
+    const hops = options.focusHops ?? 1;
+    const adj = new Map<string, string[]>();
+    for (const e of edges) {
+      let a = adj.get(e.source);
+      if (!a) {
+        a = [];
+        adj.set(e.source, a);
+      }
+      a.push(e.target);
+      let b = adj.get(e.target);
+      if (!b) {
+        b = [];
+        adj.set(e.target, b);
+      }
+      b.push(e.source);
+    }
+    const keep = new Set<string>([options.focusNodeId]);
+    let frontier = [options.focusNodeId];
+    for (let h = 0; h < hops; h++) {
+      const next: string[] = [];
+      for (const cur of frontier) {
+        const neighbors = adj.get(cur);
+        if (!neighbors) continue;
+        for (const nid of neighbors) {
+          if (keep.has(nid)) continue;
+          keep.add(nid);
+          // Cap 2nd-hop expansion through mega-hubs so ego-graphs stay razor clear
+          if (h === 0 || (nodeMap.get(nid)?.degree ?? 0) <= 40) {
+            next.push(nid);
+          }
+        }
+      }
+      frontier = next;
+    }
+    finalNodes = nodes.filter((n) => keep.has(n.id));
+    finalEdges = edges.filter((e) => keep.has(e.source) && keep.has(e.target));
+  }
+
+  // 5. Optional hide isolated papers (degree === 0) so large libraries stay crisp
+  let isolatedHidden = 0;
+  if (options.hideIsolated && !options.focusNodeId) {
+    const filtered: GraphNode[] = [];
+    for (const n of finalNodes) {
+      if (n.kind === "paper" && n.degree === 0) {
+        isolatedHidden += 1;
+        continue;
+      }
+      filtered.push(n);
+    }
+    // If every single paper is isolated (no links yet), keep papers visible so the canvas isn't blank
+    if (filtered.length > 0) {
+      finalNodes = filtered;
+    } else {
+      isolatedHidden = 0;
+    }
+  }
+
+  let visiblePapers = 0;
+  let visibleAuthors = 0;
+  let visibleVenues = 0;
+  let visibleManual = 0;
+  for (const n of finalNodes) {
+    if (n.kind === "paper") visiblePapers += 1;
+    else if (n.kind === "author") visibleAuthors += 1;
+    else visibleVenues += 1;
+  }
+  for (const e of finalEdges) {
+    if (e.kind === "manual") visibleManual += 1;
+  }
+
   return {
-    nodes,
-    edges,
+    nodes: finalNodes,
+    edges: finalEdges,
     stats: {
-      papers: papers.length,
-      authors: authorHubCount,
-      venues: venueHubCount,
-      manualLinks: manualEdgeCount,
+      papers: visiblePapers,
+      totalPapers: papers.length,
+      isolatedHidden,
+      authors:
+        options.focusNodeId || options.hideIsolated
+          ? visibleAuthors
+          : authorHubCount,
+      venues:
+        options.focusNodeId || options.hideIsolated
+          ? visibleVenues
+          : venueHubCount,
+      manualLinks: options.focusNodeId ? visibleManual : manualEdgeCount,
     },
   };
 }

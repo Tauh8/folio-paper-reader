@@ -4,7 +4,7 @@
 ; registers optional "Open with Folio" for .pdf and `folio://` deep links.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 #ifndef Arch
   #define Arch "x64"

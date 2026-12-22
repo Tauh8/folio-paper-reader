@@ -201,31 +201,51 @@ try {
   assert.ok((await page.locator(".paper-row").count()) >= 2);
 
   /* -------------------------------------------------------------------- */
-  /* 2. Interactive Relation Graph                                        */
+  /* 2. Interactive Relation Graph (High-DPI Canvas 2D + Barnes-Hut)      */
   /* -------------------------------------------------------------------- */
   console.log("2/6 Verifying interactive Relation Graph & inspector...");
   await page.getByRole("button", { name: "关系图谱" }).click();
-  await page.waitForSelector(".relation-graph-shell .rg-node", {
-    timeout: 5000,
-  });
-  await page.waitForTimeout(500);
-  const initialManualEdges = await page.locator(".rg-edge.is-manual").count();
+  await page.waitForSelector(
+    '.relation-graph-shell canvas.rg-canvas[data-layout-ready="true"]',
+    {
+      timeout: 8000,
+    },
+  );
   assert.equal(
-    initialManualEdges,
-    1,
-    "Manual bidirectional edge should render",
+    await page.locator(".relation-graph-shell svg.rg-svg").count(),
+    0,
+    "Relation Graph must render on Canvas 2D without heavy SVG DOM",
+  );
+  assert.equal(
+    await page.locator("canvas.rg-canvas").getAttribute("data-manual-edges"),
+    "1",
+    "Manual bidirectional edge should be present in graph",
   );
 
   // Toggle manual legend off -> manual edges become 0, then back on -> 1
   await page.locator(".rg-legend-toggle.is-manual").click();
-  assert.equal(await page.locator(".rg-edge.is-manual").count(), 0);
+  assert.equal(
+    await page.locator("canvas.rg-canvas").getAttribute("data-manual-edges"),
+    "0",
+  );
   await page.locator(".rg-legend-toggle.is-manual").click();
-  assert.equal(await page.locator(".rg-edge.is-manual").count(), 1);
+  assert.equal(
+    await page.locator("canvas.rg-canvas").getAttribute("data-manual-edges"),
+    "1",
+  );
 
-  // Click a paper node -> inspector opens cleanly
-  await page.locator(".rg-node.is-paper").first().click();
+  // Search a paper node & focus it -> inspector opens cleanly on Canvas 2D
+  await page.locator(".rg-search input").fill("Reading across columns");
+  await page.locator(".rg-search input").press("Enter");
   await page.waitForSelector(".rg-inspector", { timeout: 5000 });
+  await page.waitForTimeout(200);
   await shot(page, "e2e-relation-graph.png");
+
+  // Enter local Ego-Graph focus mode and exit cleanly
+  await page.locator('.rg-inspector button[aria-label="局部关联聚焦"]').click();
+  await page.waitForSelector(".rg-ego-pill", { timeout: 3000 });
+  await page.locator(".rg-ego-back").click();
+  assert.equal(await page.locator(".rg-ego-pill").count(), 0);
 
   /* -------------------------------------------------------------------- */
   /* 3. Full-Text Translation: ZERO Premature Split, ZERO Jitter          */
