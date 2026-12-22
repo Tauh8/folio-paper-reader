@@ -16,6 +16,40 @@ export type BodyOrderOptions = {
   gutter?: Gutter | null;
 };
 
+export type NormBox = [number, number, number, number];
+
+export type ClassifiedCaption = {
+  kind: "figure" | "table" | "chart";
+  col: number;
+  box: NormBox;
+  lines: Placed[][];
+};
+
+export type ClassifiedFootnote = {
+  col: number;
+  box: NormBox;
+  lines: Placed[][];
+};
+
+export type ClassifiedVisual = {
+  kind: "figure" | "table" | "formula";
+  col: number;
+  box: NormBox;
+  score: number;
+  altText?: string;
+  formulaTag?: string;
+};
+
+export type ClassifiedPage = {
+  body: Placed[];
+  captions: ClassifiedCaption[];
+  footnotes: ClassifiedFootnote[];
+  visuals: ClassifiedVisual[];
+  bodyH: number;
+  bodyFace: string;
+  gutter: Gutter | null;
+};
+
 // A page can contain a local two-column section even when the rest is
 // full-width. After removing a figure, there may be too little text on
 // that side to re-detect the split from the remaining glyphs alone.
@@ -339,7 +373,12 @@ function continuesParagraph(
 }
 
 const captionStart =
-  /^(?:fig(?:ure)?\.?|table|图|表)\s*[\dIVX]+(?:[\s]*[.:：]|\s+[-–—])/i;
+  /^(?:fig(?:ure)?\.?|tab(?:le)?\.?|chart|图|表)\s*(?:[A-Z]\.?\s*)?[\dIVX]+(?:\.[A-Za-z0-9]+)?(?:[\s]*[.:：]|\s+[-–—])/i;
+const bareTableCaptionStart =
+  /^(?:TABLE|Table)\s+(?:[IVX]{1,6}|[A-Z]?\d+(?:\.\d+)?)(?:\s*$|\s+[A-Z0-9“"‘'(])/;
+const equationTagRe = /^\(\s*(?:[A-Z]\.)?\d+(?:\.\d+)*[a-z]?\s*\)$/;
+const punctAndEqTagRe =
+  /^[,.;:·•]*\s*\(\s*(?:[A-Z]\.)?\d+(?:\.\d+)*[a-z]?\s*\)$/;
 
 // A diagram may be detected as several smaller images, leaving its labels
 // between their edges. Only trust the PDF form when it has its own fonts,
@@ -409,9 +448,55 @@ export function bodyOrder(
   height: number,
   options?: BodyOrderOptions,
 ) {
+  return runBodyFilter(items, regions, width, height, options).body;
+}
+
+function itemsNormBox(
+  lines: Placed[][],
+  width: number,
+  height: number,
+): NormBox {
+  let l = 1,
+    t = 1,
+    r = 0,
+    b = 0;
+  for (const row of lines) {
+    for (const a of row) {
+      l = Math.min(l, a.x / width);
+      r = Math.max(r, (a.x + a.w) / width);
+      t = Math.min(t, (a.y - a.h * 0.92) / height);
+      b = Math.max(b, (a.y + a.h * 0.28) / height);
+    }
+  }
+  return [Math.max(0, l), Math.max(0, t), Math.min(1, r), Math.min(1, b)];
+}
+
+function columnOfBox(box: NormBox, gutter: Gutter | null, width: number) {
+  if (!gutter || width <= 0) return 0;
+  const split = gutter.split / width;
+  const gl = gutter.left / width;
+  const gr = gutter.right / width;
+  if (box[0] < gl - 0.015 && box[2] > gr + 0.015) return 0;
+  return (box[0] + box[2]) / 2 < split ? 1 : 2;
+}
+
+function runBodyFilter(
+  items: Placed[],
+  regions: Region[],
+  width: number,
+  height: number,
+  options?: BodyOrderOptions,
+) {
   const rejected = new Set<Placed>();
+  const chromeItems = new Set<Placed>();
+  const footnoteItems = new Set<Placed>();
+  const graphicItems = new Set<Placed>();
+  const rawCaptions: ClassifiedCaption[] = [];
   const lineNumbers = marginLineNumbers(items, width);
-  lineNumbers.forEach((a) => rejected.add(a));
+  lineNumbers.forEach((a) => {
+    rejected.add(a);
+    chromeItems.add(a);
+  });
   const hasHorizontalProse = items.some(
     (a) =>
       !a.rotated && a.item.str.trim().length >= 20 && /\p{L}/u.test(a.item.str),
@@ -422,6 +507,7 @@ export function bodyOrder(
   for (const a of items) {
     if (a.rotatedMargin) {
       rejected.add(a);
+      chromeItems.add(a);
       continue;
     }
     if (a.rotated) {
@@ -442,7 +528,11 @@ export function bodyOrder(
           ([id, score, l, t, r, b]) =>
             id === 7 && score >= 0.4 && isPointInside(cx, cy, l, t, r, b),
         );
-      if (nearGraphic || isolatedLabel) rejected.add(a);
+      if (nearGraphic || isolatedLabel) {
+        rejected.add(a);
+        if (nearGraphic) graphicItems.add(a);
+        else chromeItems.add(a);
+      }
     }
   }
 
@@ -456,7 +546,10 @@ export function bodyOrder(
     if (!lineMap.has(key)) lineMap.set(key, []);
     lineMap.get(key)!.push(a);
   }
-  for (const label of captionedFigures(lineMap, bodyH)) rejected.add(label);
+  for (const label of captionedFigures(lineMap, bodyH)) {
+    rejected.add(label);
+    graphicItems.add(label);
+  }
   const proseProtectedLines = new Set<string>();
   for (const [key, line] of lineMap) {
     // OCR already groups adjacent words into runs. A row of scattered
@@ -544,7 +637,10 @@ export function bodyOrder(
           before.some((a) => a.item.str.trim().length > 36)
         )
           break;
-        before.forEach((a) => rejected.add(a));
+        before.forEach((a) => {
+          rejected.add(a);
+          graphicItems.add(a);
+        });
         refY = before[0].y;
       }
     }
@@ -569,23 +665,40 @@ export function bodyOrder(
     if (!graphic.has(label) && !margin.has(label)) continue;
 
     // Confidence & geometric zone guards to eliminate false-positive layout boxes.
-    if (label === 18 && score < 0.65) continue; // chart fires noisily on dense text/math
+    if (label === 18 && score < 0.65) {
+      const hasChartCaption = regions.some(
+        ([id, sc, l, t, r]) =>
+          (id === 6 || id === 17) &&
+          sc >= 0.38 &&
+          l < x1 + 0.04 &&
+          r > x0 - 0.04 &&
+          t >= y1 - 0.01 &&
+          t - y1 <= 0.06,
+      );
+      if (!(score >= 0.44 && hasChartCaption)) continue;
+    }
     if (graphic.has(label) && label !== 18 && score < 0.48) {
-      // A table title aligned directly above the box provides independent
-      // evidence when the grid itself is faint on a scanned page.
-      const captionedTable =
-        options?.recognized &&
-        label === 8 &&
+      // A figure/table caption aligned directly beside the box provides independent
+      // evidence when the graphic/table itself has moderate confidence.
+      const captionedGraphic =
         score >= 0.4 &&
         regions.some(
-          ([id, , left, , right, bottom]) =>
-            id === 9 &&
-            left < x1 &&
-            right > x0 &&
-            bottom <= y0 + 0.003 &&
-            y0 - bottom < 0.025,
+          ([id, sc, left, top, right, bottom]) =>
+            sc >= 0.38 &&
+            ((label === 8 &&
+              id === 9 &&
+              left < x1 + 0.04 &&
+              right > x0 - 0.04 &&
+              ((bottom <= y0 + 0.01 && y0 - bottom < 0.05) ||
+                (top >= y1 - 0.01 && top - y1 < 0.05))) ||
+              (label === 1 &&
+                (id === 6 || id === 17) &&
+                left < x1 + 0.04 &&
+                right > x0 - 0.04 &&
+                top >= y1 - 0.01 &&
+                top - y1 < 0.06)),
         );
-      if (!captionedTable) continue;
+      if (!captionedGraphic) continue;
     }
     if (margin.has(label) && score < 0.42) continue;
     // Sparse last pages often have a single bibliography entry at the
@@ -634,11 +747,23 @@ export function bodyOrder(
         if (strongProseBox(cx, cy, score)) continue;
 
         // Never delete continuous body-font prose lines misclassified as chart/image
-        // (allow high-confidence tables >= 0.82 to still filter table content).
+        // (allow confident tables >= 0.62 to still filter table content rows).
         const key = `${a.col}:${a.line}`;
-        if (proseProtectedLines.has(key) && !(label === 8 && score >= 0.82)) {
+        if (proseProtectedLines.has(key) && !(label === 8 && score >= 0.62)) {
           continue;
         }
+      }
+      if (label === 13 && options?.pageNumber === 1) {
+        // Never let a Page 1 header box delete the document's main title.
+        const isPage1Title =
+          a.h >= bodyH * 1.12 ||
+          regions.some(
+            ([pid, psc, pl, pt, pr, pb]) =>
+              pid === 11 &&
+              psc >= 0.3 &&
+              isPointInside(cx, cy, pl, pt, pr, pb, 0.008),
+          );
+        if (isPage1Title) continue;
       }
       if (label === 12) {
         // Real footnotes are noticeably smaller than body prose; never let an
@@ -651,6 +776,9 @@ export function bodyOrder(
           continue;
       }
       rejected.add(a);
+      if (label === 12) footnoteItems.add(a);
+      else if (label === 1 || label === 8 || label === 18) graphicItems.add(a);
+      else chromeItems.add(a);
     }
   }
 
@@ -670,6 +798,14 @@ export function bodyOrder(
       prevY = 0,
       captionHeight = 0;
     let captionFaces = new Set<string>();
+    let activeCaption: ClassifiedCaption | null = null;
+    const flushCaption = () => {
+      if (activeCaption && activeCaption.lines.length) {
+        activeCaption.box = itemsNormBox(activeCaption.lines, width, height);
+        rawCaptions.push(activeCaption);
+      }
+      activeCaption = null;
+    };
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const first = line[0];
@@ -694,8 +830,27 @@ export function bodyOrder(
             s,
           ));
 
-      if (isRunningHeader || isRunningFooter) {
-        line.forEach((a) => rejected.add(a));
+      const isTrailingPageNumber =
+        i === lines.length - 1 &&
+        yPct >= 0.68 &&
+        (prevY === 0 || first.y - prevY >= bodyH * 1.65) &&
+        /^(?:[-–—]\s*)?\d{1,4}(?:\s*[-–—])?$/.test(s) &&
+        (() => {
+          const cx =
+            (first.x + line.at(-1)!.x + line.at(-1)!.w) /
+            2 /
+            Math.max(1, width);
+          const n = Number.parseInt(s.replace(/\D/g, ""), 10);
+          const pg = options?.pageNumber;
+          return cx >= 0.34 && cx <= 0.66 && (!pg || Math.abs(n - pg) <= 2);
+        })();
+
+      if (isRunningHeader || isRunningFooter || isTrailingPageNumber) {
+        flushCaption();
+        line.forEach((a) => {
+          rejected.add(a);
+          chromeItems.add(a);
+        });
         prevY = first.y;
         continue;
       }
@@ -726,13 +881,55 @@ export function bodyOrder(
       )
         license = true;
 
+      const lineCx =
+        (first.x + line.at(-1)!.x + line.at(-1)!.w) / 2 / Math.max(1, width);
+      const nearTableForCaption =
+        bareTableCaptionStart.test(s) &&
+        (regions.some(
+          ([id, sc, l, t, r, b]) =>
+            (id === 9 &&
+              sc >= 0.34 &&
+              first.x / width < r + 0.02 &&
+              (line.at(-1)!.x + line.at(-1)!.w) / width > l - 0.02 &&
+              yPct >= t - 0.02 &&
+              yPct <= b + 0.02) ||
+            (id === 8 &&
+              sc >= 0.42 &&
+              first.x / width < r + 0.06 &&
+              (line.at(-1)!.x + line.at(-1)!.w) / width > l - 0.06 &&
+              Math.min(Math.abs(t - yPct), Math.abs(yPct - b)) <= 0.14),
+        ) ||
+          (s === s.toUpperCase() && /[A-Z]{4}/.test(s)) ||
+          (maxH < bodyH * 0.94 && lineCx > 0.12));
+
       if (
-        captionStart.test(s) &&
+        (captionStart.test(s) || nearTableForCaption) &&
         !continuesParagraph(lines[i - 1], line, width, rejected)
       ) {
+        flushCaption();
         captionFont = first.item.fontName;
         captionFaces = new Set(line.map((a) => a.item.fontName));
         captionHeight = first.h;
+        const captionKind: ClassifiedCaption["kind"] =
+          /^(?:tab(?:le)?\.?|表)\b/i.test(s)
+            ? "table"
+            : regions.some(
+                  ([id, sc, l, t, r, b]) =>
+                    id === 17 &&
+                    sc >= 0.4 &&
+                    first.x / width < r &&
+                    (first.x + first.w) / width >= l &&
+                    first.y / height >= t &&
+                    first.y / height <= b + 0.004,
+                )
+              ? "chart"
+              : "figure";
+        activeCaption = {
+          kind: captionKind,
+          col,
+          box: [0, 0, 0, 0],
+          lines: [line],
+        };
         const image = regions
           .filter(
             ([id, sc, l, , r, b]) =>
@@ -764,55 +961,77 @@ export function bodyOrder(
               before.some((a) => a.item.str.trim().length > 28)
             )
               break;
-            before.forEach((a) => rejected.add(a));
+            before.forEach((a) => {
+              rejected.add(a);
+              graphicItems.add(a);
+            });
           }
         }
       } else if (captionFont) {
         const withinCaption = regions.some(
           ([id, sc, l, t, r, b]) =>
             [6, 9, 17].includes(id) &&
-            sc >= 0.4 &&
-            first.x / width < r &&
-            (first.x + first.w) / width >= l &&
-            first.y / height >= t &&
-            first.y / height <= b + 0.003,
+            sc >= 0.36 &&
+            first.x / width < r + 0.01 &&
+            (first.x + first.w) / width >= l - 0.01 &&
+            first.y / height >= t - 0.005 &&
+            first.y / height <= b + 0.012,
         );
         const lineKey = `${col}:${first.line}`;
         const sameCaptionStyle =
-          captionHeight < bodyH * 0.94 &&
-          captionFaces.has(first.item.fontName) &&
-          Math.abs(maxH - captionHeight) < captionHeight * 0.09;
+          (captionHeight < bodyH * 0.94 &&
+            captionFaces.has(first.item.fontName) &&
+            Math.abs(maxH - captionHeight) < captionHeight * 0.12) ||
+          (activeCaption?.kind === "table" &&
+            s === s.toUpperCase() &&
+            /[A-Z]{3}/.test(s) &&
+            first.y - prevY <= captionHeight * 1.7);
         const backToBodyProse =
           proseProtectedLines.has(lineKey) &&
           maxH >= bodyH * 0.94 &&
-          (!withinCaption || first.y - prevY > captionHeight * 1.28);
+          (!withinCaption || first.y - prevY > captionHeight * 1.35);
+        const maxGap = withinCaption
+          ? captionHeight * 1.72
+          : captionHeight * 1.48;
         if (
           backToBodyProse ||
           (!withinCaption && !sameCaptionStyle && previousEnded) ||
-          (first.item.fontName !== captionFont &&
-            !(withinCaption && captionFaces.has(first.item.fontName)) &&
+          (!withinCaption &&
+            !sameCaptionStyle &&
+            first.item.fontName !== captionFont &&
             first.h >= captionHeight * 0.88) ||
-          first.y - prevY > captionHeight * 1.46 ||
-          first.h > captionHeight * 1.15
-        )
+          first.y - prevY > maxGap ||
+          first.h > captionHeight * 1.18
+        ) {
           captionFont = "";
+          flushCaption();
+        } else if (activeCaption) {
+          for (const a of line) captionFaces.add(a.item.fontName);
+          activeCaption.lines.push(line);
+        }
       }
       if (
         license ||
         metadata ||
         captionFont ||
         (/^\d{1,5}$/.test(s) && first.y > height * 0.92)
-      )
-        line.forEach((a) => rejected.add(a));
+      ) {
+        line.forEach((a) => {
+          rejected.add(a);
+          if (!captionFont) chromeItems.add(a);
+        });
+      }
       previousEnded = /[.!?。][)"’”\]]*$/.test(s);
       prevY = first.y;
     }
+    flushCaption();
   }
 
   // A page's source layout is cached and reused for zoom and mode changes.
   // Re-clustering rewrites line, column and prefix. Never write those back
   // into the partially filtered source rows.
   const kept = items.filter((a) => !rejected.has(a)).map((a) => ({ ...a }));
+  const resolvedGutter = options?.gutter ?? regionGutter(regions, width);
 
   // Re-run geometric reading-order pass on clean body items so that rejected
   // figure/table/chart labels can never leave behind a phantom premature column flush.
@@ -822,11 +1041,852 @@ export function bodyOrder(
       width,
       height,
       options.pageNumber ?? 2,
-      options.gutter ?? regionGutter(regions, width),
+      resolvedGutter,
     );
-    return reordered.order;
+    return {
+      body: reordered.order,
+      rawCaptions,
+      footnoteItems,
+      graphicItems,
+      chromeItems,
+      lineMap,
+      proseProtectedLines,
+      bodyH,
+      bodyFace,
+      gutter: reordered.gutter ?? resolvedGutter,
+      strongProseBox,
+    };
   }
 
   assignPrefixes(kept);
-  return kept;
+  return {
+    body: kept,
+    rawCaptions,
+    footnoteItems,
+    graphicItems,
+    chromeItems,
+    lineMap,
+    proseProtectedLines,
+    bodyH,
+    bodyFace,
+    gutter: resolvedGutter,
+    strongProseBox,
+  };
+}
+
+// Structured page classification sharing the exact body/header/footer/caption/
+// footnote/column rules of `bodyOrder`, plus merged visual regions for Markdown
+// conversion and full-text translation.
+export function classifyPage(
+  items: Placed[],
+  regions: Region[],
+  width: number,
+  height: number,
+  options?: BodyOrderOptions,
+): ClassifiedPage {
+  const result = runBodyFilter(items, regions, width, height, {
+    ...options,
+    reorder: true,
+  });
+  const {
+    rawCaptions,
+    footnoteItems,
+    graphicItems,
+    chromeItems,
+    lineMap,
+    bodyH,
+    bodyFace,
+    gutter,
+    strongProseBox,
+  } = result;
+
+  // Recover any captions swallowed by an oversized graphic/table layout box
+  // when PP-DocLayout-S also predicted a caption region (6=figure_title, 9=table_title, 17=chart_title).
+  const captions: ClassifiedCaption[] = [...rawCaptions];
+  const captionItemSet = new Set<Placed>();
+  for (const c of captions) {
+    for (const row of c.lines) for (const a of row) captionItemSet.add(a);
+  }
+  for (const [id, score, x0, y0, x1, y1] of regions) {
+    if (![6, 9, 17].includes(id) || score < 0.38) continue;
+    const rows: Placed[][] = [];
+    for (const row of lineMap.values()) {
+      const members = row.filter((a) => {
+        if (captionItemSet.has(a) || chromeItems.has(a) || a.rotated)
+          return false;
+        const cx = (a.x + a.w / 2) / width;
+        const cy = (a.y - a.h * 0.33) / height;
+        return isPointInside(cx, cy, x0, y0, x1, y1, 0.006);
+      });
+      if (members.length) rows.push(members);
+    }
+    if (!rows.length) continue;
+    rows.sort((a, b) => a[0].y - b[0].y || a[0].x - b[0].x);
+    const firstText = rows[0]
+      .map((a) => a.item.str)
+      .join(" ")
+      .trim();
+    if (
+      !captionStart.test(firstText) &&
+      !(id === 9 && bareTableCaptionStart.test(firstText))
+    )
+      continue;
+    const box = itemsNormBox(rows, width, height);
+    const overlapsExisting = captions.some(
+      (c) =>
+        Math.min(c.box[2], box[2]) > Math.max(c.box[0], box[0]) &&
+        Math.min(c.box[3], box[3]) > Math.max(c.box[1], box[1]),
+    );
+    if (overlapsExisting) continue;
+    for (const row of rows) for (const a of row) captionItemSet.add(a);
+    captions.push({
+      kind:
+        id === 9 || /^(?:tab(?:le)?\.?|表)\b/i.test(firstText)
+          ? "table"
+          : id === 17
+            ? "chart"
+            : "figure",
+      col: columnOfBox(box, gutter, width),
+      box,
+      lines: rows,
+    });
+  }
+
+  // Absorb trailing short last lines of full-width (`col=0`) captions that were
+  // placed into `col=1` by reading-order column assignment (e.g. a 1-word final
+  // line like "setup." directly under a full-width "Table 3: ..." caption).
+  const bodyByCol1Lines = [...lineMap.values()]
+    .filter((row) => row[0].col === 1 && !row[0].rotated)
+    .map((row) =>
+      row.filter(
+        (a) =>
+          !captionItemSet.has(a) &&
+          !chromeItems.has(a) &&
+          !graphicItems.has(a) &&
+          !footnoteItems.has(a),
+      ),
+    )
+    .filter((row) => row.length > 0)
+    .sort((a, b) => a[0].y - b[0].y);
+
+  for (const cap of captions) {
+    if (cap.col !== 0 || !cap.lines.length) continue;
+    let lastRow = cap.lines.at(-1)!;
+    const capH = Math.max(...lastRow.map((a) => a.h));
+    const capLeft = Math.min(...cap.lines.map((r) => r[0].x));
+    const capRight = Math.max(
+      ...cap.lines.map((r) => r.at(-1)!.x + r.at(-1)!.w),
+    );
+    const capFonts = new Set(cap.lines.flat().map((a) => a.item.fontName));
+    for (const cand of bodyByCol1Lines) {
+      if (cand.some((a) => captionItemSet.has(a))) continue;
+      const dy = cand[0].y - lastRow[0].y;
+      if (dy <= 0 || dy > Math.max(capH * 1.75, bodyH * 1.9)) continue;
+      const candLeft = cand[0].x;
+      const candRight = cand.at(-1)!.x + cand.at(-1)!.w;
+      const candMaxH = Math.max(...cand.map((a) => a.h));
+      const candText = cand
+        .map((a) => a.item.str)
+        .join(" ")
+        .trim();
+      const prevText = lastRow
+        .map((a) => a.item.str)
+        .join(" ")
+        .trim();
+      const prevEnded = /[.!?。][)"’”\]]*$/.test(prevText);
+      const sameStyle =
+        candMaxH <= capH * 1.08 &&
+        cand.some((a) => capFonts.has(a.item.fontName));
+      const alignedUnder =
+        Math.abs(candLeft - capLeft) <= bodyH * 2.4 ||
+        (candLeft >= capLeft - bodyH && candRight <= capRight + bodyH);
+      const startsHeading =
+        /^(?:\d+(?:\.\d+)*|[IVX]+)\s+[A-Z]/.test(candText) ||
+        captionStart.test(candText);
+      if (
+        alignedUnder &&
+        sameStyle &&
+        !startsHeading &&
+        (!prevEnded || candText.length <= 45)
+      ) {
+        cap.lines.push(cand);
+        for (const a of cand) captionItemSet.add(a);
+        lastRow = cand;
+      }
+    }
+    cap.box = itemsNormBox(cap.lines, width, height);
+  }
+
+  // Group footnote items into clean per-column footnote blocks. Also detect
+  // unmistakable bottom-of-column academic footnotes when layout regions omit label 12.
+  const footnoteMarker =
+    /^(?:\d{1,2}\s+[A-Z\u4e00-\u9fff]|[∗*†‡§]\s*\S|https?:\/\/)/;
+  const recoveredFootnotes = new Set<Placed>(footnoteItems);
+  const bodyIndexes = new Set(result.body.map((a) => a.index));
+  for (const col of [0, 1, 2]) {
+    const colRows = [...lineMap.values()]
+      .filter((r) => r[0].col === col && !r[0].rotated)
+      .map((r) => r.filter((a) => bodyIndexes.has(a.index)))
+      .filter((r) => r.length > 0)
+      .sort((a, b) => a[0].y - b[0].y);
+    let inBottomFootnote = false;
+    for (let i = 0; i < colRows.length; i++) {
+      const row = colRows[i];
+      const first = row[0];
+      const maxH = Math.max(...row.map((a) => a.h));
+      const yPct = first.y / height;
+      const text = row
+        .map((a) => a.item.str)
+        .join(" ")
+        .trim();
+      if (yPct < 0.78 || maxH >= bodyH * 0.9) {
+        inBottomFootnote = false;
+        continue;
+      }
+      const prev = colRows[i - 1];
+      const gap = prev ? first.y - prev[0].y : 999;
+      if (
+        !inBottomFootnote &&
+        gap >= bodyH * 1.45 &&
+        footnoteMarker.test(text) &&
+        !captionStart.test(text)
+      ) {
+        inBottomFootnote = true;
+      }
+      if (inBottomFootnote) {
+        for (const a of row) recoveredFootnotes.add(a);
+      }
+    }
+  }
+
+  const footnotes: ClassifiedFootnote[] = [];
+  for (const col of [0, 1, 2]) {
+    const rows: Placed[][] = [];
+    for (const row of lineMap.values()) {
+      if (row[0].col !== col || row[0].rotated) continue;
+      const members = row.filter(
+        (a) =>
+          recoveredFootnotes.has(a) &&
+          !chromeItems.has(a) &&
+          !captionItemSet.has(a),
+      );
+      if (members.length) rows.push(members);
+    }
+    rows.sort((a, b) => a[0].y - b[0].y || a[0].x - b[0].x);
+    let current: Placed[][] = [];
+    const flushFootnote = () => {
+      if (!current.length) return;
+      const text = current
+        .map((r) => r.map((a) => a.item.str).join(" "))
+        .join(" ")
+        .trim();
+      if (text.length >= 4 && !/^\d{1,5}$/.test(text)) {
+        const box = itemsNormBox(current, width, height);
+        footnotes.push({ col, box, lines: current });
+      }
+      current = [];
+    };
+    for (const row of rows) {
+      const text = row
+        .map((a) => a.item.str)
+        .join(" ")
+        .trim();
+      const prev = current.at(-1);
+      const startsNew =
+        prev &&
+        (row[0].y - prev[0].y > Math.max(prev[0].h, row[0].h) * 2.1 ||
+          /^(?:\d{1,2}\s+[A-Z\u4e00-\u9fff]|[∗*†‡§]\s*\S)/.test(text));
+      if (startsNew) flushFootnote();
+      current.push(row);
+    }
+    flushFootnote();
+  }
+
+  // Exclude any heuristically recovered footnote items and recovered caption items
+  // from the body prose list for Markdown output.
+  const excludeForMarkdown = new Set<number>();
+  for (const a of recoveredFootnotes) excludeForMarkdown.add(a.index);
+  for (const a of captionItemSet) excludeForMarkdown.add(a.index);
+
+  // Collect visual regions (figures, charts, tables, complex display equations).
+  type RawVisual = {
+    kind: "figure" | "table" | "formula";
+    box: NormBox;
+    score: number;
+  };
+  const rawVisuals: RawVisual[] = [];
+  const headerFooterVisuals = regions.filter(
+    ([id, sc]) => (id === 20 || id === 21) && sc >= 0.42,
+  );
+  for (const [label, score, x0, y0, x1, y1] of regions) {
+    const isFig = label === 1 && score >= 0.42;
+    const isChart = label === 18 && score >= 0.5;
+    const isTable =
+      label === 8 &&
+      (score >= 0.45 ||
+        (score >= 0.36 &&
+          captions.some(
+            (c) =>
+              c.kind === "table" &&
+              Math.min(c.box[2], x1) > Math.max(c.box[0], x0) &&
+              Math.abs(y0 - c.box[3]) < 0.05,
+          )));
+    if (!isFig && !isChart && !isTable) continue;
+    const box: NormBox = [
+      Math.max(0, x0),
+      Math.max(0, y0),
+      Math.min(1, x1),
+      Math.min(1, y1),
+    ];
+    if (box[2] - box[0] < 0.06 || box[3] - box[1] < 0.03) continue;
+    // Skip header/footer logos or decorative edge strips.
+    if (box[3] <= 0.08 || box[1] >= 0.93) continue;
+    if (
+      headerFooterVisuals.some(
+        ([, , l, t, r, b]) =>
+          Math.min(box[2], r) > Math.max(box[0], l) &&
+          Math.min(box[3], b) > Math.max(box[1], t),
+      )
+    )
+      continue;
+    const cx = (box[0] + box[2]) / 2;
+    const cy = (box[1] + box[3]) / 2;
+    if (strongProseBox(cx, cy, score) && !(isTable && score >= 0.72)) continue;
+    // Prefer formula region over image misclassification.
+    if (
+      regions.some(
+        ([id, conf, l, t, r, b]) =>
+          id === 7 &&
+          conf >= score * 0.8 &&
+          Math.abs(l - box[0]) +
+            Math.abs(r - box[2]) +
+            Math.abs(t - box[1]) +
+            Math.abs(b - box[3]) <
+            0.12,
+      )
+    )
+      continue;
+    rawVisuals.push({
+      kind: isTable ? "table" : "figure",
+      box,
+      score,
+    });
+  }
+
+  // Body lines normalized bounds for checking whether prose sits between two panels.
+  const bodyForProse = result.body.filter(
+    (a) => !excludeForMarkdown.has(a.index) && !a.rotated,
+  );
+  const bodyLinesNorm: NormBox[] = [];
+  {
+    const grouped = new Map<string, Placed[]>();
+    for (const a of bodyForProse) {
+      const k = `${a.col}:${a.line}`;
+      if (!grouped.has(k)) grouped.set(k, []);
+      grouped.get(k)!.push(a);
+    }
+    for (const row of grouped.values()) {
+      const text = row
+        .map((a) => a.item.str)
+        .join(" ")
+        .trim();
+      if (text.length < 16) continue;
+      bodyLinesNorm.push(itemsNormBox([row], width, height));
+    }
+  }
+
+  const proseBetween = (a: NormBox, b: NormBox) => {
+    const left = Math.min(a[0], b[0]);
+    const right = Math.max(a[2], b[2]);
+    const yLo = Math.min(a[3], b[3]);
+    const yHi = Math.max(a[1], b[1]);
+    if (yHi <= yLo) return false;
+    const hasProse = bodyLinesNorm.some((p) => {
+      const py = (p[1] + p[3]) / 2;
+      const hOverlap =
+        Math.min(p[2], right) - Math.max(p[0], left) >
+        Math.min(p[2] - p[0], right - left) * 0.25;
+      return hOverlap && py > yLo && py < yHi;
+    });
+    if (hasProse) return true;
+    // Never merge two separate figures/charts across an intervening caption!
+    return captions.some((c) => {
+      const cy = (c.box[1] + c.box[3]) / 2;
+      const hOverlap =
+        Math.min(c.box[2], right + 0.04) - Math.max(c.box[0], left - 0.04) > 0;
+      return hOverlap && cy > yLo - 0.005 && cy < yHi + 0.005;
+    });
+  };
+
+  // Merge adjacent multi-panel subfigures AND deduplicate nested/overlapping table boxes.
+  const merged: RawVisual[] = [];
+  for (const v of rawVisuals.sort(
+    (a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0],
+  )) {
+    const vCol = columnOfBox(v.box, gutter, width);
+    const vArea = Math.max(1e-6, (v.box[2] - v.box[0]) * (v.box[3] - v.box[1]));
+    const match = merged.find((m) => {
+      if (m.kind !== v.kind) return false;
+      const mCol = columnOfBox(m.box, gutter, width);
+      if (mCol !== 0 && vCol !== 0 && mCol !== vCol) return false;
+      const interW = Math.max(
+        0,
+        Math.min(m.box[2], v.box[2]) - Math.max(m.box[0], v.box[0]),
+      );
+      const interH = Math.max(
+        0,
+        Math.min(m.box[3], v.box[3]) - Math.max(m.box[1], v.box[1]),
+      );
+      const interArea = interW * interH;
+      const mArea = Math.max(
+        1e-6,
+        (m.box[2] - m.box[0]) * (m.box[3] - m.box[1]),
+      );
+      // Deduplicate nested / heavily overlapping boxes of the same kind (e.g. half-table inside full-table).
+      if (interArea / Math.min(vArea, mArea) >= 0.6) return true;
+      if (m.kind !== "figure") return false;
+      const hGap = Math.max(m.box[0] - v.box[2], v.box[0] - m.box[2]);
+      const vGap = Math.max(m.box[1] - v.box[3], v.box[1] - m.box[3]);
+      const sideBySide = vGap <= 0.015 && hGap <= 0.075;
+      const stacked = hGap <= 0.02 && vGap <= 0.065;
+      if (!sideBySide && !stacked) return false;
+      return !proseBetween(m.box, v.box);
+    });
+    if (match) {
+      match.box = [
+        Math.min(match.box[0], v.box[0]),
+        Math.min(match.box[1], v.box[1]),
+        Math.max(match.box[2], v.box[2]),
+        Math.max(match.box[3], v.box[3]),
+      ];
+      match.score = Math.max(match.score, v.score);
+    } else {
+      merged.push({ ...v, box: [...v.box] as NormBox });
+    }
+  }
+
+  // Refine figure/table crop boxes using paired captions: merge multiple boxes
+  // sitting directly above a single figure caption, include subfigure callout text
+  // between the graphic and caption, and trim caption text strictly out of the crop.
+  const graphicNormItems = [...graphicItems].map((a) => ({
+    a,
+    box: itemsNormBox([[a]], width, height),
+  }));
+  for (const cap of captions) {
+    if (cap.kind === "table") {
+      // Trim table box so it does not include the table caption above/below, AND
+      // if PP-DocLayout-S started the table box at \midrule (leaving compact table
+      // column-header rows sitting directly between the caption and the table box),
+      // expand the table box upward to capture those header rows cleanly!
+      for (const v of merged) {
+        if (v.kind !== "table") continue;
+        const hOverlap =
+          Math.min(v.box[2], cap.box[2] + 0.04) -
+          Math.max(v.box[0], cap.box[0] - 0.04);
+        if (hOverlap <= 0) continue;
+        if (cap.box[1] <= v.box[1] + 0.03 && cap.box[3] < v.box[3] - 0.02) {
+          const gapAbove = v.box[1] - cap.box[3];
+          if (gapAbove > 0.008 && gapAbove <= 0.095) {
+            const minX = Math.min(v.box[0], cap.box[0]) - 0.02;
+            const maxX = Math.max(v.box[2], cap.box[2]) + 0.02;
+            const gapRows: Placed[][] = [];
+            for (const row of lineMap.values()) {
+              const members = row.filter(
+                (a) =>
+                  !captionItemSet.has(a) &&
+                  !chromeItems.has(a) &&
+                  !a.rotated &&
+                  (a.x + a.w / 2) / width >= minX &&
+                  (a.x + a.w / 2) / width <= maxX &&
+                  (a.y - a.h * 0.35) / height >= cap.box[3] - 0.002 &&
+                  (a.y - a.h * 0.35) / height <= v.box[1] + 0.004,
+              );
+              if (members.length) gapRows.push(members);
+            }
+            const looksLikeNarrativeProse = gapRows.some((row) => {
+              const key = `${row[0].col}:${row[0].line}`;
+              const txt = row
+                .map((a) => a.item.str)
+                .join(" ")
+                .trim();
+              return (
+                result.proseProtectedLines.has(key) &&
+                /[.!?。]$/.test(txt) &&
+                !/\([^)]*%\)/.test(txt)
+              );
+            });
+            if (
+              gapRows.length > 0 &&
+              gapRows.length <= 4 &&
+              !looksLikeNarrativeProse
+            ) {
+              const gapBox = itemsNormBox(gapRows, width, height);
+              v.box[0] = Math.min(v.box[0], gapBox[0]);
+              v.box[1] = Math.max(
+                cap.box[3] + 0.002,
+                Math.min(v.box[1], gapBox[1] - 0.003),
+              );
+              v.box[2] = Math.max(v.box[2], gapBox[2]);
+              for (const row of gapRows) {
+                for (const a of row) excludeForMarkdown.add(a.index);
+              }
+            }
+          }
+          v.box[1] = Math.max(v.box[1], cap.box[3] + 0.002);
+        } else if (
+          cap.box[3] >= v.box[3] - 0.03 &&
+          cap.box[1] > v.box[1] + 0.02
+        ) {
+          v.box[3] = Math.min(v.box[3], cap.box[1] - 0.002);
+        }
+      }
+      continue;
+    }
+
+    // Figure/chart caption: merge any figure boxes sitting directly above this caption.
+    const aboveIndices: number[] = [];
+    for (let i = 0; i < merged.length; i++) {
+      const v = merged[i];
+      if (v.kind !== "figure") continue;
+      const hOverlap =
+        Math.min(v.box[2], cap.box[2] + 0.04) -
+        Math.max(v.box[0], cap.box[0] - 0.04);
+      if (hOverlap <= 0) continue;
+      if (
+        v.box[3] <= cap.box[1] + 0.025 &&
+        cap.box[1] - v.box[3] <= 0.11 &&
+        !proseBetween(v.box, cap.box)
+      ) {
+        aboveIndices.push(i);
+      }
+    }
+    if (aboveIndices.length > 0) {
+      const primary = merged[aboveIndices[0]];
+      for (const idx of aboveIndices.slice(1)) {
+        const extra = merged[idx];
+        primary.box = [
+          Math.min(primary.box[0], extra.box[0]),
+          Math.min(primary.box[1], extra.box[1]),
+          Math.max(primary.box[2], extra.box[2]),
+          Math.max(primary.box[3], extra.box[3]),
+        ];
+        primary.score = Math.max(primary.score, extra.score);
+      }
+      for (let k = aboveIndices.length - 1; k >= 1; k--) {
+        merged.splice(aboveIndices[k], 1);
+      }
+      // Expand downwards to capture subfigure labels or diagram callout boxes
+      // sitting between the visual top and the caption top (excluding prose & caption).
+      const minX = Math.min(primary.box[0], cap.box[0]) - 0.015;
+      const maxX = Math.max(primary.box[2], cap.box[2]) + 0.015;
+      for (const g of graphicNormItems) {
+        if (captionItemSet.has(g.a) || chromeItems.has(g.a)) continue;
+        if (
+          g.box[0] >= minX &&
+          g.box[2] <= maxX &&
+          g.box[1] >= primary.box[1] - 0.015 &&
+          g.box[3] <= cap.box[1] - 0.002
+        ) {
+          primary.box[0] = Math.min(primary.box[0], g.box[0]);
+          primary.box[2] = Math.max(primary.box[2], g.box[2]);
+          primary.box[3] = Math.max(primary.box[3], g.box[3]);
+        }
+      }
+      // Never clip caption text into the cropped image.
+      if (
+        primary.box[3] > cap.box[1] - 0.002 &&
+        primary.box[1] < cap.box[1] - 0.025
+      ) {
+        primary.box[3] = cap.box[1] - 0.002;
+      }
+    }
+  }
+
+  // Complex display formulas (`label === 7`) and confirmed figure/table visuals.
+  const visuals: ClassifiedVisual[] = merged
+    .filter((v) => v.box[2] - v.box[0] >= 0.05 && v.box[3] - v.box[1] >= 0.025)
+    .map((v) => ({
+      kind: v.kind,
+      col: columnOfBox(v.box, gutter, width),
+      box: v.box,
+      score: v.score,
+    }));
+
+  // Ensure text/axis labels strictly inside confirmed figure/table boxes do not leak
+  // into body paragraphs when a lower-confidence chart/table box was kept by caption evidence.
+  for (const vis of visuals) {
+    for (const a of result.body) {
+      if (excludeForMarkdown.has(a.index) || a.rotated) continue;
+      const cx = (a.x + a.w / 2) / width;
+      const cy = (a.y - a.h * 0.33) / height;
+      if (
+        !isPointInside(
+          cx,
+          cy,
+          vis.box[0],
+          vis.box[1],
+          vis.box[2],
+          vis.box[3],
+          -0.001,
+        )
+      )
+        continue;
+      const key = `${a.col}:${a.line}`;
+      if (
+        result.proseProtectedLines.has(key) &&
+        !(vis.kind === "table" && vis.score >= 0.55)
+      ) {
+        continue;
+      }
+      if (
+        strongProseBox(cx, cy, vis.score) &&
+        !(vis.kind === "table" && vis.score >= 0.6)
+      )
+        continue;
+      excludeForMarkdown.add(a.index);
+    }
+  }
+
+  // Merge vertically stacked overlapping/tight formula boxes (`label === 7`) before
+  // extracting members, and absorb same-band overhanging math glyphs + equation tags `(N)`
+  // (including PP-DocLayout-S `label === 19` formula_number regions) so formulas never
+  // clip glyphs like `\mathcal{N}^+` or leak orphan `(4)` paragraphs!
+  const formulaNumRegions = regions.filter(
+    ([id, sc]) => id === 19 && sc >= 0.35,
+  );
+  const rawFormulaBoxes: { box: NormBox; score: number }[] = [];
+  for (const [label, score, x0, y0, x1, y1] of regions) {
+    if (label !== 7 || score < 0.48) continue;
+    const box: NormBox = [
+      Math.max(0, x0),
+      Math.max(0, y0),
+      Math.min(1, x1),
+      Math.min(1, y1),
+    ];
+    const hPx = (box[3] - box[1]) * height;
+    const hasSameBandTag = formulaNumRegions.some(
+      ([, , , t, , b]) => Math.min(box[3], b) >= Math.max(box[1], t) - 0.015,
+    );
+    const minH = hasSameBandTag ? bodyH * 1.15 : bodyH * 1.55;
+    if (hPx < minH || box[2] - box[0] < 0.07) continue;
+    rawFormulaBoxes.push({ box, score });
+  }
+  rawFormulaBoxes.sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
+  const mergedFormulas: { box: NormBox; score: number }[] = [];
+  for (const f of rawFormulaBoxes) {
+    const fCol = columnOfBox(f.box, gutter, width);
+    const prev = mergedFormulas.find((m) => {
+      const mCol = columnOfBox(m.box, gutter, width);
+      if (mCol !== 0 && fCol !== 0 && mCol !== fCol) return false;
+      const vGap = Math.max(m.box[1] - f.box[3], f.box[1] - m.box[3]);
+      const hOverlap =
+        Math.min(m.box[2], f.box[2]) - Math.max(m.box[0], f.box[0]);
+      // Merge only when overlapping or directly adjacent on same vertical band (e.g. split pieces of one equation)
+      return vGap <= 0.004 && hOverlap > -0.05 && !proseBetween(m.box, f.box);
+    });
+    if (prev) {
+      prev.box = [
+        Math.min(prev.box[0], f.box[0]),
+        Math.min(prev.box[1], f.box[1]),
+        Math.max(prev.box[2], f.box[2]),
+        Math.max(prev.box[3], f.box[3]),
+      ];
+      prev.score = Math.max(prev.score, f.score);
+    } else {
+      mergedFormulas.push({ box: [...f.box] as NormBox, score: f.score });
+    }
+  }
+
+  for (const { box, score } of mergedFormulas) {
+    const fCol = columnOfBox(box, gutter, width);
+    const colMinX = fCol === 2 && gutter ? gutter.split / width + 0.003 : 0.01;
+    const colMaxX = fCol === 1 && gutter ? gutter.split / width - 0.003 : 0.99;
+
+    const coreMembers = result.body.filter((a) => {
+      if (excludeForMarkdown.has(a.index) || a.rotated) return false;
+      const cx = (a.x + a.w / 2) / width;
+      const cy = (a.y - a.h * 0.33) / height;
+      return isPointInside(cx, cy, box[0], box[1], box[2], box[3], 0.006);
+    });
+    if (!coreMembers.length) continue;
+
+    // Reject prose paragraphs misclassified as formulas
+    const coreText = coreMembers
+      .map((a) => a.item.str)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const longWords = (coreText.match(/[A-Za-z]{4,}/g) || []).length;
+    if (longWords > 10) continue;
+
+    // Sweep same-column items on the exact horizontal band of this formula to
+    // (1) capture right/left-aligned equation tags "(4)" / "(2.3)" and
+    // (2) absorb overhanging left/right math glyphs so nothing is sliced or leaked.
+    const bandTop = box[1] - 0.01;
+    const bandBot = box[3] + 0.012;
+    const allMembers = new Set<Placed>(coreMembers);
+    const tagMembers = new Set<Placed>();
+    let formulaTag: string | undefined;
+
+    // Group same-band candidate lines in the same column to check tag strings cleanly
+    const sameBandByLine = new Map<string, Placed[]>();
+    for (const a of result.body) {
+      if (excludeForMarkdown.has(a.index) || a.rotated) continue;
+      const ax0 = a.x / width;
+      const ax1 = (a.x + a.w) / width;
+      const cx = (ax0 + ax1) / 2;
+      const cy = (a.y - a.h * 0.33) / height;
+      if (cx < colMinX || cx > colMaxX) continue;
+      if (cy < bandTop || cy > bandBot) continue;
+      const key = `${a.col}:${a.line}`;
+      if (!sameBandByLine.has(key)) sameBandByLine.set(key, []);
+      sameBandByLine.get(key)!.push(a);
+    }
+
+    for (const [key, bandItems] of sameBandByLine) {
+      if (result.proseProtectedLines.has(key)) continue;
+      const nonCore = bandItems.filter((a) => !allMembers.has(a));
+      if (!nonCore.length) continue;
+
+      // Check for equation number cluster inside `label === 19` or matching "(N)"
+      const inTagRegion = nonCore.filter((a) => {
+        const cx = (a.x + a.w / 2) / width;
+        const cy = (a.y - a.h * 0.33) / height;
+        return formulaNumRegions.some(([, , l, t, r, b]) =>
+          isPointInside(cx, cy, l, t, r, b, 0.008),
+        );
+      });
+      if (inTagRegion.length) {
+        const tagText = inTagRegion
+          .map((a) => a.item.str)
+          .join("")
+          .replace(/\s+/g, "")
+          .trim();
+        if (equationTagRe.test(tagText)) {
+          formulaTag = formulaTag ?? tagText;
+          for (const a of inTagRegion) tagMembers.add(a);
+        }
+      }
+
+      // Check remaining contiguous right-hand / left-hand items on this same band
+      const remaining = nonCore.filter((a) => !tagMembers.has(a));
+      const remText = remaining
+        .map((a) => a.item.str)
+        .join("")
+        .replace(/\s+/g, "")
+        .trim();
+      if (punctAndEqTagRe.test(remText)) {
+        const tagOnly = remText.match(
+          /\(\s*(?:[A-Z]\.)?\d+(?:\.\d+)*[a-z]?\s*\)$/,
+        )?.[0];
+        if (tagOnly) formulaTag = formulaTag ?? tagOnly;
+        for (const a of remaining) tagMembers.add(a);
+        continue;
+      }
+
+      // Check if remaining items end with a right-aligned equation tag e.g. "∅) (7)" or ". (4)"
+      const sortedRem = [...remaining].sort((a, b) => a.x - b.x);
+      let tagTailStart = -1;
+      for (let k = sortedRem.length - 1; k >= 0; k--) {
+        const suffix = sortedRem
+          .slice(k)
+          .map((a) => a.item.str)
+          .join("")
+          .replace(/\s+/g, "")
+          .trim();
+        if (punctAndEqTagRe.test(suffix)) {
+          const tagOnly = suffix.match(
+            /\(\s*(?:[A-Z]\.)?\d+(?:\.\d+)*[a-z]?\s*\)$/,
+          )?.[0];
+          if (tagOnly) formulaTag = formulaTag ?? tagOnly;
+          tagTailStart = k;
+          break;
+        }
+      }
+      if (tagTailStart >= 0) {
+        for (let k = tagTailStart; k < sortedRem.length; k++) {
+          tagMembers.add(sortedRem[k]);
+        }
+      }
+      const mathAdj =
+        tagTailStart >= 0 ? sortedRem.slice(0, tagTailStart) : sortedRem;
+      const lineWords = (
+        mathAdj
+          .map((a) => a.item.str)
+          .join(" ")
+          .match(/[A-Za-z]{4,}/g) || []
+      ).length;
+      if (lineWords <= 3) {
+        for (const a of mathAdj) {
+          const ax0 = a.x / width;
+          const ax1 = (a.x + a.w) / width;
+          const nearLeft = ax1 >= box[0] - 0.065 && ax0 <= box[0] + 0.015;
+          const nearRight = ax0 <= box[2] + 0.065 && ax1 >= box[2] - 0.015;
+          if (nearLeft || nearRight) {
+            allMembers.add(a);
+          }
+        }
+      }
+    }
+
+    // Recompute clean formula box from absorbed non-tag members with generous padding
+    // so calligraphic/italic glyphs like `\mathcal{N}^+` are never clipped at edges.
+    let fL = box[0];
+    let fT = box[1];
+    let fR = box[2];
+    let fB = box[3];
+    for (const a of allMembers) {
+      fL = Math.min(fL, a.x / width);
+      fR = Math.max(fR, (a.x + a.w) / width);
+      fT = Math.min(fT, (a.y - a.h * 0.96) / height);
+      fB = Math.max(fB, (a.y + a.h * 0.32) / height);
+    }
+    const expandedBox: NormBox = [
+      Math.max(colMinX, fL - 0.012),
+      Math.max(0.01, fT - 0.004),
+      Math.min(colMaxX, fR + 0.012),
+      Math.min(0.99, fB + 0.004),
+    ];
+    // Trim right edge slightly before the right-aligned equation tag if tag sits far right
+    if (tagMembers.size) {
+      const tagMinX = Math.min(...[...tagMembers].map((a) => a.x / width));
+      if (tagMinX > fR + 0.018) {
+        expandedBox[2] = Math.min(expandedBox[2], tagMinX - 0.006);
+      }
+    }
+
+    const orderedFormulaMembers = [...allMembers].sort(
+      (a, b) => a.index - b.index,
+    );
+    const rawText = orderedFormulaMembers
+      .map((a) => a.item.str)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    for (const a of allMembers) excludeForMarkdown.add(a.index);
+    for (const a of tagMembers) excludeForMarkdown.add(a.index);
+
+    visuals.push({
+      kind: "formula",
+      col: fCol,
+      box: expandedBox,
+      score,
+      altText: rawText,
+      formulaTag,
+    });
+  }
+
+  const finalBody = result.body.filter((a) => !excludeForMarkdown.has(a.index));
+  assignPrefixes(finalBody);
+
+  return {
+    body: finalBody,
+    captions,
+    footnotes,
+    visuals,
+    bodyH,
+    bodyFace,
+    gutter,
+  };
 }

@@ -9,12 +9,14 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -39,9 +41,51 @@ class Model(BaseHTTPRequestHandler):
     requests = []
     search_requests = []
     fetch_requests = []
+    scholar_requests = []
     started = threading.Event()
 
     def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/open/getPublicationRank":
+            qs = parse_qs(parsed.query)
+            key = (qs.get("secretKey") or [""])[0]
+            pub = (qs.get("publicationName") or [""])[0]
+            self.scholar_requests.append((key, pub))
+            if key != "mock-es-secret":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(encode({"code": 401, "msg": "Invalid secretKey"}))
+                return
+            ranks = {}
+            lower = pub.lower()
+            if "nature" in lower or "neural" in lower or "neurips" in lower:
+                ranks = {
+                    "ccf": "A",
+                    "sciUp": "计算机科学1区",
+                    "sciUpTop": "是",
+                    "jcr": "Q1",
+                    "sciif": "18.6",
+                }
+            elif "vision" in lower or "cvpr" in lower or "linguistics" in lower:
+                ranks = {
+                    "ccf": "A",
+                    "jcr": "Q1",
+                    "sciif": "11.2",
+                }
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(
+                encode(
+                    {
+                        "code": 200,
+                        "msg": "SUCCESS",
+                        "data": {"officialRank": {"all": ranks}},
+                    }
+                )
+            )
+            return
         if (
             self.path != "/v1/models"
             or self.headers.get("Authorization") != "Bearer " + TOKEN
@@ -538,6 +582,59 @@ class Model(BaseHTTPRequestHandler):
             content = {"diagram": "graph TD\nA-->B"}
         elif "highlight" in system:
             content = {"quotes": ["Related Work", "hallucination"]}
+        elif "公式 LaTeX 还原" in system:
+            content = {
+                "latex": r"\mathcal{N}^+(a \mid 0, \Sigma) = 2\mathcal{N}(a \mid 0, \Sigma) \tag{4}",
+                "confidence": "high",
+                "notes": "verified",
+            }
+        elif "全文译者" in system:
+            lines = []
+            slow_demo = os.environ.get("FOLIO_DEMO_SLOW_FULLTEXT") == "1"
+            for seg in messages[-1]["content"].split("[[B:"):
+                if "]]" not in seg:
+                    continue
+                bid, body = seg.split("]]", 1)
+                clean = body.strip()
+                if slow_demo and len(clean) > 25:
+                    lines.append(
+                        f"[[B:{bid}]]\n译文（含变量 $x_i$ 与 $\\theta_{{ik}}$）：{clean}"
+                    )
+                else:
+                    lines.append(f"[[B:{bid}]]\n译文：{clean}")
+            if slow_demo:
+                events = [{"content": chunk + "\n\n"} for chunk in lines]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    for i, event in enumerate(events):
+                        time.sleep(0.18)
+                        final = i == len(events) - 1
+                        payload = (
+                            b"data: "
+                            + encode(
+                                {
+                                    "choices": [
+                                        {
+                                            "delta": event,
+                                            "finish_reason": "stop" if final else None,
+                                        }
+                                    ]
+                                }
+                            )
+                            + b"\r\n\r\n"
+                        )
+                        self.wfile.write(payload)
+                        self.wfile.flush()
+                    self.wfile.write(b"data: [DONE]\r\n\r\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            return self.stream_reply(
+                [{"content": "\n\n".join(lines)}], "stop", "fulltext-blocks"
+            )
         else:
             content = "模拟译文"
         self.send_response(200)
@@ -585,6 +682,7 @@ def running(port=0, *, desktop=None):
             "FOLIO_MODEL_BASE": f"http://127.0.0.1:{model.server_port}/v1",
             "FOLIO_MODEL_KEY": TOKEN,
             "FOLIO_MODEL": "test-model",
+            "FOLIO_EASYSCHOLAR_BASE": f"http://127.0.0.1:{model.server_port}",
         }
         if os.name == "nt":
             for key in (
@@ -1486,6 +1584,191 @@ class RustService(unittest.TestCase):
             )["updatedIds"],
             [pid],
         )
+
+    def test_fulltext_translation_cache_and_export(self):
+        base = BASE + "/translation"
+        self.assertEqual(self.request(base)["exists"], False)
+
+        # Validate asset upload guards and PNG persistence
+        png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+        self.request(
+            base + "/assets/bad.jpg",
+            b"not-a-png",
+            "PUT",
+            headers={"Content-Type": "image/png"},
+            status=422,
+        )
+        uploaded = self.request(
+            base + "/assets/p1-fig-1.png",
+            png_bytes,
+            "PUT",
+            headers={"Content-Type": "image/png"},
+        )
+        self.assertEqual(uploaded["url"], base + "/assets/p1-fig-1.png")
+        self.assertEqual(self.request(base + "/assets/p1-fig-1.png"), png_bytes)
+
+        # Verify block-mode full-text streaming translation endpoint
+        stream_out = self.request(
+            "/api/reader/translate",
+            {
+                "mode": "blocks",
+                "language": "简体中文",
+                "academic": True,
+                "text": "[[B:p1-b1]]\nRobots navigate.\n\n[[B:p1-b2]]\nFig. 1. Overview.",
+            },
+        ).decode()
+        self.assertIn("[[B:p1-b1]]", stream_out)
+        self.assertIn("译文：Robots navigate.", stream_out)
+        self.assertIn("[[B:p1-b2]]", stream_out)
+
+        # Save cached full-text structured document and verify round-trip + ZIP export
+        doc = {
+            "version": 1,
+            "paperId": "xlj-2",
+            "title": "Sample Paper 2",
+            "pages": 2,
+            "parsedPages": 2,
+            "language": "简体中文",
+            "academic": True,
+            "updatedAt": 1700000000,
+            "blocks": [
+                {
+                    "id": "p1-b0",
+                    "kind": "title",
+                    "level": 1,
+                    "page": 1,
+                    "y": 0.08,
+                    "text": "Sample Paper 2",
+                    "translation": "示例论文 2",
+                },
+                {
+                    "id": "p1-b1",
+                    "kind": "figure",
+                    "page": 1,
+                    "y": 0.25,
+                    "text": "Fig. 1. Overview",
+                    "image": {
+                        "asset": "p1-fig-1.png",
+                        "url": base + "/assets/p1-fig-1.png",
+                        "width": 400,
+                        "height": 200,
+                        "box": [0.1, 0.25, 0.9, 0.45],
+                    },
+                    "skipTranslate": True,
+                },
+                {
+                    "id": "p1-b2",
+                    "kind": "caption",
+                    "page": 1,
+                    "y": 0.46,
+                    "text": "Fig. 1. Overview.",
+                    "translation": "图 1. 概览。",
+                    "captionFor": "p1-b1",
+                },
+                {
+                    "id": "p1-b3",
+                    "kind": "paragraph",
+                    "page": 1,
+                    "y": 0.55,
+                    "text": "Robots navigate.",
+                    "translation": "机器人进行导航。",
+                },
+                {
+                    "id": "p1-b4",
+                    "kind": "formula",
+                    "page": 1,
+                    "y": 0.65,
+                    "text": "N+(a|0, Σ) = 2N(a|0, Σ)",
+                    "formulaLatex": r"\mathcal{N}^+(a \mid 0, \Sigma) = 2\mathcal{N}(a \mid 0, \Sigma) \tag{4}",
+                    "formulaTag": "(4)",
+                    "image": {
+                        "asset": "p1-eq-1.png",
+                        "url": base + "/assets/p1-eq-1.png",
+                        "width": 300,
+                        "height": 80,
+                        "box": [0.2, 0.65, 0.8, 0.72],
+                    },
+                    "skipTranslate": True,
+                },
+            ],
+        }
+        self.request(base, doc, "PUT")
+        loaded = self.request(base)
+        self.assertTrue(loaded["exists"])
+        self.assertEqual(loaded["doc"]["title"], "Sample Paper 2")
+
+        zip_bytes = self.request(base + "/export?mode=bilingual&format=zip")
+        with zipfile.ZipFile(BytesIO(zip_bytes)) as zf:
+            names = zf.namelist()
+            self.assertIn("images/p1-fig-1.png", names)
+            self.assertNotIn("images/p1-eq-1.png", names)
+            self.assertEqual(zf.read("images/p1-fig-1.png"), png_bytes)
+            md_name = next(n for n in names if n.endswith(".md"))
+            md_text = zf.read(md_name).decode("utf-8")
+            self.assertIn("# Sample Paper 2\n\n# 示例论文 2", md_text)
+            self.assertIn("![Fig. 1. Overview](images/p1-fig-1.png)", md_text)
+            self.assertIn("Robots navigate.\n\n机器人进行导航。", md_text)
+            self.assertIn(
+                "$$\n\\mathcal{N}^+(a \\mid 0, \\Sigma) = 2\\mathcal{N}(a \\mid 0, \\Sigma) \\tag{4}\n$$",
+                md_text,
+            )
+
+        formula_res = self.request(
+            "/api/reader/formula",
+            {
+                "rawText": "N+(a|0, Σ) = 2N(a|0, Σ)",
+                "equationTag": "(4)",
+                "round": 1,
+            },
+        )
+        self.assertIn(r"\mathcal{N}^+", formula_res["latex"])
+        self.assertEqual(formula_res["confidence"], "high")
+
+        self.request(base, method="DELETE")
+        self.assertEqual(self.request(base)["exists"], False)
+
+    def test_easyscholar_config_and_cache(self):
+        cfg_path = "/api/library/easyscholar/config"
+        lookup_path = "/api/library/easyscholar/lookup"
+
+        initial = self.request(cfg_path)
+        self.assertEqual(initial["configured"], False)
+        self.assertEqual(initial["enabled"], False)
+        self.assertNotIn("secretKey", initial)
+
+        # Save key and verify it is never echoed back
+        saved = self.request(
+            cfg_path,
+            {
+                "secretKey": "mock-es-secret",
+                "enabled": True,
+                "metrics": ["ccf", "sciUp", "jcr", "sciif"],
+            },
+        )
+        self.assertTrue(saved["configured"])
+        self.assertTrue(saved["enabled"])
+        self.assertNotIn("mock-es-secret", json.dumps(saved))
+
+        before = len(Model.scholar_requests)
+        first = self.request(lookup_path, {"venues": ["Nature", "Unknown Workshop"]})
+        self.assertEqual(len(Model.scholar_requests), before + 2)
+        self.assertEqual(first["errors"], [])
+        nature = first["items"]["nature"]
+        self.assertTrue(nature["found"])
+        self.assertEqual(nature["official"]["ccf"], "A")
+        self.assertEqual(nature["official"]["sciif"], "18.6")
+        self.assertFalse(first["items"]["unknown workshop"]["found"])
+
+        # Second call hits 30-day local disk cache without outbound requests
+        second = self.request(lookup_path, {"venues": ["Nature"]})
+        self.assertEqual(len(Model.scholar_requests), before + 2)
+        self.assertEqual(second["items"]["nature"]["official"]["jcr"], "Q1")
+
+        # Clear key disables live queries cleanly
+        cleared = self.request(cfg_path, {"clearKey": True})
+        self.assertFalse(cleared["configured"])
+        self.assertFalse(cleared["enabled"])
+        self.assertNotIn("secretKey", cleared)
 
 
 if __name__ == "__main__":

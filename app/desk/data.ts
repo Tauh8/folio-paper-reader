@@ -22,6 +22,12 @@ export type Paper = {
 };
 export type Catalog = { papers: Paper[]; folders: string[] };
 export const defaultFolders = ["自然语言处理", "计算机视觉", "机器学习"];
+export type ReadingStatus = "unread" | "reading" | "done";
+export type SmartTagView = {
+  id: string;
+  name: string;
+  tags: string[];
+};
 export type LibraryState = {
   added: Paper[];
   removed: string[];
@@ -34,6 +40,12 @@ export type LibraryState = {
   stars: string[];
   visits: Record<string, { page: number; time: number; high?: number }>;
   metadata?: Record<string, Partial<Paper>>;
+  tags?: Record<string, string[]>;
+  tagColors?: Record<string, string>;
+  smartTagViews?: SmartTagView[];
+  relations?: Record<string, string[]>;
+  readingStatus?: Record<string, ReadingStatus>;
+  remarks?: Record<string, string>;
 };
 export const blank: LibraryState = {
   added: [],
@@ -99,11 +111,40 @@ export function removePaper(state: LibraryState, id: string): LibraryState {
   delete moveOrigins[id];
   delete visits[id];
   delete moved[id];
+  let tags = state.tags;
+  if (tags && id in tags) {
+    tags = { ...tags };
+    delete tags[id];
+  }
+  let readingStatus = state.readingStatus;
+  if (readingStatus && id in readingStatus) {
+    readingStatus = { ...readingStatus };
+    delete readingStatus[id];
+  }
+  let remarks = state.remarks;
+  if (remarks && id in remarks) {
+    remarks = { ...remarks };
+    delete remarks[id];
+  }
+  let relations = state.relations;
+  if (relations) {
+    const nextRel: Record<string, string[]> = {};
+    for (const [k, list] of Object.entries(relations)) {
+      if (k === id) continue;
+      const kept = list.filter((other) => other !== id);
+      if (kept.length) nextRel[k] = kept;
+    }
+    relations = nextRel;
+  }
   return {
     ...state,
     visits,
     moved,
     ...(state.moveOrigins ? { moveOrigins } : {}),
+    ...(tags ? { tags } : {}),
+    ...(readingStatus ? { readingStatus } : {}),
+    ...(remarks ? { remarks } : {}),
+    ...(relations ? { relations } : {}),
     removed: state.removed.includes(id)
       ? state.removed
       : [...state.removed, id],

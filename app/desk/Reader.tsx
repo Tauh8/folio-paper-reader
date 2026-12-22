@@ -45,15 +45,28 @@ import {
   PanelGrip,
   ReaderOutline,
 } from "./ReaderControls";
-import PdfPage, { type ReaderNavigation } from "./PdfPage";
+import PdfPage, {
+  type PdfScrollProgress,
+  type ReaderNavigation,
+} from "./PdfPage";
 import type { PageStatus } from "./selectionLayer";
 import AssistantChat from "./AssistantChat";
 import PaperMarks, { type MarkApi } from "./PaperMarks";
 import { segments } from "./marks";
 import SelectionToolbar from "./SelectionToolbar";
 import type { Excerpt } from "./selection";
+import ReflowReader, {
+  type PdfSelectionHint,
+  type ReadViewMode,
+  type ReflowNavigation,
+} from "./ReflowReader";
+import { useFullTextTranslation } from "./useFullTextTranslation";
+import type { MarkdownBlock } from "./pdfMarkdown";
 import type { RoadmapPosition } from "./roadmap";
 import { PRIORITY_LABELS, ROLE_LABELS } from "./roadmap";
+import { PaperRelationMetaSection } from "./PaperInspectorDialog";
+import type { ScholarMetricKey, ScholarRankRecord } from "./easyscholar";
+import type { LibraryState } from "./data";
 import { isDesktopShell, postDesktopMessage } from "../../lib/desktop-bridge";
 const pageLabels = {
   empty: "本页没有可选择的文本",
@@ -77,6 +90,14 @@ type Props = {
   roadmapContext?: RoadmapPosition | null;
   onOpenRoadmap?: (folder: string, paperId: string) => void;
   onOpenPaperById?: (paperId: string) => void;
+  libraryState?: LibraryState;
+  allPapers?: Paper[];
+  titles?: Record<string, string>;
+  scholarRecord?: ScholarRankRecord;
+  scholarMetrics?: ScholarMetricKey[];
+  scholarConfigured?: boolean;
+  onUpdateLibrary?: (fn: (s: LibraryState) => LibraryState) => void;
+  onOpenScholarSettings?: () => void;
 };
 export default function Reader(props: Props) {
   const { paper, showFolder } = props;
@@ -155,6 +176,14 @@ function PdfReader({
   roadmapContext,
   onOpenRoadmap,
   onOpenPaperById,
+  libraryState,
+  allPapers,
+  titles,
+  scholarRecord,
+  scholarMetrics,
+  scholarConfigured,
+  onUpdateLibrary,
+  onOpenScholarSettings,
 }: Props) {
   const size = useSyncExternalStore(subscribeScreen, readerSize, () => "wide");
   const narrow = size === "narrow";
@@ -169,8 +198,21 @@ function PdfReader({
       outline: true,
       panel: "auto" as "auto" | "open" | "closed",
       tab: initialTab as "ask" | "translate" | "info" | "notes",
+      readView: "pdf" as ReadViewMode,
     }),
   );
+  const [requestedView, setRequestedView] = useState<ReadViewMode>("pdf");
+  const savedReadView = useRef<ReadViewMode>(
+    session.readView === "split" || session.readView === "bilingual"
+      ? session.readView
+      : "pdf",
+  );
+  const [splitRatio, setSplitRatio] = useState<number>(() => {
+    const saved = readLocal<number>("reader.splitRatio", 0.48);
+    return Number.isFinite(saved) && saved >= 0.3 && saved <= 0.7
+      ? saved
+      : 0.48;
+  });
   const [mode, setMode] = useState(() =>
     readLocal<string>("mode." + paper.id, "read") === "focus"
       ? "focus"
@@ -194,17 +236,6 @@ function PdfReader({
   const setOutline = size === "wide" ? setWideOutline : setOverlayOutline;
   const panel = narrow ? overlayPanel : widePanel;
   const setPanel = narrow ? setOverlayPanel : setWidePanel;
-  useEffect(() => {
-    try {
-      saveLocal("tab." + paper.id, {
-        zoom,
-        smart,
-        outline: wideOutline,
-        panel: widePanel,
-        tab,
-      });
-    } catch {}
-  }, [paper.id, zoom, smart, wideOutline, widePanel, tab]);
   const [noteHost, setNoteHost] = useState<HTMLDivElement | null>(null);
   const aside =
     mode !== "focus" && (panel === "open" || (panel === "auto" && !narrow));
@@ -242,6 +273,9 @@ function PdfReader({
     }
   }
   const [manual, setManual] = useState(false);
+  const [pdfSelectionHint, setPdfSelectionHint] =
+    useState<PdfSelectionHint | null>(null);
+  const selectionSeq = useRef(0);
   const [menu, setMenu] = useState<{
     selection: Excerpt;
     backwards: boolean;
@@ -273,6 +307,164 @@ function PdfReader({
   }
   const markApi = useRef<MarkApi>(null);
   const navigation = useRef<ReaderNavigation>(null);
+  const reflowNav = useRef<ReflowNavigation>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const fullText = useFullTextTranslation({
+    active: requestedView !== "pdf",
+    doc,
+    paper,
+    currentPage: page,
+    source,
+    notify,
+    onCacheComplete: () => {
+      if (savedReadView.current !== "pdf") {
+        const targetView = savedReadView.current;
+        savedReadView.current = "pdf";
+        setRequestedView(targetView);
+        setWidePanel((p) => (tab === "translate" ? "closed" : p));
+        setOverlayPanel((p) => (tab === "translate" ? "closed" : p));
+        if (tab === "translate") setTab("ask");
+      }
+    },
+    onTranslationComplete: () => {
+      if (requestedView !== "pdf") {
+        if (tab === "translate") {
+          setTab("ask");
+          setWidePanel("closed");
+          setOverlayPanel("closed");
+        }
+        if (size !== "wide" && wideOutline) {
+          setWideOutline(false);
+        }
+        notify(
+          requestedView === "split"
+            ? "全文翻译已完成，已切换至左右对照视图"
+            : "全文翻译已完成，已切换至逐段中英对照视图",
+        );
+      }
+    },
+  });
+  const readView: ReadViewMode =
+    requestedView !== "pdf" && fullText.isComplete ? requestedView : "pdf";
+  const pendingReadView: "split" | "bilingual" | null =
+    requestedView !== "pdf" && !fullText.isComplete ? requestedView : null;
+  const hideSelectionTranslate = readView !== "pdf";
+  const effectiveTab =
+    hideSelectionTranslate && tab === "translate" ? "ask" : tab;
+
+  useEffect(() => {
+    try {
+      saveLocal("tab." + paper.id, {
+        zoom,
+        smart,
+        outline: wideOutline,
+        panel: widePanel,
+        tab,
+        readView: fullText.cacheChecked ? readView : savedReadView.current,
+      });
+    } catch {}
+  }, [
+    paper.id,
+    zoom,
+    smart,
+    wideOutline,
+    widePanel,
+    tab,
+    readView,
+    fullText.cacheChecked,
+  ]);
+  function changeReadView(next: ReadViewMode) {
+    savedReadView.current = "pdf";
+    setMenu(null);
+    if (next === "pdf") {
+      if (pendingReadView) fullText.pause();
+      setRequestedView("pdf");
+      return;
+    }
+    setRequestedView(next);
+    if (fullText.isComplete) {
+      if (tab === "translate") {
+        setTab("ask");
+        setWidePanel("closed");
+        setOverlayPanel("closed");
+      }
+      if (next === "split" && size !== "wide" && wideOutline) {
+        setWideOutline(false);
+      }
+    } else if (
+      requestedView !== "pdf" &&
+      (fullText.phase === "paused" || fullText.phase === "error")
+    ) {
+      fullText.resume();
+    }
+  }
+  function updateSplit(ratio: number, persist: boolean) {
+    const clamped = Math.max(
+      0.3,
+      Math.min(0.7, Math.round(ratio * 1000) / 1000),
+    );
+    setSplitRatio(clamped);
+    if (persist) {
+      try {
+        saveLocal("reader.splitRatio", clamped);
+      } catch {
+        /* Session only */
+      }
+    }
+  }
+  function handlePdfScrollProgress(pos: PdfScrollProgress) {
+    if (readView === "split") {
+      reflowNav.current?.syncFromPdf(pos);
+    }
+  }
+  function handleSyncPdfScroll(targetPage: number, fraction: number) {
+    if (readView === "split") {
+      navigation.current?.scrollFraction?.(targetPage, fraction);
+    }
+  }
+  function jumpFromReflow(targetPage: number, fraction?: number) {
+    if (readView === "bilingual") {
+      setRequestedView("split");
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          navigation.current?.go(targetPage, fraction);
+        });
+      });
+    } else {
+      navigation.current?.go(targetPage, fraction);
+    }
+  }
+  async function locateFromReflow(
+    targetPage: number,
+    quote: string,
+    fraction?: number,
+  ) {
+    if (!doc) return;
+    if (readView === "bilingual") {
+      setRequestedView("split");
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    }
+    if (!quote.trim()) {
+      navigation.current?.go(targetPage, fraction);
+      return;
+    }
+    try {
+      const target = await locate(paper.id, targetPage, quote, true);
+      showCitation({ from: destination, target });
+    } catch {
+      navigation.current?.go(targetPage, fraction);
+    }
+  }
+  function askFromBlock(block: MarkdownBlock) {
+    ask({
+      text: block.text,
+      page: block.page,
+      runs: [],
+      anchors: [],
+    });
+  }
   const copy = (s: string) =>
     navigator.clipboard
       .writeText(s)
@@ -304,7 +496,12 @@ function PdfReader({
   function go(n: number, fraction?: number) {
     if (!doc) return;
     const next = Math.max(1, Math.min(doc.numPages, Math.round(n) || 1));
+    setPage(next);
+    savePage(next);
     navigation.current?.go(next, fraction);
+    if (readView !== "pdf") {
+      reflowNav.current?.goPage(next, true);
+    }
     if (narrow) setPanel("auto");
   }
   const [citation, showCitation] = useState<{
@@ -394,6 +591,13 @@ function PdfReader({
       return;
     }
     setManual(false);
+    selectionSeq.current += 1;
+    setPdfSelectionHint({
+      text: s,
+      page: excerpt.page,
+      y: excerpt.anchors[0]?.rect[1],
+      seq: selectionSeq.current,
+    });
     setExcerpt(
       merge
         ? {
@@ -408,56 +612,58 @@ function PdfReader({
           }
         : excerpt,
     );
-    if (autoTranslate && tab === "info") setTab("translate");
+    if (autoTranslate && tab === "info" && !hideSelectionTranslate)
+      setTab("translate");
     // Other selection actions must not silently replace a quote already
     // attached to an unsent question.
   }
   const selectedParts = useMemo(() => segments(anchors), [anchors]);
   function panelTools(expanded: boolean) {
-    return (
-      [
-        {
-          id: "ask",
-          name: "阅读助手",
-          label: "问答",
-          icon: <FolioSpark />,
-        },
-        {
-          id: "translate",
-          name: "划词翻译",
-          label: "翻译",
-          icon: <Languages />,
-        },
-        {
-          id: "notes",
-          name: "文档笔记",
-          label: "笔记",
-          icon: <NotebookPen />,
-        },
-        {
-          id: "info",
-          name: "文献信息",
-          label: "信息",
-          icon: <FileText />,
-        },
-      ] as const
-    ).map((t) => (
-      <button
-        key={t.id}
-        title={t.name}
-        aria-label={t.name}
-        aria-pressed={expanded ? tab === t.id : undefined}
-        aria-controls="reader-panel"
-        aria-expanded={expanded}
-        onClick={() => {
-          setTab(t.id);
-          setPanel("open");
-        }}
-      >
-        {t.icon}
-        <span>{t.label}</span>
-      </button>
-    ));
+    const allTools = [
+      {
+        id: "ask",
+        name: "阅读助手",
+        label: "问答",
+        icon: <FolioSpark />,
+      },
+      {
+        id: "translate",
+        name: "划词翻译",
+        label: "翻译",
+        icon: <Languages />,
+      },
+      {
+        id: "notes",
+        name: "文档笔记",
+        label: "笔记",
+        icon: <NotebookPen />,
+      },
+      {
+        id: "info",
+        name: "文献信息",
+        label: "信息",
+        icon: <FileText />,
+      },
+    ] as const;
+    return allTools
+      .filter((t) => !(hideSelectionTranslate && t.id === "translate"))
+      .map((t) => (
+        <button
+          key={t.id}
+          title={t.name}
+          aria-label={t.name}
+          aria-pressed={expanded ? effectiveTab === t.id : undefined}
+          aria-controls="reader-panel"
+          aria-expanded={expanded}
+          onClick={() => {
+            setTab(t.id);
+            setPanel("open");
+          }}
+        >
+          {t.icon}
+          <span>{t.label}</span>
+        </button>
+      ));
   }
   function clearExcerpt() {
     setCapture("replace");
@@ -472,6 +678,20 @@ function PdfReader({
         {controls &&
           createPortal(
             <>
+              <button
+                className={
+                  "icon-btn" + (requestedView !== "pdf" ? " active" : "")
+                }
+                aria-label="全文翻译"
+                aria-pressed={requestedView !== "pdf"}
+                title="全文翻译"
+                data-caption="全文翻译"
+                onClick={() =>
+                  changeReadView(requestedView !== "pdf" ? "pdf" : "split")
+                }
+              >
+                <Languages />
+              </button>
               <button
                 className="icon-btn"
                 aria-label={mode === "focus" ? "退出专注" : "专注阅读"}
@@ -494,285 +714,485 @@ function PdfReader({
             close={() => setOutline(false)}
           />
         )}
-        <section className="document">
-          <div className="doc-tools" role="group" aria-label="阅读工具栏">
-            <button
-              className={
-                "tool " + (outline && mode !== "focus" ? "active" : "")
-              }
-              aria-label="文献大纲"
-              title="页面缩略图与大纲"
-              data-caption="大纲"
-              aria-expanded={outline && mode !== "focus"}
-              aria-controls={
-                outline && mode !== "focus" ? "reader-outline" : undefined
-              }
-              onClick={() => {
-                if (mode === "focus") switchMode("read");
-                setOutline(mode === "focus" || !outline);
-              }}
-            >
-              <PanelLeft />
-            </button>
-            <i />
-            <PageNavigation
-              page={page}
-              total={doc?.numPages || paper.pages}
-              ready={!!doc}
-              go={go}
-            />
-            <i />
-            <ZoomControls
-              zoom={zoom}
-              change={(next) => navigation.current?.zoom(next)}
-            />
-            <i />
-            <button
-              className={"tool " + (tool === "select" ? "active" : "")}
-              aria-label="选择文本"
-              title="选择文本"
-              data-caption="划词"
-              aria-pressed={tool === "select"}
-              onClick={() => setTool("select")}
-            >
-              <TextCursor />
-            </button>
-            <button
-              className={"tool " + (tool === "pan" ? "active" : "")}
-              aria-label="拖动页面"
-              title="拖动页面"
-              data-caption="抓手"
-              aria-pressed={tool === "pan"}
-              onClick={() => setTool("pan")}
-            >
-              <Hand />
-            </button>
-            <i />
-            <PaperMarks
-              noteHost={aside ? noteHost : null}
-              focus={mode === "focus"}
-              marginHidden={marginHidden}
-              onToggleMargin={toggleMarginHidden}
-              onMarginNotes={setMarginNotesCount}
-              openNotes={() => {
-                setPanel("open");
-                setTab("notes");
-              }}
-              ink={tool === "pen" || tool === "eraser" ? tool : false}
-              onDraw={(ink) => setTool(ink || "select")}
-              pid={paper.id}
-              page={page}
-              ready={!!doc}
-              api={markApi}
-              go={go}
-              notify={notify}
-            />
-            <button
-              className="tool"
-              aria-label="全屏阅读"
-              title="切换全屏阅读"
-              data-caption="全屏"
-              onClick={() => {
-                if (isDesktopShell()) {
-                  postDesktopMessage("window.toggleFullscreen");
-                  return;
-                }
-                if (document.fullscreenElement)
-                  document.exitFullscreen().catch(() => notify("无法退出全屏"));
-                else
-                  document
-                    .querySelector(".app-shell")
-                    ?.requestFullscreen()
-                    .catch(() => notify("当前环境不支持全屏"));
-              }}
-            >
-              <Scan />
-            </button>
-          </div>
-          {menu && tool === "select" && (
-            <SelectionToolbar
-              {...menu}
-              auto={autoTranslate}
-              toggle={toggleTranslate}
-              dismiss={() => setMenu(null)}
-              copy={() => void copy(menu.selection.text)}
-              markup={(style, color) => {
-                markApi.current?.markup(
-                  style,
-                  menu.selection.text,
-                  segments(menu.selection.anchors),
-                  color,
-                );
-                window.getSelection()?.removeAllRanges();
-              }}
-              note={() =>
-                markApi.current?.note(
-                  "",
-                  menu.selection.text,
-                  segments(menu.selection.anchors),
-                )
-              }
-              translate={() => {
-                if (excerpt !== menu.selection && capture !== "append")
-                  selectOnly(menu.selection);
-                if (mode === "focus") switchMode("read");
-                setManual(true);
-                setTab("translate");
-                setPanel("open");
-              }}
-              ask={() => ask(menu.selection)}
-            />
-          )}
-          {doc ? (
-            <PdfPage
-              doc={doc}
-              pid={paper.id}
-              pdfUrl={paper.pdfUrl}
-              start={page}
-              initialZoom={session.zoom}
-              smart={smart}
-              pan={tool === "pan"}
-              navigation={navigation}
-              onZoom={setZoom}
-              onSelection={onSelection}
-              onPendingPage={setPendingPage}
-              onPage={(n) => {
-                setPage(n);
-                savePage(n);
-              }}
-              onLayout={setLayout}
-            />
-          ) : (
-            <div className="load-paper">
-              {loadError ? (
-                <>
-                  <FileText size={32} />
-                  <p>{loadError}</p>
-                  <button
-                    className="quiet-btn"
-                    onClick={() => {
-                      setLoadError("");
-                      setReload((n) => n + 1);
-                    }}
-                  >
-                    <RefreshCw size={15} />
-                    重新加载
-                  </button>
-                </>
-              ) : (
-                <>
-                  <LoaderCircle className="spin" />
-                  <p>正在打开 PDF…</p>
-                </>
-              )}
-            </div>
-          )}
-          {(pendingPage > 0 ||
-            !smart ||
-            layout?.mode === "details" ||
-            layout?.recognized ||
-            roadmapContext ||
-            (marginHidden && marginNotesCount > 0 && mode !== "focus")) && (
-            <footer className="doc-foot">
-              {marginHidden && marginNotesCount > 0 && mode !== "focus" && (
+        <section className="document" data-view={readView}>
+          <div
+            ref={stageRef}
+            className="document-stage"
+            style={
+              readView === "split"
+                ? ({
+                    "--split-ratio": `${splitRatio * 100}%`,
+                  } as React.CSSProperties)
+                : undefined
+            }
+          >
+            <div className="pdf-stage" hidden={readView === "bilingual"}>
+              <div className="doc-tools" role="group" aria-label="阅读工具栏">
                 <button
-                  type="button"
-                  className="layout-status margin-restore"
-                  title="显示随文旁注与底部旁注条"
-                  onClick={() => toggleMarginHidden(false)}
+                  className={
+                    "tool " + (outline && mode !== "focus" ? "active" : "")
+                  }
+                  aria-label="文献大纲"
+                  title="页面缩略图与大纲"
+                  data-caption="大纲"
+                  aria-expanded={outline && mode !== "focus"}
+                  aria-controls={
+                    outline && mode !== "focus" ? "reader-outline" : undefined
+                  }
+                  onClick={() => {
+                    if (mode === "focus") switchMode("read");
+                    setOutline(mode === "focus" || !outline);
+                  }}
                 >
-                  <NotebookPen size={13} />
-                  显示旁注 ({marginNotesCount})
+                  <PanelLeft />
                 </button>
-              )}
-              {roadmapContext && (
-                <div className="reader-roadmap-nav">
-                  <button
-                    type="button"
-                    className="reader-roadmap-pill"
-                    onClick={() =>
-                      onOpenRoadmap?.(roadmapContext.roadmap.folder, paper.id)
+                <i />
+                <PageNavigation
+                  page={page}
+                  total={doc?.numPages || paper.pages}
+                  ready={!!doc}
+                  go={go}
+                />
+                <i />
+                <ZoomControls
+                  zoom={zoom}
+                  change={(next) => navigation.current?.zoom(next)}
+                />
+                <i />
+                <button
+                  className={"tool " + (tool === "select" ? "active" : "")}
+                  aria-label="选择文本"
+                  title="选择文本"
+                  data-caption="划词"
+                  aria-pressed={tool === "select"}
+                  onClick={() => setTool("select")}
+                >
+                  <TextCursor />
+                </button>
+                <button
+                  className={"tool " + (tool === "pan" ? "active" : "")}
+                  aria-label="拖动页面"
+                  title="拖动页面"
+                  data-caption="抓手"
+                  aria-pressed={tool === "pan"}
+                  onClick={() => setTool("pan")}
+                >
+                  <Hand />
+                </button>
+                <i />
+                <PaperMarks
+                  noteHost={aside ? noteHost : null}
+                  focus={mode === "focus"}
+                  marginHidden={marginHidden}
+                  onToggleMargin={toggleMarginHidden}
+                  onMarginNotes={setMarginNotesCount}
+                  openNotes={() => {
+                    setPanel("open");
+                    setTab("notes");
+                  }}
+                  ink={tool === "pen" || tool === "eraser" ? tool : false}
+                  onDraw={(ink) => setTool(ink || "select")}
+                  pid={paper.id}
+                  page={page}
+                  ready={!!doc}
+                  api={markApi}
+                  go={go}
+                  notify={notify}
+                />
+                <button
+                  className="tool"
+                  aria-label="全屏阅读"
+                  title="切换全屏阅读"
+                  data-caption="全屏"
+                  onClick={() => {
+                    if (isDesktopShell()) {
+                      postDesktopMessage("window.toggleFullscreen");
+                      return;
                     }
-                    title={`返回研究路线图：${roadmapContext.roadmap.title}`}
-                  >
-                    <Compass size={12} />
-                    <span>
-                      路线图 #
-                      {String(roadmapContext.index + 1).padStart(2, "0")}/
-                      {roadmapContext.roadmap.nodes.length} ·{" "}
-                      {roadmapContext.stage.title}
-                    </span>
-                  </button>
-                  {onOpenPaperById && (
-                    <div className="reader-roadmap-steps">
-                      <button
-                        type="button"
-                        disabled={!roadmapContext.previous}
-                        aria-label="路线图上一篇"
-                        title={
-                          roadmapContext.previous
-                            ? `上一篇：${roadmapContext.previous.headline}`
-                            : "已是路线图第一篇"
-                        }
-                        onClick={() =>
-                          roadmapContext.previous &&
-                          onOpenPaperById(roadmapContext.previous.paperId)
-                        }
-                      >
-                        <ChevronLeft size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!roadmapContext.next}
-                        aria-label="路线图下一篇"
-                        title={
-                          roadmapContext.next
-                            ? `下一篇：${roadmapContext.next.headline}`
-                            : "已是路线图最后一篇"
-                        }
-                        onClick={() =>
-                          roadmapContext.next &&
-                          onOpenPaperById(roadmapContext.next.paperId)
-                        }
-                      >
-                        <ChevronRight size={13} />
-                      </button>
+                    if (document.fullscreenElement)
+                      document
+                        .exitFullscreen()
+                        .catch(() => notify("无法退出全屏"));
+                    else
+                      document
+                        .querySelector(".app-shell")
+                        ?.requestFullscreen()
+                        .catch(() => notify("当前环境不支持全屏"));
+                  }}
+                >
+                  <Scan />
+                </button>
+              </div>
+              {pendingReadView && (
+                <div
+                  className="fulltext-progress-banner"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div className="ftb-main">
+                    <div className="ftb-head">
+                      <span className="ftb-title">
+                        {fullText.phase === "error" ||
+                        (fullText.phase === "paused" && !source.configured) ? (
+                          <span>{fullText.error || "全文翻译已暂停"}</span>
+                        ) : (
+                          <>
+                            <LoaderCircle size={14} className="spin" />
+                            <span>
+                              {fullText.phase === "idle" ||
+                              fullText.phase === "loading"
+                                ? "正在准备全文翻译…"
+                                : fullText.phase === "extracting"
+                                  ? `正在解析排版与图表 (${fullText.progress.parsedPages}/${fullText.progress.totalPages} 页)`
+                                  : `正在全文翻译 (${fullText.progress.translatedCount}/${fullText.progress.totalTranslatable} 段 · ${
+                                      fullText.progress.totalTranslatable > 0
+                                        ? Math.round(
+                                            (fullText.progress.translatedCount /
+                                              fullText.progress
+                                                .totalTranslatable) *
+                                              100,
+                                          )
+                                        : 0
+                                    }%)`}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      <div className="ftb-actions">
+                        {!source.configured && (
+                          <button
+                            type="button"
+                            className="ftb-btn primary"
+                            onClick={settings}
+                          >
+                            配置模型
+                          </button>
+                        )}
+                        {(fullText.phase === "error" ||
+                          (fullText.phase === "paused" &&
+                            source.configured)) && (
+                          <button
+                            type="button"
+                            className="ftb-btn primary"
+                            onClick={fullText.resume}
+                          >
+                            重试
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="ftb-btn"
+                          onClick={() => changeReadView("pdf")}
+                        >
+                          取消
+                        </button>
+                      </div>
                     </div>
+                    {fullText.phase !== "error" && source.configured && (
+                      <>
+                        <div className="ftb-bar">
+                          <div
+                            className="ftb-bar-fill"
+                            style={{
+                              width: `${Math.max(
+                                4,
+                                fullText.phase === "extracting"
+                                  ? fullText.progress.totalPages > 0
+                                    ? Math.round(
+                                        (fullText.progress.parsedPages /
+                                          fullText.progress.totalPages) *
+                                          100,
+                                      )
+                                    : 6
+                                  : fullText.progress.totalTranslatable > 0
+                                    ? Math.round(
+                                        (fullText.progress.translatedCount /
+                                          fullText.progress.totalTranslatable) *
+                                          100,
+                                      )
+                                    : 6,
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <p className="ftb-sub">
+                          全文翻译完成后将自动打开
+                          {pendingReadView === "split"
+                            ? "对照阅读"
+                            : "逐段双语"}
+                          视图
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+              {menu && tool === "select" && (
+                <SelectionToolbar
+                  {...menu}
+                  auto={autoTranslate}
+                  showTranslate={!hideSelectionTranslate}
+                  toggle={toggleTranslate}
+                  dismiss={() => setMenu(null)}
+                  copy={() => void copy(menu.selection.text)}
+                  markup={(style, color) => {
+                    markApi.current?.markup(
+                      style,
+                      menu.selection.text,
+                      segments(menu.selection.anchors),
+                      color,
+                    );
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                  note={() =>
+                    markApi.current?.note(
+                      "",
+                      menu.selection.text,
+                      segments(menu.selection.anchors),
+                    )
+                  }
+                  translate={() => {
+                    if (excerpt !== menu.selection && capture !== "append")
+                      selectOnly(menu.selection);
+                    if (mode === "focus") switchMode("read");
+                    setManual(true);
+                    setTab("translate");
+                    setPanel("open");
+                  }}
+                  ask={() => ask(menu.selection)}
+                />
+              )}
+              {doc ? (
+                <PdfPage
+                  doc={doc}
+                  pid={paper.id}
+                  pdfUrl={paper.pdfUrl}
+                  start={page}
+                  initialZoom={session.zoom}
+                  smart={smart}
+                  pan={tool === "pan"}
+                  navigation={navigation}
+                  onZoom={setZoom}
+                  onSelection={onSelection}
+                  onPendingPage={setPendingPage}
+                  onPage={(n) => {
+                    setPage(n);
+                    savePage(n);
+                  }}
+                  onScrollProgress={handlePdfScrollProgress}
+                  onLayout={setLayout}
+                />
+              ) : (
+                <div className="load-paper">
+                  {loadError ? (
+                    <>
+                      <FileText size={32} />
+                      <p>{loadError}</p>
+                      <button
+                        className="quiet-btn"
+                        onClick={() => {
+                          setLoadError("");
+                          setReload((n) => n + 1);
+                        }}
+                      >
+                        <RefreshCw size={15} />
+                        重新加载
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <LoaderCircle className="spin" />
+                      <p>正在打开 PDF…</p>
+                    </>
                   )}
                 </div>
               )}
-              {pendingPage ? (
-                <span className="layout-status" role="status">
-                  正在读取第 {pendingPage} 页 · Esc 取消
-                </span>
-              ) : !smart ? (
-                <button
-                  className="layout-status"
-                  title="恢复版面自动识别"
-                  onClick={() => setSmart(true)}
-                >
-                  原始顺序 · 恢复自动识别 <ChevronRight size={14} />
-                </button>
-              ) : layout?.mode === "details" ? (
-                <button
-                  className="layout-status"
-                  title={pageLabels.details}
-                  onClick={() => setSmart(false)}
-                >
-                  按原始顺序划词
-                  <ChevronRight size={14} />
-                </button>
-              ) : (
-                <span
-                  className="layout-status"
-                  title={layout ? pageLabels[layout.mode] : undefined}
-                >
-                  {layout?.recognized && "本地 OCR · "}
-                  {layout ? pageLabels[layout.mode] : "正在解析页面…"}
-                </span>
+              {(pendingPage > 0 ||
+                !smart ||
+                layout?.mode === "details" ||
+                layout?.recognized ||
+                roadmapContext ||
+                (marginHidden && marginNotesCount > 0 && mode !== "focus")) && (
+                <footer className="doc-foot">
+                  {marginHidden && marginNotesCount > 0 && mode !== "focus" && (
+                    <button
+                      type="button"
+                      className="layout-status margin-restore"
+                      title="显示随文旁注与底部旁注条"
+                      onClick={() => toggleMarginHidden(false)}
+                    >
+                      <NotebookPen size={13} />
+                      显示旁注 ({marginNotesCount})
+                    </button>
+                  )}
+                  {roadmapContext && (
+                    <div className="reader-roadmap-nav">
+                      <button
+                        type="button"
+                        className="reader-roadmap-pill"
+                        onClick={() =>
+                          onOpenRoadmap?.(
+                            roadmapContext.roadmap.folder,
+                            paper.id,
+                          )
+                        }
+                        title={`返回研究路线图：${roadmapContext.roadmap.title}`}
+                      >
+                        <Compass size={12} />
+                        <span>
+                          路线图 #
+                          {String(roadmapContext.index + 1).padStart(2, "0")}/
+                          {roadmapContext.roadmap.nodes.length} ·{" "}
+                          {roadmapContext.stage.title}
+                        </span>
+                      </button>
+                      {onOpenPaperById && (
+                        <div className="reader-roadmap-steps">
+                          <button
+                            type="button"
+                            disabled={!roadmapContext.previous}
+                            aria-label="路线图上一篇"
+                            title={
+                              roadmapContext.previous
+                                ? `上一篇：${roadmapContext.previous.headline}`
+                                : "已是路线图第一篇"
+                            }
+                            onClick={() =>
+                              roadmapContext.previous &&
+                              onOpenPaperById(roadmapContext.previous.paperId)
+                            }
+                          >
+                            <ChevronLeft size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!roadmapContext.next}
+                            aria-label="路线图下一篇"
+                            title={
+                              roadmapContext.next
+                                ? `下一篇：${roadmapContext.next.headline}`
+                                : "已是路线图最后一篇"
+                            }
+                            onClick={() =>
+                              roadmapContext.next &&
+                              onOpenPaperById(roadmapContext.next.paperId)
+                            }
+                          >
+                            <ChevronRight size={13} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {pendingPage ? (
+                    <span className="layout-status" role="status">
+                      正在读取第 {pendingPage} 页 · Esc 取消
+                    </span>
+                  ) : !smart ? (
+                    <button
+                      className="layout-status"
+                      title="恢复版面自动识别"
+                      onClick={() => setSmart(true)}
+                    >
+                      原始顺序 · 恢复自动识别 <ChevronRight size={14} />
+                    </button>
+                  ) : layout?.mode === "details" ? (
+                    <button
+                      className="layout-status"
+                      title={pageLabels.details}
+                      onClick={() => setSmart(false)}
+                    >
+                      按原始顺序划词
+                      <ChevronRight size={14} />
+                    </button>
+                  ) : (
+                    <span
+                      className="layout-status"
+                      title={layout ? pageLabels[layout.mode] : undefined}
+                    >
+                      {layout?.recognized && "本地 OCR · "}
+                      {layout ? pageLabels[layout.mode] : "正在解析页面…"}
+                    </span>
+                  )}
+                </footer>
               )}
-            </footer>
-          )}
+            </div>
+            {readView === "split" && (
+              <div
+                className="split-grip"
+                role="separator"
+                tabIndex={0}
+                aria-orientation="vertical"
+                aria-label="调整 PDF 与译文比例"
+                title="拖动调整左右比例，双击恢复默认"
+                onDoubleClick={() => updateSplit(0.48, true)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                    e.preventDefault();
+                    updateSplit(
+                      splitRatio + (e.key === "ArrowLeft" ? -0.04 : 0.04),
+                      true,
+                    );
+                  }
+                }}
+                onPointerDown={(e) => {
+                  if (e.button === 0)
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const box = stageRef.current?.getBoundingClientRect();
+                  if (!box || box.width <= 0) return;
+                  updateSplit((e.clientX - box.left) / box.width, false);
+                }}
+                onPointerUp={(e) => {
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const box = stageRef.current?.getBoundingClientRect();
+                  if (!box || box.width <= 0) return;
+                  updateSplit((e.clientX - box.left) / box.width, true);
+                }}
+              />
+            )}
+            {readView !== "pdf" && (
+              <ReflowReader
+                viewMode={readView}
+                onChangeView={changeReadView}
+                outlineOpen={outline && mode !== "focus"}
+                onToggleOutline={() => {
+                  if (mode === "focus") switchMode("read");
+                  setOutline(mode === "focus" || !outline);
+                }}
+                document={fullText.document}
+                phase={fullText.phase}
+                error={fullText.error}
+                prefs={fullText.prefs}
+                streamingIds={fullText.streamingIds}
+                progress={fullText.progress}
+                currentPage={page}
+                pdfSelection={pdfSelectionHint}
+                source={source}
+                navRef={reflowNav}
+                onJumpPdf={jumpFromReflow}
+                onSyncPdfScroll={handleSyncPdfScroll}
+                onLocatePdf={(p, q, f) => void locateFromReflow(p, q, f)}
+                onActivePage={(n) => {
+                  setPage(n);
+                  savePage(n);
+                }}
+                onAskBlock={askFromBlock}
+                onCopyBlock={copy}
+                onSettings={settings}
+                onUpdatePrefs={fullText.updatePrefs}
+                onPause={fullText.pause}
+                onResume={fullText.resume}
+                onReparse={fullText.reparse}
+                onRetranslateAll={fullText.retranslateAll}
+                onRetranslateBlock={fullText.retranslateBlock}
+                onCopyMarkdown={fullText.copyMarkdown}
+                onExportMarkdown={fullText.exportMarkdown}
+              />
+            )}
+          </div>
         </section>
         {!aside && mode !== "focus" && (
           <nav className="reader-dock" aria-label="阅读工具">
@@ -796,16 +1216,18 @@ function PdfReader({
               <X />
             </button>
           </nav>
-          {tab === "notes" && (
+          {effectiveTab === "notes" && (
             <div ref={setNoteHost} className="reader-notes" />
           )}
           <TranslationPane
-            active={aside && tab === "translate"}
+            active={
+              aside && effectiveTab === "translate" && !hideSelectionTranslate
+            }
             automatic={autoTranslate}
             toggleAutomatic={toggleTranslate}
             requested={manual}
             translate={() => setManual(true)}
-            visible={tab === "translate"}
+            visible={effectiveTab === "translate" && !hideSelectionTranslate}
             source={source}
             excerpt={excerpt}
             parts={selectedParts}
@@ -821,8 +1243,9 @@ function PdfReader({
               if (narrow) setPanel("auto");
             }}
             ask={() => ask()}
+            openFullText={(nextView) => changeReadView(nextView)}
           />
-          {tab === "info" ? (
+          {effectiveTab === "info" ? (
             <div className="info-panel">
               <h3>{paper.title}</h3>
               <dl>
@@ -893,9 +1316,24 @@ function PdfReader({
                   查看论文来源 <ExternalLink size={14} />
                 </a>
               )}
+              {libraryState && allPapers && onUpdateLibrary && (
+                <PaperRelationMetaSection
+                  paper={paper}
+                  papers={allPapers}
+                  state={libraryState}
+                  titles={titles}
+                  scholarRecord={scholarRecord}
+                  scholarMetrics={scholarMetrics}
+                  scholarConfigured={scholarConfigured}
+                  onUpdateLibrary={onUpdateLibrary}
+                  onOpenPaper={(p) => onOpenPaperById?.(p.id)}
+                  onOpenScholarSettings={onOpenScholarSettings}
+                  compact
+                />
+              )}
             </div>
           ) : null}
-          <div className="chat-slot" hidden={tab !== "ask"}>
+          <div className="chat-slot" hidden={effectiveTab !== "ask"}>
             <AssistantChat
               pid={paper.id}
               page={attachment?.page ?? page}
@@ -912,7 +1350,7 @@ function PdfReader({
               notify={notify}
             />
           </div>
-          {(tab === "translate" || tab === "ask") && (
+          {(effectiveTab === "translate" || effectiveTab === "ask") && (
             <button
               className="panel-engine"
               onClick={settings}

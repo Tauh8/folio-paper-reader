@@ -18,6 +18,7 @@ export default function SelectionToolbar({
   selection,
   backwards,
   auto,
+  showTranslate = true,
   toggle,
   dismiss,
   copy,
@@ -29,6 +30,7 @@ export default function SelectionToolbar({
   selection: Excerpt;
   backwards: boolean;
   auto: boolean;
+  showTranslate?: boolean;
   toggle: () => void;
   dismiss: () => void;
   copy: () => void;
@@ -187,10 +189,16 @@ export default function SelectionToolbar({
         <span>批注</span>
       </button>
       <i />
-      <button aria-label="翻译选段" title="翻译" onClick={() => run(translate)}>
-        <Languages />
-        <span>翻译</span>
-      </button>
+      {showTranslate && (
+        <button
+          aria-label="翻译选段"
+          title="翻译"
+          onClick={() => run(translate)}
+        >
+          <Languages />
+          <span>翻译</span>
+        </button>
+      )}
       <button
         aria-label="问 AI"
         className="ask-pick"
@@ -200,16 +208,20 @@ export default function SelectionToolbar({
         <MessagesSquare />
         <span>问 AI</span>
       </button>
-      <i />
-      <button
-        aria-label="划词自动翻译"
-        className="auto-pick"
-        title={auto ? "划词自动翻译已开启" : "划词自动翻译已关闭"}
-        aria-pressed={auto}
-        onClick={toggle}
-      >
-        <b>{auto && <Check />}</b>自动译
-      </button>
+      {showTranslate && (
+        <>
+          <i />
+          <button
+            aria-label="划词自动翻译"
+            className="auto-pick"
+            title={auto ? "划词自动翻译已开启" : "划词自动翻译已关闭"}
+            aria-pressed={auto}
+            onClick={toggle}
+          >
+            <b>{auto && <Check />}</b>自动译
+          </button>
+        </>
+      )}
       {colors && (
         <div role="group" className="mark-palette" aria-label="高亮颜色选择">
           {palette.map((c) => (

@@ -441,7 +441,10 @@ try {
   const retry = page.waitForRequest((request) =>
     request.url().endsWith("/api/reader/translate"),
   );
-  await translatedRow.getByRole("button", { name: "重新翻译标题" }).click();
+  await page
+    .getByRole("group", { name: "文献操作" })
+    .getByRole("button", { name: "重新翻译标题" })
+    .click();
   assert.equal(
     (await retry).postDataJSON().abstract,
     "Postings belong to an inverted index.",

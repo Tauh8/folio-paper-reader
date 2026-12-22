@@ -84,7 +84,36 @@ export function mergePaper(
   const stars = s.stars.includes(extra.id)
     ? [...new Set([...s.stars, p.id])]
     : s.stars;
-  return trash({ ...s, stars, metadata: { ...s.metadata, [p.id]: fields } }, [
-    extra.id,
-  ]);
+  const mergedTags = [
+    ...new Set([...(s.tags?.[p.id] ?? []), ...(s.tags?.[extra.id] ?? [])]),
+  ];
+  const tags =
+    s.tags || mergedTags.length
+      ? { ...s.tags, ...(mergedTags.length ? { [p.id]: mergedTags } : {}) }
+      : undefined;
+  let relations = s.relations;
+  if (s.relations && s.relations[extra.id]?.length) {
+    const nextRel: Record<string, string[]> = { ...s.relations };
+    for (const neighbor of s.relations[extra.id]) {
+      if (neighbor === p.id) continue;
+      nextRel[p.id] = [...new Set([...(nextRel[p.id] ?? []), neighbor])];
+      nextRel[neighbor] = [
+        ...new Set([
+          ...(nextRel[neighbor] ?? []).filter((x) => x !== extra.id),
+          p.id,
+        ]),
+      ];
+    }
+    relations = nextRel;
+  }
+  return trash(
+    {
+      ...s,
+      stars,
+      ...(tags ? { tags } : {}),
+      ...(relations ? { relations } : {}),
+      metadata: { ...s.metadata, [p.id]: fields },
+    },
+    [extra.id],
+  );
 }

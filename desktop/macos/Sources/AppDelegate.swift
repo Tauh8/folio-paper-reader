@@ -42,7 +42,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate, 
     }
 
     private var pendingOpenURLs: [URL] = []
+    private var pendingPaperID: String?
     private var lastRuntimePayload: [String: Any]?
+
+    private func paperID(from url: URL) -> String? {
+        guard url.scheme?.lowercased() == "folio" else { return nil }
+        let host = url.host?.lowercased() ?? ""
+        var rawID: String?
+        if host == "read" || host == "paper" {
+            let parts = url.pathComponents.filter { $0 != "/" }
+            if parts.count == 1 {
+                rawID = parts[0]
+            }
+        } else if host == "open" || host.isEmpty {
+            if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let id = comps.queryItems?.first(where: { $0.name == "id" })?.value
+            {
+                rawID = id
+            } else {
+                let parts = url.pathComponents.filter { $0 != "/" }
+                if parts.count == 2 && (parts[0].lowercased() == "read" || parts[0].lowercased() == "paper") {
+                    rawID = parts[1]
+                }
+            }
+        }
+        guard let candidate = rawID?.removingPercentEncoding,
+              candidate.range(of: #"\A[A-Za-z0-9][A-Za-z0-9_-]{0,81}\z"#, options: .regularExpression) != nil
+        else {
+            return nil
+        }
+        return candidate
+    }
+
+    private func openPaperFromDeepLink(_ paperID: String) {
+        if let controller = activeController {
+            controller.openPaper(id: paperID)
+            controller.showAndActivate()
+        } else {
+            _ = createWindow(paperID: paperID)
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MenuBuilder.buildMainMenu(target: self)
@@ -51,7 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate, 
             self?.handleRuntimeState(state)
         }
 
-        let controller = createWindow()
+        let initialPaperID = pendingPaperID
+        pendingPaperID = nil
+        let controller = createWindow(paperID: initialPaperID)
 
         if !pendingOpenURLs.isEmpty {
             controller.webHost.bridge.enqueueOrDeliverPdfURLs(pendingOpenURLs, openFirst: true)
@@ -68,10 +109,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NativeBridgeDelegate, 
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if updates != nil {
-            activateReader().webHost.bridge.enqueueOrDeliverPdfURLs(urls, openFirst: true)
-        } else {
-            pendingOpenURLs.append(contentsOf: urls)
+        var deepLinkPaperID: String?
+        var pdfURLs: [URL] = []
+        for url in urls {
+            if let id = paperID(from: url) {
+                deepLinkPaperID = id
+            } else if url.isFileURL {
+                pdfURLs.append(url)
+            }
+        }
+        if let id = deepLinkPaperID {
+            if updates != nil {
+                openPaperFromDeepLink(id)
+            } else {
+                pendingPaperID = id
+            }
+        }
+        if !pdfURLs.isEmpty {
+            if updates != nil {
+                activateReader().webHost.bridge.enqueueOrDeliverPdfURLs(pdfURLs, openFirst: true)
+            } else {
+                pendingOpenURLs.append(contentsOf: pdfURLs)
+            }
         }
     }
 

@@ -14,9 +14,18 @@ import { createPageLayouts } from "./pageLayout";
 import { createSelectionLayers, type PageStatus } from "./selectionLayer";
 import { enableSelection, type Excerpt } from "./selection";
 
+export type PdfScrollProgress = {
+  page: number;
+  fraction: number;
+  /** Continuous coordinate (page + fraction) at bottom of PDF scroll range */
+  maxPos: number;
+  globalRatio: number;
+};
+
 export type ReaderNavigation = {
   go: (page: number, fraction?: number) => void;
   zoom: (factor: number) => void;
+  scrollFraction?: (page: number, fraction: number) => void;
 };
 type Props = {
   doc: PDFDocumentProxy;
@@ -30,6 +39,7 @@ type Props = {
   onSelection: (e: Excerpt) => void;
   onPendingPage?: (page: number) => void;
   onPage: (page: number) => void;
+  onScrollProgress?: (pos: PdfScrollProgress) => void;
   onZoom: (zoom: number) => void;
   onLayout: (status: PageStatus | null) => void;
 };
@@ -77,6 +87,7 @@ export default function PdfPage(props: Props) {
       initial = false,
       refitFrame = 0,
       frame = 0,
+      scrollFrame = 0,
       pinch = 0;
     const fail = (e: unknown) => {
       if (!ac.signal.aborted)
@@ -195,7 +206,7 @@ export default function PdfPage(props: Props) {
         v.currentScale = fit * factor;
         initial = true;
         observer = new ResizeObserver(() => {
-          if (!initial || ac.signal.aborted) return;
+          if (!initial || ac.signal.aborted || host.clientWidth < 60) return;
           // An expanding note rail changes both the host and the observed
           // pages. Resizing the pages during delivery can drop the next
           // WebKit observation. Coalesce width changes before the next paint.
@@ -203,6 +214,7 @@ export default function PdfPage(props: Props) {
           if (!refitFrame)
             refitFrame = requestAnimationFrame(() => {
               refitFrame = 0;
+              if (host.clientWidth < 60) return;
               const next = fitWidth();
               if (Math.abs(next - fit) > 0.001) {
                 fit = next;
@@ -219,7 +231,94 @@ export default function PdfPage(props: Props) {
         latest.current.onPage(pageNumber);
         report(pageNumber);
       });
-      navigation.current = { go: position.go, zoom: zoomTo };
+      let suppressScrollUntil = 0;
+      const probeOffset = () => Math.min(84, host.clientHeight * 0.14);
+      const posAtDocY = (docY: number): { page: number; fraction: number } => {
+        const count = v.pagesCount;
+        if (!count) return { page: 1, fraction: 0 };
+        let lo = 1,
+          hi = count;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          const div = v.getPageView(mid - 1)?.div;
+          if (!div) break;
+          if (div.offsetTop + div.offsetHeight < docY) lo = mid + 1;
+          else hi = mid;
+        }
+        const div = v.getPageView(lo - 1)?.div;
+        if (!div || !div.offsetHeight) return { page: lo, fraction: 0 };
+        const frac = Math.max(
+          0,
+          Math.min(1, (docY - div.offsetTop) / div.offsetHeight),
+        );
+        return { page: lo, fraction: frac };
+      };
+      const emitScrollProgress = () => {
+        scrollFrame = 0;
+        if (ac.signal.aborted || !initial) return;
+        const cb = latest.current.onScrollProgress;
+        if (!cb || !v.pagesCount) return;
+        const maxScroll = Math.max(0, host.scrollHeight - host.clientHeight);
+        const inset = probeOffset();
+        const bottomAnchor = posAtDocY(maxScroll + inset);
+        const maxPos = Math.max(
+          1.01,
+          bottomAnchor.page + bottomAnchor.fraction,
+        );
+        if (host.scrollTop <= 1) {
+          cb({ page: 1, fraction: 0, maxPos, globalRatio: 0 });
+          return;
+        }
+        if (maxScroll > 0 && host.scrollTop >= maxScroll - 1) {
+          cb({
+            page: bottomAnchor.page,
+            fraction: bottomAnchor.fraction,
+            maxPos,
+            globalRatio: 1,
+          });
+          return;
+        }
+        const cur = posAtDocY(host.scrollTop + inset);
+        cb({
+          page: cur.page,
+          fraction: cur.fraction,
+          maxPos,
+          globalRatio: maxScroll > 0 ? host.scrollTop / maxScroll : 0,
+        });
+      };
+      host.addEventListener(
+        "scroll",
+        () => {
+          if (performance.now() < suppressScrollUntil) return;
+          if (!scrollFrame)
+            scrollFrame = requestAnimationFrame(emitScrollProgress);
+        },
+        { ...options, passive: true },
+      );
+      const scrollFraction = (targetPage: number, fraction: number) => {
+        if (!initial || ac.signal.aborted || !v.pagesCount) return;
+        const clampedPage = Math.max(
+          1,
+          Math.min(v.pagesCount, Math.floor(targetPage)),
+        );
+        const clampedFrac = Math.max(0, Math.min(1, fraction));
+        const div = v.getPageView(clampedPage - 1)?.div;
+        if (!div) return;
+        position.cancel();
+        const maxScroll = Math.max(0, host.scrollHeight - host.clientHeight);
+        const desired = Math.max(
+          0,
+          Math.min(
+            maxScroll,
+            div.offsetTop + clampedFrac * div.offsetHeight - probeOffset(),
+          ),
+        );
+        if (Math.abs(host.scrollTop - desired) < 0.5) return;
+        suppressScrollUntil = performance.now() + 90;
+        host.scrollTop = desired;
+        v.update();
+      };
+      navigation.current = { go: position.go, zoom: zoomTo, scrollFraction };
       const interrupt = { ...options, capture: true };
       host.addEventListener("pointerdown", position.cancel, interrupt);
       document.addEventListener("keydown", position.cancel, interrupt);
@@ -300,6 +399,7 @@ export default function PdfPage(props: Props) {
       observer?.disconnect();
       cancelAnimationFrame(refitFrame);
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(scrollFrame);
       navigation.current = null;
       repaint.current = () => {};
       if (viewer) {

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
+  BookOpenText,
   ChevronDown,
+  Columns2,
   Copy,
   Languages,
   ListPlus,
@@ -64,6 +66,7 @@ type Props = {
   clear: () => void;
   locate: () => void;
   settings: () => void;
+  openFullText?: (mode: "split" | "bilingual") => void;
 };
 
 export default function TranslationPane({
@@ -85,6 +88,7 @@ export default function TranslationPane({
   clear,
   locate,
   settings,
+  openFullText,
 }: Props) {
   const [{ lang, academic, fontSize }, setPrefs] = useState(loadPreferences);
   const [retry, setRetry] = useState(0);
@@ -311,6 +315,26 @@ export default function TranslationPane({
             />
             划词自动翻译
           </label>
+          {openFullText && (
+            <div className="fulltext-launch">
+              <button
+                type="button"
+                className="quiet-btn"
+                onClick={() => openFullText("split")}
+              >
+                <Columns2 size={14} />
+                全文翻译
+              </button>
+              <button
+                type="button"
+                className="quiet-btn"
+                onClick={() => openFullText("bilingual")}
+              >
+                <BookOpenText size={14} />
+                逐段中英对照
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="split-translation">

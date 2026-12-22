@@ -2,6 +2,7 @@
 mod appearance;
 mod context;
 mod filing;
+mod fulltext;
 mod harness;
 mod library;
 mod marks;
@@ -10,6 +11,7 @@ mod pdf;
 mod research;
 mod retrieval;
 mod roadmap;
+mod scholar;
 mod search;
 mod skill;
 mod workspace;
@@ -247,6 +249,25 @@ fn routes(app: App, web: PathBuf) -> Router {
         .route("/papers/{pid}/chat/{run}", get(harness::resume))
         .route("/papers/{pid}/chat/{run}/stop", post(harness::stop))
         .route(
+            "/papers/{pid}/translation",
+            get(fulltext::get_doc)
+                .put(fulltext::save_doc)
+                .delete(fulltext::clear_doc)
+                .layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
+        .route(
+            "/papers/{pid}/translation/assets/{name}",
+            get(fulltext::get_asset)
+                .put(fulltext::put_asset)
+                .layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route("/papers/{pid}/translation/export", get(fulltext::export))
+        .route(
+            "/easyscholar/config",
+            get(scholar::get_config).post(scholar::set_config),
+        )
+        .route("/easyscholar/lookup", post(scholar::lookup))
+        .route(
             "/roadmap",
             post(roadmap::run).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
@@ -320,6 +341,7 @@ async fn main() -> Result<()> {
         lib.join("papers"),
         state.join("originals"),
         state.join("cards"),
+        state.join("translations"),
     ] {
         fs::create_dir_all(dir)?;
     }

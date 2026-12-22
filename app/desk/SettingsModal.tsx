@@ -5,7 +5,9 @@ import {
   Compass,
   Copy,
   Download,
+  ExternalLink,
   FolderSync,
+  GraduationCap,
   LoaderCircle,
   RefreshCw,
   RotateCcw,
@@ -17,6 +19,14 @@ import {
 import { version } from "../../package.json";
 import { Dialog } from "./Dialogs";
 import type { Source } from "./data";
+import {
+  DEFAULT_SCHOLAR_METRICS,
+  SCHOLAR_METRIC_OPTIONS,
+  fetchScholarConfig,
+  saveScholarConfig,
+  type ScholarConfig,
+  type ScholarMetricKey,
+} from "./easyscholar";
 import { UpdateSettings } from "./Updates";
 import {
   getDesktopPlatform,
@@ -57,6 +67,8 @@ export default function SettingsModal({
   update,
   onRestoreRoadmapFolders,
   onRefreshCatalog,
+  onSyncScholar,
+  onScholarConfigChange,
   notify,
   onClose,
 }: {
@@ -69,6 +81,8 @@ export default function SettingsModal({
   onSaveSource: (s: Source) => void;
   onRestoreRoadmapFolders: (rm: FolderRoadmap) => void;
   onRefreshCatalog: () => Promise<void>;
+  onSyncScholar?: (force?: boolean) => Promise<void>;
+  onScholarConfigChange?: (cfg: ScholarConfig) => void;
   notify: (msg: string) => void;
   onClose: () => void;
 }) {
@@ -81,6 +95,92 @@ export default function SettingsModal({
   const [installingTarget, setInstallingTarget] = useState("");
   const [showSkillPreview, setShowSkillPreview] = useState(false);
   const [refreshingLib, setRefreshingLib] = useState(false);
+
+  // EasyScholar state
+  const [scholarCfg, setScholarCfg] = useState<ScholarConfig | null>(null);
+  const [scholarKeyInput, setScholarKeyInput] = useState("");
+  const [scholarEnabled, setScholarEnabled] = useState(false);
+  const [scholarMetrics, setScholarMetrics] = useState<ScholarMetricKey[]>(
+    DEFAULT_SCHOLAR_METRICS,
+  );
+  const [scholarSaving, setScholarSaving] = useState(false);
+  const [scholarSyncing, setScholarSyncing] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchScholarConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        setScholarCfg(cfg);
+        setScholarEnabled(cfg.enabled);
+        setScholarMetrics(
+          cfg.metrics?.length ? cfg.metrics : DEFAULT_SCHOLAR_METRICS,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleSaveScholar(clearKey = false) {
+    setScholarSaving(true);
+    try {
+      const next = await saveScholarConfig({
+        ...(clearKey
+          ? { clearKey: true }
+          : scholarKeyInput.trim()
+            ? { secretKey: scholarKeyInput.trim() }
+            : {}),
+        enabled: clearKey ? false : scholarEnabled || !!scholarKeyInput.trim(),
+        metrics: scholarMetrics,
+      });
+      setScholarCfg(next);
+      setScholarEnabled(next.enabled);
+      setScholarMetrics(next.metrics);
+      setScholarKeyInput("");
+      onScholarConfigChange?.(next);
+      notify(
+        clearKey ? "已清除 EasyScholar 密钥" : "EasyScholar 指标设置已保存",
+      );
+      if (!clearKey && next.enabled && onSyncScholar) {
+        setScholarSyncing(true);
+        try {
+          await onSyncScholar(false);
+        } finally {
+          setScholarSyncing(false);
+        }
+      }
+    } catch (e) {
+      notify((e as Error).message || "保存失败");
+    } finally {
+      setScholarSaving(false);
+    }
+  }
+
+  async function handleSyncScholarNow() {
+    if (!onSyncScholar) return;
+    setScholarSyncing(true);
+    try {
+      await onSyncScholar(true);
+      const latest = await fetchScholarConfig().catch(() => null);
+      if (latest) {
+        setScholarCfg(latest);
+        onScholarConfigChange?.(latest);
+      }
+    } finally {
+      setScholarSyncing(false);
+    }
+  }
+
+  function toggleScholarMetric(key: ScholarMetricKey) {
+    setScholarMetrics((prev) => {
+      if (prev.includes(key)) {
+        return prev.length > 1 ? prev.filter((k) => k !== key) : prev;
+      }
+      return [...prev, key];
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -369,6 +469,128 @@ export default function SettingsModal({
                     </small>
                   </div>
                   <span className="settings-status-pill ok">已保护</span>
+                </div>
+              </div>
+
+              <div className="settings-subblock">
+                <div className="scholar-settings-head">
+                  <h3>
+                    <GraduationCap size={15} />
+                    EasyScholar 期刊与会议指标联动
+                  </h3>
+                  <a
+                    href="https://www.easyscholar.cc/console/user/open"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="scholar-link"
+                  >
+                    获取 SecretKey
+                    <ExternalLink size={12} />
+                  </a>
+                </div>
+                <div className="scholar-settings-card">
+                  <div className="settings-row">
+                    <div>
+                      <strong>启用 EasyScholar 分区与影响因子</strong>
+                      <small>
+                        密钥仅保存在本机状态目录，查询结果本地缓存 30
+                        天以节省免费额度
+                        {scholarCfg
+                          ? ` · 已缓存 ${scholarCfg.cachedCount} 条期刊/会议指标`
+                          : ""}
+                      </small>
+                    </div>
+                    <label className="scholar-toggle">
+                      <input
+                        type="checkbox"
+                        checked={scholarEnabled}
+                        onChange={(e) => setScholarEnabled(e.target.checked)}
+                      />
+                      <span>{scholarEnabled ? "已开启" : "未开启"}</span>
+                    </label>
+                  </div>
+                  <div className="scholar-key-row">
+                    <input
+                      type="password"
+                      value={scholarKeyInput}
+                      onChange={(e) => setScholarKeyInput(e.target.value)}
+                      placeholder={
+                        scholarCfg?.configured
+                          ? "已保存 SecretKey（留空保持不变，输入新值可覆盖）"
+                          : "粘贴 EasyScholar 开放平台 SecretKey"
+                      }
+                      aria-label="EasyScholar SecretKey"
+                    />
+                    <button
+                      type="button"
+                      className="settings-primary-btn"
+                      disabled={scholarSaving}
+                      onClick={() => void handleSaveScholar(false)}
+                    >
+                      {scholarSaving ? (
+                        <LoaderCircle size={13} className="spin" />
+                      ) : (
+                        <Check size={13} />
+                      )}
+                      保存设置
+                    </button>
+                    {scholarCfg?.configured && (
+                      <button
+                        type="button"
+                        className="settings-quiet-btn"
+                        disabled={scholarSaving}
+                        onClick={() => void handleSaveScholar(true)}
+                      >
+                        清除密钥
+                      </button>
+                    )}
+                  </div>
+                  <div className="scholar-metrics-block">
+                    <span className="scholar-metrics-label">
+                      表格与详情展示指标：
+                    </span>
+                    <div className="scholar-metrics-grid">
+                      {SCHOLAR_METRIC_OPTIONS.map((opt) => {
+                        const checked = scholarMetrics.includes(opt.key);
+                        return (
+                          <label
+                            key={opt.key}
+                            className={
+                              "scholar-metric-chip" + (checked ? " active" : "")
+                            }
+                            title={opt.hint}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleScholarMetric(opt.key)}
+                            />
+                            <span>{opt.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {scholarCfg?.configured && onSyncScholar && (
+                    <div className="scholar-sync-row">
+                      <small>
+                        文献库表格和论文详情将自动匹配已识别的期刊与顶会（如
+                        NeurIPS、CVPR、ICML、ACL、Nature 等）。
+                      </small>
+                      <button
+                        type="button"
+                        className="settings-quiet-btn"
+                        disabled={scholarSyncing}
+                        onClick={() => void handleSyncScholarNow()}
+                      >
+                        <RefreshCw
+                          size={13}
+                          className={scholarSyncing ? "spin" : ""}
+                        />
+                        {scholarSyncing ? "同步中…" : "立即刷新指标"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 

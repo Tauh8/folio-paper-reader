@@ -7,6 +7,7 @@ import "../../app/desk/research.css";
 import "../../app/desk/folio.css";
 import "../../app/desk/reading.css";
 import "../../app/desk/filing.css";
+import "../../app/desk/library-views.css";
 
 import { bootstrap } from "../../app/desk/workspace";
 const root = createRoot(document.getElementById("root")!);

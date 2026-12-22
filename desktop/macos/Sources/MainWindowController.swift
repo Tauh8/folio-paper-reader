@@ -90,6 +90,35 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         webHost.loadApp(url: url)
     }
 
+    func openPaper(id paperID: String) {
+        let targetRoute = "read/" + paperID
+        route = targetRoute
+        if awaitingRuntime {
+            return
+        }
+        guard let url = webHost.webView.url, url.scheme == "http",
+              url.host == "127.0.0.1" || url.host == "localhost"
+        else {
+            return
+        }
+        guard let encoded = try? JSONSerialization.data(withJSONObject: [paperID], options: []),
+              let arrayLiteral = String(data: encoded, encoding: .utf8)
+        else {
+            return
+        }
+        let js = """
+        (() => {
+          const id = (\(arrayLiteral))[0];
+          if (!id) return;
+          const nextHash = "#read/" + encodeURIComponent(id);
+          if (window.location.hash !== nextHash) {
+            window.location.hash = nextHash;
+          }
+        })();
+        """
+        webHost.webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
     func windowWillClose(_ notification: Notification) {
         webHost.webView.stopLoading()
         onClose?()
