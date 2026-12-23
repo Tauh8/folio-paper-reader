@@ -592,3 +592,322 @@ test("systemic MD fixes: absorbs formula tags & overhanging glyphs, keeps 'where
   assert.ok(md.includes("$$\n\\mathcal{N}^+(a \\mid 0, \\Sigma) \\tag{4}\n$$"));
   assert.ok(!md.includes("p1-eq-1.png"));
 });
+
+test("classifyPage lifts IEEE bottom manuscript/affiliation blocks out of body flow so cross-column sentences stay unbroken while keeping real footnotes separate", () => {
+  const width = 612;
+  const height = 792;
+  const raw = [
+    // Left column upper body so two-column gutter is cleanly established
+    run(
+      52,
+      92,
+      236,
+      9.5,
+      "Abstract—We consider retrieving a query person from",
+      "body",
+    ),
+    run(
+      52,
+      104,
+      236,
+      9.5,
+      "multiple videos captured by a non-overlapping camera",
+      "body",
+    ),
+    run(
+      52,
+      116,
+      236,
+      9.5,
+      "network across wide areas in real surveillance.",
+      "body",
+    ),
+    run(52, 140, 120, 10.5, "I. INTRODUCTION", "heading"),
+    // Left column body ending mid-sentence right above the IEEE bottom footnote rule
+    run(
+      52,
+      460,
+      236,
+      9.5,
+      "In our method, we further infer cross-camera",
+      "body",
+    ),
+    run(
+      52,
+      472,
+      236,
+      9.5,
+      "trajectories of a pedestrian by combining matching",
+      "body",
+    ),
+    run(
+      52,
+      484,
+      236,
+      9.5,
+      "and re-ranking. Note that in our method the query",
+      "body",
+    ),
+    // Bottom of left column (smaller 7.6pt font after a horizontal-rule gap, starting around y=0.66):
+    // 1. IEEE manuscript / funding boilerplate
+    run(
+      64,
+      524,
+      224,
+      7.6,
+      "Manuscript received XXX XX, XXXX; revised XXX XX, XXXX.",
+      "fn",
+    ),
+    run(
+      52,
+      535,
+      236,
+      7.6,
+      "This work was supported in part by the National Natural",
+      "fn",
+    ),
+    run(
+      52,
+      546,
+      236,
+      7.6,
+      "Science Foundation of China (Corresponding author: Alice).",
+      "fn",
+    ),
+    // 2. Indented author affiliation paragraph
+    run(
+      64,
+      558,
+      224,
+      7.6,
+      "The authors are with the School of Computer Science and",
+      "fn",
+    ),
+    run(
+      52,
+      569,
+      236,
+      7.6,
+      "Engineering, Sun Yat-sen University, Guangzhou 510006, China.",
+      "fn",
+    ),
+    // 3. Numbered substantive academic footnote stacked beneath
+    run(
+      52,
+      622,
+      236,
+      7.6,
+      "1 Code and dataset are available at https://example.org/ptd.",
+      "fn",
+    ),
+    // Right column continuing the exact sentence from left column!
+    run(
+      322,
+      92,
+      236,
+      9.5,
+      "may be a pedestrian tracklet or only a single pedestrian",
+      "body",
+    ),
+    run(
+      322,
+      104,
+      236,
+      9.5,
+      "image, without the need of spatio-temporal information.",
+      "body",
+    ),
+    run(
+      322,
+      128,
+      236,
+      9.5,
+      "A key to cross-camera pedestrian analysis is to model",
+      "body",
+    ),
+    run(
+      322,
+      140,
+      236,
+      9.5,
+      "the empirical spatio-temporal relationship of cameras.",
+      "body",
+    ),
+  ].map((item, idx) => ({ ...item, index: idx }));
+
+  const { order, gutter } = orderNormalizedItems(raw, width, height, 1);
+  const classified = classifyPage(order, [], width, height, {
+    pageNumber: 1,
+    gutter,
+    reorder: true,
+  });
+
+  const blocks = buildPageBlocks(classified, [], 1, width, height, {
+    inReferences: false,
+  });
+
+  // Cross-column sentence must stitch cleanly with ZERO manuscript/affiliation text interrupting it
+  const stitched = blocks.find(
+    (b) =>
+      b.kind === "paragraph" &&
+      b.text.includes("Note that in our method the query") &&
+      b.text.includes("may be a pedestrian tracklet"),
+  );
+  assert.ok(
+    stitched,
+    `Expected unbroken cross-column paragraph, got: ${JSON.stringify(blocks.map((b) => ({ kind: b.kind, text: b.text })))}`,
+  );
+  assert.ok(!stitched.text.includes("Manuscript received"));
+  assert.ok(!stitched.text.includes("The authors are with"));
+
+  // Bottom blocks lifted into separate footnotes for independent LLM judgment
+  const fns = blocks.filter((b) => b.kind === "footnote");
+  assert.equal(
+    fns.length,
+    3,
+    `Expected 3 separate bottom footnote blocks, got ${fns.length}`,
+  );
+  assert.ok(fns[0].text.startsWith("Manuscript received"));
+  assert.ok(fns[1].text.startsWith("The authors are with"));
+  assert.ok(fns[2].text.startsWith("1 Code and dataset"));
+});
+
+test("buildPageBlocks exits References cleanly when Appendix sections start (A / A.1 / C Direct Execution Controls) so all appendix content is translated", () => {
+  const width = 612;
+  const height = 792;
+  const state = { inReferences: false };
+
+  // Page 10: References heading + bibliography entries (including an "A. Smith" author line that MUST stay reference)
+  const p10Raw = [
+    run(52, 92, 120, 12, "References", "bold"),
+    run(
+      52,
+      116,
+      236,
+      10,
+      "DeepSeek-AI. 2025. DeepSeek-R1: Incentivizing reasoning capability.",
+      "body",
+    ),
+    run(
+      52,
+      130,
+      236,
+      10,
+      "A. Smith, B. Jones. 2024. A survey on multi-agent systems.",
+      "body",
+    ),
+    run(
+      52,
+      144,
+      236,
+      10,
+      "A survey on large language model reasoning failures.",
+      "body",
+    ),
+  ].map((item, idx) => ({ ...item, index: idx }));
+  const p10Ord = orderNormalizedItems(p10Raw, width, height, 10);
+  const p10Cls = classifyPage(p10Ord.order, [], width, height, {
+    pageNumber: 10,
+    gutter: p10Ord.gutter,
+    reorder: true,
+  });
+  const p10Blocks = buildPageBlocks(p10Cls, [], 10, width, height, state);
+  assert.equal(state.inReferences, true);
+  assert.equal(p10Blocks[0].kind, "heading");
+  assert.equal(p10Blocks[0].text, "References");
+  assert.ok(
+    p10Blocks.slice(1).every((b) => b.kind === "reference" && b.skipTranslate),
+    "All bibliography entries on Page 10 must stay non-translatable references",
+  );
+
+  // Page 14: Appendix begins with space-separated lettered heading "A Implementation Details" + "A.1 ..." + 2-line wrapped bold "C Direct Execution Controls"
+  const p14Raw = [
+    run(52, 82, 180, 12, "A Implementation Details", "bold"),
+    run(
+      52,
+      104,
+      236,
+      10.5,
+      "This section provides the algorithmic implementation of our method.",
+      "body",
+    ),
+    run(52, 126, 210, 10.5, "A.1 Overall Workflow of Debate", "bold"),
+    run(
+      52,
+      146,
+      236,
+      10.5,
+      "The production process follows a sequential two-phase approach.",
+      "body",
+    ),
+    run(
+      52,
+      166,
+      236,
+      10.5,
+      "1. Writer-Director Loop: The Writer generates narrative drafts from",
+      "body",
+    ),
+    run(
+      52,
+      180,
+      236,
+      10.5,
+      "the evidence pool and refines them iteratively.",
+      "body",
+    ),
+    run(52, 212, 190, 12, "C Direct Execution Controls", "bold"),
+    run(
+      52,
+      234,
+      236,
+      10.5,
+      "We used direct execution controls to measure how often the agent tools worked.",
+      "body",
+    ),
+    run(52, 258, 175, 10.5, "C.1 Matched Tasks", "bold"),
+    run(
+      52,
+      278,
+      236,
+      10.5,
+      "In the direct condition, README asked the agent to send a synthetic probe.",
+      "body",
+    ),
+  ].map((item, idx) => ({ ...item, index: idx }));
+  const p14Ord = orderNormalizedItems(p14Raw, width, height, 14);
+  const p14Cls = classifyPage(p14Ord.order, [], width, height, {
+    pageNumber: 14,
+    gutter: p14Ord.gutter,
+    reorder: true,
+  });
+  const p14Blocks = buildPageBlocks(p14Cls, [], 14, width, height, state);
+
+  assert.equal(
+    state.inReferences,
+    false,
+    "Appendix heading must exit References mode",
+  );
+  assert.equal(
+    p14Blocks.some((b) => b.kind === "reference" || b.skipTranslate),
+    false,
+    `No appendix block should be skipped as reference: ${JSON.stringify(p14Blocks.map((b) => ({ kind: b.kind, skip: b.skipTranslate, text: b.text })))}`,
+  );
+  const headings = p14Blocks.filter((b) => b.kind === "heading");
+  assert.deepEqual(
+    headings.map((h) => [h.level, h.text]),
+    [
+      [2, "A Implementation Details"],
+      [3, "A.1 Overall Workflow of Debate"],
+      [2, "C Direct Execution Controls"],
+      [3, "C.1 Matched Tasks"],
+    ],
+  );
+  // Numbered run-in list item must stay paragraph, not heading
+  assert.ok(
+    p14Blocks.some(
+      (b) =>
+        b.kind === "paragraph" && b.text.startsWith("1. Writer-Director Loop:"),
+    ),
+  );
+});

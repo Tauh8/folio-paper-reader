@@ -421,7 +421,7 @@ function buildRenderItems(blocks: MarkdownBlock[]): RenderItem[] {
 
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
-    if (consumed.has(b.id)) continue;
+    if (consumed.has(b.id) || b.omitted) continue;
 
     // Formula with verified LaTeX renders directly as a display formula block
     if (b.kind === "formula" && b.formulaLatex) {

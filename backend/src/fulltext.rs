@@ -133,6 +133,9 @@ fn serialize_markdown(doc: &Value, mode: &str, image_prefix: &str) -> String {
         return String::new();
     };
     for block in blocks {
+        if block["omitted"].as_bool() == Some(true) {
+            continue;
+        }
         let kind = block["kind"].as_str().unwrap_or("paragraph");
         let orig = block["text"].as_str().unwrap_or_default().trim();
         let trans = block["translation"].as_str().unwrap_or_default().trim();
@@ -481,6 +484,7 @@ mod tests {
                 { "kind": "figure", "page": 1, "text": "Fig. 1. Overview", "image": { "asset": "p1-fig-1.png" } },
                 { "kind": "caption", "page": 1, "text": "Fig. 1. Overview.", "translation": "图 1. 概览。" },
                 { "kind": "paragraph", "page": 1, "text": "Robots navigate.", "translation": "机器人进行导航。" },
+                { "kind": "footnote", "page": 1, "text": "Manuscript received Jan 1, 2023.", "omitted": true, "skipTranslate": true },
                 { "kind": "footnote", "page": 1, "text": "1 Equal contribution.", "translation": "1 同等贡献。" }
             ]
         });
@@ -489,6 +493,7 @@ mod tests {
         assert!(md.contains("![Fig. 1. Overview](images/p1-fig-1.png)"));
         assert!(md.contains("*Fig. 1. Overview.*\n\n*图 1. 概览。*"));
         assert!(md.contains("Robots navigate.\n\n机器人进行导航。"));
+        assert!(!md.contains("Manuscript received"));
         assert!(md.contains("> **Footnote (p.1):** 1 Equal contribution."));
     }
 }

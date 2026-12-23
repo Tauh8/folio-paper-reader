@@ -27,6 +27,12 @@ export default function Popover({
   useEffect(() => {
     if (!open) return;
     function outside(e: Event) {
+      if (
+        e.type === "focusin" &&
+        (e.target === document.body || e.target === document.documentElement)
+      ) {
+        return;
+      }
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     }
     function escape(e: KeyboardEvent) {
@@ -66,8 +72,9 @@ export default function Popover({
           role="group"
           aria-label={label}
           onClick={(e) => {
-            if (!open || !(e.target as Element).closest("button, a[href]"))
-              return;
+            const target = (e.target as Element).closest("button, a[href]");
+            if (!open || !target) return;
+            if (target.hasAttribute("data-keep-open")) return;
             setOpen(false);
             if (e.detail === 0) button.current?.focus({ preventScroll: true });
           }}

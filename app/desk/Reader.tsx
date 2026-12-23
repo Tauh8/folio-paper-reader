@@ -61,6 +61,7 @@ import ReflowReader, {
   type ReflowNavigation,
 } from "./ReflowReader";
 import { useFullTextTranslation } from "./useFullTextTranslation";
+import { getFullTextSnapshot, setFullTextDesiredView } from "./fullTextManager";
 import type { MarkdownBlock } from "./pdfMarkdown";
 import type { RoadmapPosition } from "./roadmap";
 import { PRIORITY_LABELS, ROLE_LABELS } from "./roadmap";
@@ -201,7 +202,11 @@ function PdfReader({
       readView: "pdf" as ReadViewMode,
     }),
   );
-  const [requestedView, setRequestedView] = useState<ReadViewMode>("pdf");
+  const [initialFullText] = useState(() => getFullTextSnapshot(paper.id));
+  const initialInFullText =
+    initialFullText.desiredView !== "pdf" &&
+    initialFullText.phase === "ready" &&
+    !!initialFullText.document;
   const savedReadView = useRef<ReadViewMode>(
     session.readView === "split" || session.readView === "bilingual"
       ? session.readView
@@ -223,13 +228,25 @@ function PdfReader({
     [wideOutline, setWideOutline] = useState(session.outline),
     [overlayOutline, setOverlayOutline] = useState(false),
     [widePanel, setWidePanel] = useState<typeof session.panel>(
-      initialTab === "ask" && !narrow ? "open" : session.panel,
+      initialTab === "ask" && !narrow
+        ? "open"
+        : initialInFullText && session.tab === "translate"
+          ? "closed"
+          : session.panel,
     ),
     [overlayPanel, setOverlayPanel] = useState<typeof session.panel>(
-      initialTab === "ask" && narrow ? "open" : "auto",
+      initialTab === "ask" && narrow
+        ? "open"
+        : initialInFullText && session.tab === "translate"
+          ? "closed"
+          : "auto",
     ),
     [tab, setTab] = useState<typeof session.tab>(
-      initialTab === "ask" ? "ask" : session.tab,
+      initialTab === "ask"
+        ? "ask"
+        : initialInFullText && session.tab === "translate"
+          ? "ask"
+          : session.tab,
     ),
     [layout, setLayout] = useState<PageStatus | null>(null);
   const outline = size === "wide" ? wideOutline : overlayOutline;
@@ -310,7 +327,6 @@ function PdfReader({
   const reflowNav = useRef<ReflowNavigation>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const fullText = useFullTextTranslation({
-    active: requestedView !== "pdf",
     doc,
     paper,
     currentPage: page,
@@ -320,14 +336,14 @@ function PdfReader({
       if (savedReadView.current !== "pdf") {
         const targetView = savedReadView.current;
         savedReadView.current = "pdf";
-        setRequestedView(targetView);
+        setFullTextDesiredView(paper.id, targetView);
         setWidePanel((p) => (tab === "translate" ? "closed" : p));
         setOverlayPanel((p) => (tab === "translate" ? "closed" : p));
         if (tab === "translate") setTab("ask");
       }
     },
-    onTranslationComplete: () => {
-      if (requestedView !== "pdf") {
+    onTranslationComplete: (view) => {
+      if (view !== "pdf") {
         if (tab === "translate") {
           setTab("ask");
           setWidePanel("closed");
@@ -337,13 +353,14 @@ function PdfReader({
           setWideOutline(false);
         }
         notify(
-          requestedView === "split"
+          view === "split"
             ? "全文翻译已完成，已切换至左右对照视图"
             : "全文翻译已完成，已切换至逐段中英对照视图",
         );
       }
     },
   });
+  const requestedView: ReadViewMode = fullText.desiredView;
   const readView: ReadViewMode =
     requestedView !== "pdf" && fullText.isComplete ? requestedView : "pdf";
   const pendingReadView: "split" | "bilingual" | null =
@@ -351,6 +368,49 @@ function PdfReader({
   const hideSelectionTranslate = readView !== "pdf";
   const effectiveTab =
     hideSelectionTranslate && tab === "translate" ? "ask" : tab;
+
+  const ftTextPct =
+    fullText.progress.totalTranslatable > 0
+      ? fullText.progress.translatedCount >= fullText.progress.totalTranslatable
+        ? 100
+        : Math.min(
+            99,
+            Math.floor(
+              (fullText.progress.translatedCount /
+                fullText.progress.totalTranslatable) *
+                100,
+            ),
+          )
+      : 0;
+  const ftFormulasPending =
+    fullText.phase === "translating" &&
+    fullText.progress.translatedCount >= fullText.progress.totalTranslatable &&
+    fullText.progress.formulaTotal > 0 &&
+    fullText.progress.formulaDone < fullText.progress.formulaTotal;
+  const ftBarPct = Math.max(
+    4,
+    fullText.phase === "extracting"
+      ? fullText.progress.totalPages > 0
+        ? Math.min(
+            99,
+            Math.floor(
+              (fullText.progress.parsedPages / fullText.progress.totalPages) *
+                100,
+            ),
+          )
+        : 6
+      : ftFormulasPending
+        ? Math.min(
+            99,
+            Math.floor(
+              (fullText.progress.formulaDone / fullText.progress.formulaTotal) *
+                100,
+            ),
+          )
+        : fullText.progress.totalTranslatable > 0
+          ? ftTextPct
+          : 6,
+  );
 
   useEffect(() => {
     try {
@@ -378,11 +438,11 @@ function PdfReader({
     setMenu(null);
     if (next === "pdf") {
       if (pendingReadView) fullText.pause();
-      setRequestedView("pdf");
+      else fullText.setDesiredView("pdf");
       return;
     }
-    setRequestedView(next);
     if (fullText.isComplete) {
+      fullText.setDesiredView(next);
       if (tab === "translate") {
         setTab("ask");
         setWidePanel("closed");
@@ -391,12 +451,9 @@ function PdfReader({
       if (next === "split" && size !== "wide" && wideOutline) {
         setWideOutline(false);
       }
-    } else if (
-      requestedView !== "pdf" &&
-      (fullText.phase === "paused" || fullText.phase === "error")
-    ) {
-      fullText.resume();
+      return;
     }
+    fullText.start(next);
   }
   function updateSplit(ratio: number, persist: boolean) {
     const clamped = Math.max(
@@ -425,7 +482,7 @@ function PdfReader({
   function jumpFromReflow(targetPage: number, fraction?: number) {
     reflowNav.current?.holdSync(900);
     if (readView === "bilingual") {
-      setRequestedView("split");
+      fullText.setDesiredView("split");
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           reflowNav.current?.holdSync(900);
@@ -444,7 +501,7 @@ function PdfReader({
     if (!doc) return;
     reflowNav.current?.holdSync(1000);
     if (readView === "bilingual") {
-      setRequestedView("split");
+      fullText.setDesiredView("split");
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
@@ -856,16 +913,9 @@ function PdfReader({
                                 ? "正在准备全文翻译…"
                                 : fullText.phase === "extracting"
                                   ? `正在解析排版与图表 (${fullText.progress.parsedPages}/${fullText.progress.totalPages} 页)`
-                                  : `正在全文翻译 (${fullText.progress.translatedCount}/${fullText.progress.totalTranslatable} 段 · ${
-                                      fullText.progress.totalTranslatable > 0
-                                        ? Math.round(
-                                            (fullText.progress.translatedCount /
-                                              fullText.progress
-                                                .totalTranslatable) *
-                                              100,
-                                          )
-                                        : 0
-                                    }%)`}
+                                  : ftFormulasPending
+                                    ? `正在转换公式排版 (${fullText.progress.formulaDone}/${fullText.progress.formulaTotal})`
+                                    : `正在全文翻译 (${fullText.progress.translatedCount}/${fullText.progress.totalTranslatable} 段 · ${ftTextPct}%)`}
                             </span>
                           </>
                         )}
@@ -906,24 +956,7 @@ function PdfReader({
                           <div
                             className="ftb-bar-fill"
                             style={{
-                              width: `${Math.max(
-                                4,
-                                fullText.phase === "extracting"
-                                  ? fullText.progress.totalPages > 0
-                                    ? Math.round(
-                                        (fullText.progress.parsedPages /
-                                          fullText.progress.totalPages) *
-                                          100,
-                                      )
-                                    : 6
-                                  : fullText.progress.totalTranslatable > 0
-                                    ? Math.round(
-                                        (fullText.progress.translatedCount /
-                                          fullText.progress.totalTranslatable) *
-                                          100,
-                                      )
-                                    : 6,
-                              )}%`,
+                              width: `${ftBarPct}%`,
                             }}
                           />
                         </div>

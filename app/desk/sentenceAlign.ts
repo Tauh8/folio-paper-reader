@@ -415,6 +415,7 @@ export function findMatchingBlock(
 
   const textBlocks = blocks.filter(
     (b) =>
+      !b.omitted &&
       b.text &&
       b.kind !== "figure" &&
       b.kind !== "table" &&

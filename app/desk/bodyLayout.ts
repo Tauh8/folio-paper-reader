@@ -1218,9 +1218,26 @@ export function classifyPage(
   }
 
   // Group footnote items into clean per-column footnote blocks. Also detect
-  // unmistakable bottom-of-column academic footnotes when layout regions omit label 12.
+  // column-bottom small-font blocks (footnotes as well as IEEE/ACM/Springer
+  // manuscript, funding, affiliation, and copyright footers) bottom-up so they
+  // never split cross-column body sentences. Semantic translation filtering then
+  // translates genuine footnotes while skipping publisher/header/footer chrome.
   const footnoteMarker =
     /^(?:\d{1,2}\s+[A-Z\u4e00-\u9fff]|[∗*†‡§]\s*\S|https?:\/\/)/;
+  const refSectionRe =
+    /^(?:(?:\d+(?:\.\d+)*|[IVX]+)[.)]?\s+)?(?:references|bibliography|works\s+cited|acknowledg(?:e)?ments?|appendix|biograph(?:y|ies)|参考文献|致谢|附录)\s*$/i;
+  const refEntryStartRe = /^\[\d{1,4}\]\s+\S/;
+  const bottomFooterCueRe =
+    /^(?:manuscript\s+received|received\s+|accepted\s+|date\s+of\s+(?:publication|current\s+version)|this\s+work\s+was\s+supported|the\s+authors?\s+(?:are|is)\s+with|corresponding\s+author|digital\s+object\s+identifier|doi[:\s]|issn[:\s]|isbn[:\s]|©|copyright\b|published\s+(?:as|in|by)|preprint\b|proceedings\s+of|authorized\s+licensed|color\s+versions?\s+of|author(?:'s|s')\s+address|e-?mail[:\s]|收稿日期|基金项目|作者简介|通讯作者|通信作者)/i;
+  const inReferenceBox = (row: Placed[]) => {
+    const cx =
+      (row[0].x + row.at(-1)!.x + row.at(-1)!.w) / 2 / Math.max(1, width);
+    const cy = (row[0].y - row[0].h * 0.35) / Math.max(1, height);
+    return regions.some(
+      ([id, score, l, t, r, b]) =>
+        id === 10 && score >= 0.45 && isPointInside(cx, cy, l, t, r, b, 0.008),
+    );
+  };
   const recoveredFootnotes = new Set<Placed>(footnoteItems);
   const bodyIndexes = new Set(result.body.map((a) => a.index));
   for (const col of [0, 1, 2]) {
@@ -1229,6 +1246,74 @@ export function classifyPage(
       .map((r) => r.filter((a) => bodyIndexes.has(a.index)))
       .filter((r) => r.length > 0)
       .sort((a, b) => a[0].y - b[0].y);
+    if (!colRows.length) continue;
+
+    // 1. Bottom-up contiguous small-font tail detection.
+    const lastRow = colRows.at(-1)!;
+    const lastMaxH = Math.max(...lastRow.map((a) => a.h));
+    if (lastRow[0].y / height >= 0.76 && lastMaxH <= bodyH * 0.9) {
+      let k = colRows.length - 1;
+      while (k >= 0) {
+        const row = colRows[k];
+        const maxH = Math.max(...row.map((a) => a.h));
+        const yPct = row[0].y / height;
+        const text = row
+          .map((a) => a.item.str)
+          .join(" ")
+          .trim();
+        if (
+          maxH > bodyH * 0.9 ||
+          yPct < 0.48 ||
+          captionStart.test(text) ||
+          bareTableCaptionStart.test(text) ||
+          refEntryStartRe.test(text) ||
+          refSectionRe.test(text) ||
+          inReferenceBox(row)
+        ) {
+          break;
+        }
+        k--;
+      }
+      const tailStart = k + 1;
+      if (tailStart < colRows.length) {
+        const tail = colRows.slice(tailStart);
+        const firstRow = tail[0];
+        const firstText = firstRow
+          .map((a) => a.item.str)
+          .join(" ")
+          .trim();
+        const above = tailStart > 0 ? colRows[tailStart - 1] : undefined;
+        const aboveText = above
+          ? above
+              .map((a) => a.item.str)
+              .join(" ")
+              .trim()
+          : "";
+        const aboveMaxH = above ? Math.max(...above.map((a) => a.h)) : 0;
+        const gap = above ? firstRow[0].y - above[0].y : 999;
+        const aboveIsSection = above ? refSectionRe.test(aboveText) : false;
+        const strictSmaller = tail.every(
+          (r) => Math.max(...r.map((a) => a.h)) <= bodyH * 0.88,
+        );
+        const looksLikeBottomBlock =
+          !aboveIsSection &&
+          ((footnoteMarker.test(firstText) && gap >= bodyH * 1.35) ||
+            (bottomFooterCueRe.test(firstText) && gap >= bodyH * 1.15) ||
+            (above !== undefined &&
+              aboveMaxH >= bodyH * 0.92 &&
+              strictSmaller &&
+              gap >= bodyH * 1.6 &&
+              firstRow[0].y / height >= 0.54 &&
+              !/^(?:\d+(?:\.\d+)*|[IVX]+)\s+[A-Z]/.test(firstText)));
+        if (looksLikeBottomBlock) {
+          for (const row of tail) {
+            for (const a of row) recoveredFootnotes.add(a);
+          }
+        }
+      }
+    }
+
+    // 2. Classic marker-triggered bottom footnote scan (y >= 0.78) as fallback.
     let inBottomFootnote = false;
     for (let i = 0; i < colRows.length; i++) {
       const row = colRows[i];
@@ -1248,8 +1333,10 @@ export function classifyPage(
       if (
         !inBottomFootnote &&
         gap >= bodyH * 1.45 &&
-        footnoteMarker.test(text) &&
-        !captionStart.test(text)
+        (footnoteMarker.test(text) || bottomFooterCueRe.test(text)) &&
+        !captionStart.test(text) &&
+        !refEntryStartRe.test(text) &&
+        !inReferenceBox(row)
       ) {
         inBottomFootnote = true;
       }
@@ -1273,6 +1360,7 @@ export function classifyPage(
       if (members.length) rows.push(members);
     }
     rows.sort((a, b) => a[0].y - b[0].y || a[0].x - b[0].x);
+    const colMinX = rows.length ? Math.min(...rows.map((r) => r[0].x)) : 0;
     let current: Placed[][] = [];
     const flushFootnote = () => {
       if (!current.length) return;
@@ -1292,10 +1380,24 @@ export function classifyPage(
         .join(" ")
         .trim();
       const prev = current.at(-1);
+      const prevText = prev
+        ? prev
+            .map((a) => a.item.str)
+            .join(" ")
+            .trim()
+        : "";
+      const prevEnded = /[.!?。][)"’”\]]*$/.test(prevText);
+      const indentedNewPara =
+        prevEnded && row[0].x - colMinX >= Math.max(4, row[0].h * 0.75);
       const startsNew =
         prev &&
         (row[0].y - prev[0].y > Math.max(prev[0].h, row[0].h) * 2.1 ||
-          /^(?:\d{1,2}\s+[A-Z\u4e00-\u9fff]|[∗*†‡§]\s*\S)/.test(text));
+          /^(?:\d{1,2}\s+[A-Z\u4e00-\u9fff]|[∗*†‡§]\s*\S)/.test(text) ||
+          (prevEnded &&
+            /^(?:©|copyright\b|digital\s+object\s+identifier|doi[:\s])/i.test(
+              text,
+            )) ||
+          indentedNewPara);
       if (startsNew) flushFootnote();
       current.push(row);
     }

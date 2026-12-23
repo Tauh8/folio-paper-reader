@@ -795,12 +795,12 @@ try {
   /* 6. Cancel Mid-Translation & Resume on Second Untranslated Paper       */
   /* -------------------------------------------------------------------- */
   console.log(
-    "6/6 Verifying cancel during translation & clean resume on a second paper...",
+    "6/8 Verifying cancel during translation & clean resume without sticking at 100%...",
   );
   await page.getByRole("button", { name: "文献库" }).click();
   await page.waitForSelector(".paper-row, .rg-node", { timeout: 5000 });
   await page.getByRole("button", { name: "详细表格" }).click();
-  // Open third paper ("Index maintenance in streams" — local PDF, untranslated)
+  // Open second local PDF paper ("Index maintenance in streams" — untranslated)
   await page
     .locator(".paper-row .native-paper-title", {
       hasText: "Index maintenance in streams",
@@ -810,9 +810,10 @@ try {
     timeout: 15000,
   });
 
-  // Start translation, then cancel immediately while progress banner is visible
+  // Start translation, wait for active translation progress, then cancel
   await page.locator('.app-header button[aria-label="全文翻译"]').click();
   await page.waitForSelector(".fulltext-progress-banner", { timeout: 5000 });
+  await page.waitForTimeout(260);
   await page
     .locator(".fulltext-progress-banner")
     .getByRole("button", { name: "取消" })
@@ -824,7 +825,7 @@ try {
     "pdf",
   );
 
-  // Resume translation -> completes cleanly and opens Split view!
+  // Resume translation immediately -> must NOT stick at 100%, completes cleanly into Split view!
   await page.locator('.app-header button[aria-label="全文翻译"]').click();
   await page.waitForSelector(
     'section.document[data-view="split"] .reflow-pane',
@@ -834,10 +835,119 @@ try {
   );
   assert.equal(await page.locator(".assistant-panel").isVisible(), false);
 
+  /* -------------------------------------------------------------------- */
+  /* 7. Switch to Another Paper Mid-Translation & Back (Zero Hang!)        */
+  /* -------------------------------------------------------------------- */
+  console.log(
+    "7/8 Verifying switching papers mid-translation continues in background & completes cleanly...",
+  );
+  // Trigger a fresh full retranslation via Reflow settings popover ("重新翻译全文")
+  await page.locator('.rf-topbar button[aria-label="全文翻译设置"]').click();
+  await page.getByRole("button", { name: "重新翻译全文" }).click();
+  await page.waitForSelector(".fulltext-progress-banner", { timeout: 5000 });
+
+  // While xlj-2 is actively translating, switch to "Reading across columns" via dropdown!
+  await page.locator(".paper-switcher .paper-current").click();
+  await page
+    .locator(".paper-switcher .paper-choice button", {
+      hasText: "Reading across columns",
+    })
+    .first()
+    .click();
+  await page.waitForSelector(".pdf-stage .page .textLayer span", {
+    timeout: 10000,
+  });
+  await page.waitForTimeout(300);
+
+  // Switch BACK to "Index maintenance in streams" -> must NOT hang, completes cleanly to Split view!
+  await page.locator(".paper-switcher .paper-current").click();
+  await page
+    .locator(".paper-switcher .paper-choice button", {
+      hasText: "Index maintenance in streams",
+    })
+    .first()
+    .click();
+  await page.waitForSelector(
+    'section.document[data-view="split"] .reflow-pane',
+    {
+      timeout: 20000,
+    },
+  );
+  assert.equal(await page.locator(".fulltext-progress-banner").count(), 0);
+
   // Dark mode visual check in Split view
   await page.getByRole("button", { name: "切换深色模式" }).click();
   await page.waitForTimeout(200);
   await shot(page, "e2e-split-dark.png");
+
+  /* -------------------------------------------------------------------- */
+  /* 8. Paper Switcher Dropdown Stays Open When Closing Multiple Tabs      */
+  /* -------------------------------------------------------------------- */
+  console.log(
+    "8/8 Verifying paper switcher dropdown stays open on clicking × to close multiple tabs...",
+  );
+  // Open a third paper ("Postings in context") so we have 3 open tabs
+  await page.getByRole("button", { name: "文献库" }).click();
+  await page.waitForSelector(".paper-row", { timeout: 5000 });
+  await page
+    .locator(".paper-row .native-paper-title", {
+      hasText: "Postings in context",
+    })
+    .click();
+  await page.waitForTimeout(250);
+
+  // Open paper switcher dropdown
+  await page.locator(".paper-switcher .paper-current").click();
+  await page.waitForSelector('.paper-switcher[data-open="true"]', {
+    timeout: 3000,
+  });
+  const initialTabCount = await page
+    .locator(".paper-switcher .paper-choice")
+    .count();
+  assert.ok(
+    initialTabCount >= 3,
+    `Expected at least 3 open tabs, got ${initialTabCount}`,
+  );
+
+  // Click × on the first tab -> dropdown MUST stay open so user can close more!
+  await page
+    .locator('.paper-switcher .paper-choice button[title="关闭标签"]')
+    .first()
+    .click();
+  await page.waitForTimeout(120);
+  assert.equal(
+    await page.locator(".paper-switcher").getAttribute("data-open"),
+    "true",
+    "Paper switcher dropdown must stay open after clicking × to close a tab",
+  );
+  assert.equal(
+    await page.locator(".paper-switcher .paper-choice").count(),
+    initialTabCount - 1,
+  );
+
+  // Immediately close a second tab WITHOUT reopening the dropdown!
+  await page
+    .locator('.paper-switcher .paper-choice button[title="关闭标签"]')
+    .first()
+    .click();
+  await page.waitForTimeout(120);
+  assert.equal(
+    await page.locator(".paper-switcher").getAttribute("data-open"),
+    "true",
+    "Paper switcher dropdown must remain open across consecutive × closes",
+  );
+  assert.equal(
+    await page.locator(".paper-switcher .paper-choice").count(),
+    initialTabCount - 2,
+  );
+
+  // Pressing Escape closes the dropdown cleanly
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  assert.equal(
+    await page.locator(".paper-switcher").getAttribute("data-open"),
+    "false",
+  );
 
   assert.deepEqual(
     pageErrors,
@@ -845,7 +955,7 @@ try {
     `Unexpected page errors: ${pageErrors.join("; ")}`,
   );
   console.log(
-    "ALL 6 REAL-BROWSER E2E SUITES PASSED (0 page errors, 0px jitter)!",
+    "ALL 8 REAL-BROWSER E2E SUITES PASSED (0 page errors, 0px jitter)!",
   );
   await browser.close();
 } finally {

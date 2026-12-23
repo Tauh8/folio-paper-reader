@@ -286,7 +286,10 @@ fn routes(app: App, web: PathBuf) -> Router {
             get(model::connections).post(model::connection),
         )
         .route("/api/reader/source", get(model::source).post(model::save))
-        .route("/api/reader/{action}", post(model::reader))
+        .route(
+            "/api/reader/{action}",
+            post(model::reader).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
         .route("/api/papers/{id}", get(library::seed))
         .route("/local-library/{dir}/{name}", get(library::local))
         .fallback_service(tower_http::services::ServeDir::new(web))

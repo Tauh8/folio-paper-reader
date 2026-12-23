@@ -42,6 +42,8 @@ export type MarkdownBlock = {
   image?: BlockImage;
   captionFor?: string;
   skipTranslate?: boolean;
+  /** Marked by semantic LLM filtering as non-content header/footer/venue/copyright boilerplate */
+  omitted?: boolean;
   /** Verified LaTeX source for display formulas (rendered via KaTeX instead of image) */
   formulaLatex?: string;
   /** Right-aligned equation number/tag e.g. "(4)" or "(3.2)" */
@@ -87,8 +89,43 @@ const referenceItemStart = /^(?:\[\d{1,4}\]|\d{1,4}\.\s+[A-Z\u4e00-\u9fff])/;
 const referenceHeadingRe =
   /^(?:(?:\d+(?:\.\d+)*|[IVX]+)[.)]?\s+)?(?:references|bibliography|works\s+cited|参考文献)\s*$/i;
 const abstractLeadRe = /^(abstract|摘\s*要)\s*(?:[—–\-:：.]\s*|\s*$)(.*)$/i;
-const canonicalHeadingRe =
-  /^(?:(?:[IVX]{1,5}\.\s+[A-Z\u4e00-\u9fff])|(?:\d+(?:\.\d+){0,3}\.?\s+[A-Z\u4e00-\u9fff])|(?:[A-Z]\.\s+[A-Z\u4e00-\u9fff])|(?:abstract|introduction|related\s+work|background|preliminaries|problem\s+(?:statement|formulation|definition)|method(?:ology|s)?|approach|experiments?|evaluation|results?|discussion|limitations?(?:\s+and\s+conclusions?)?|conclusions?|future\s+work|acknowledg(?:e)?ments?|references|bibliography|appendix|ethics\s+statement|broader\s+impact|摘要|引言|绪论|相关工作|研究方法|方法|实验|结果|讨论|结论|局限性|致谢|参考文献|附录))\b/i;
+const numberedHeadingPrefixRe =
+  /^(?:[IVX]{1,5}\.\s+(?:[A-Z][A-Za-z0-9-]*|[\u4e00-\u9fff])|\d+(?:\.\d+){0,3}\.?\s+(?:[A-Z][A-Za-z0-9-]*|[\u4e00-\u9fff])|[A-Z](?:\.\d+)+\.?\s+(?:[A-Z][A-Za-z0-9-]*|[\u4e00-\u9fff])|[A-Z]\.\s+(?:[A-Z][A-Za-z0-9-]*|[\u4e00-\u9fff])|[A-Z]\s+(?:[A-Z][A-Za-z]{2,}|[\u4e00-\u9fff]))/;
+const namedHeadingRe =
+  /^(?:abstract|introduction|related\s+work|background|preliminaries|problem\s+(?:statement|formulation|definition)|method(?:ology|s)?|approach|experiments?|evaluation|results?|discussion|limitations?(?:\s+and\s+conclusions?)?|conclusions?|future\s+work|acknowledg(?:e)?ments?|references|bibliography|appendix(?:\s+[A-Z0-9]+)?|appendices|supplementary(?:\s+materials?)?|supplemental(?:\s+materials?)?|supporting\s+information|ethics\s+statement|ethical\s+considerations?|broader\s+impact|impact\s+statement|reproducibility(?:\s+statement|\s+checklist)?|neurips\s+paper\s+checklist|paper\s+checklist|checklist|author\s+contributions?|摘要|引言|绪论|相关工作|研究方法|方法|实验|结果|讨论|结论|局限性|致谢|参考文献|附录|补充材料)\b/i;
+const namedPostRefHeadingRe =
+  /^(?:appendix(?:\s+[A-Z0-9]+)?|appendices|supplementary(?:\s+materials?)?|supplemental(?:\s+materials?)?|supporting\s+information|neurips\s+paper\s+checklist|paper\s+checklist|checklist|ethics\s+statement|ethical\s+considerations?|broader\s+impact|impact\s+statement|reproducibility(?:\s+statement|\s+checklist)?|limitations?|author\s+contributions?|acknowledg(?:e)?ments?|biograph(?:y|ies)|附录(?:\s*[A-Z0-9一二三四五六七八九十]+)?|补充材料)(?:\b|$)/i;
+const letteredAppendixHeadingRe =
+  /^(?:[A-Z](?:\.\d+)+\.?\s+(?:[A-Z][A-Za-z0-9-]*|[\u4e00-\u9fff])|[A-Z]\.\s+(?:[A-Z][A-Za-z]{2,}|[\u4e00-\u9fff])|[A-Z]\s+(?:[A-Z][A-Za-z]{2,}|[\u4e00-\u9fff]))/;
+const bareSingleLetterHeadingRe =
+  /^[A-Z]\s+(?:[A-Z][A-Za-z]{2,}|[\u4e00-\u9fff])/;
+
+function matchesCanonicalHeading(text: string): boolean {
+  return numberedHeadingPrefixRe.test(text) || namedHeadingRe.test(text);
+}
+
+function matchesPostRefHeading(text: string): boolean {
+  return (
+    namedPostRefHeadingRe.test(text) || letteredAppendixHeadingRe.test(text)
+  );
+}
+
+function looksLikeBibEntry(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (/^\[\d{1,4}\]/.test(t)) return true;
+  if (/\b(?:19|20)\d{2}[a-z]?[.,):]/.test(t)) return true;
+  if (/\bet\s+al\.?/i.test(t)) return true;
+  if (
+    /\b(?:arXiv|doi|proceedings|journal|transactions|preprint|pp\.|vol\.|pages\s+\d)\b/i.test(
+      t,
+    )
+  ) {
+    return true;
+  }
+  if (/^[A-Z]\.\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s*,/.test(t)) return true;
+  return false;
+}
 
 function isCjkChar(ch: string) {
   return /[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/.test(ch);
@@ -210,7 +247,8 @@ function headingLevel(text: string): number {
 const equationTagOnlyRe =
   /^[,.;:·•]*\s*\(\s*(?:[A-Z]\.)?\d+(?:\.\d+)*[a-z]?\s*\)$/;
 const runInLeadParagraphRe =
-  /^[A-Z][A-Za-z0-9\s,&/'-]{2,56}[.!?]\s+[A-Z][A-Za-z0-9'-]+(?:\s+\S+){4,}/;
+  /^(?:[A-Z][A-Za-z0-9\s,&/'-]{2,56}[.!?]\s+[A-Z][A-Za-z0-9'-]+(?:\s+\S+){4,}|\d{1,2}\.\s+[A-Z][A-Za-z0-9\s,&/'-]{2,48}[:.]\s+\S+(?:\s+\S+){2,})/;
+const mathFragmentHeadingRe = /^\d+\s+[A-Z]{1,2}$/;
 const mathLineRe =
   /(?:[=≤≥≠≈∈⊂⊆∥∑∏∫∀∃]|:=).*(?:\(\d+(?:\.\d+)*\)|[=≤≥≠≈∈∥∑∏∫])|[∥∈≤≥∑∏∫]/;
 
@@ -231,7 +269,12 @@ function looksLikeHeading(
   // or run-in bold lead-in paragraphs ("\paragraph{Title.} Sentence...") as headings.
   if (/^[a-z]/.test(t)) return false;
   if (/[,;，；]$/.test(t)) return false;
-  if (equationTagOnlyRe.test(t) || mathLineRe.test(t)) return false;
+  if (
+    equationTagOnlyRe.test(t) ||
+    mathLineRe.test(t) ||
+    mathFragmentHeadingRe.test(t)
+  )
+    return false;
   if (runInLeadParagraphRe.test(t)) return false;
   if (/\b\d+(?:\.\d+)?\s+\d+(?:\.\d+)?\s+\d+(?:\.\d+)?\b/.test(t)) return false;
   if (/:$/.test(t) && !/^(?:abstract|appendix|acknowledg)/i.test(t))
@@ -250,15 +293,18 @@ function looksLikeHeading(
     return true;
   }
   if (endsWithSentence) return false;
-  if (canonicalHeadingRe.test(t)) {
+  if (matchesCanonicalHeading(t)) {
     const narrowEnough = row.x1 - row.x0 < colWidth * 0.92 || wordCount <= 8;
-    const distinctStyle =
-      row.maxH >= bodyH * 1.04 ||
-      (bodyFace !== "" && !row.fonts.has(bodyFace)) ||
-      /^(?:[IVX]{1,5}\.|abstract|references|bibliography|acknowledg|appendix|摘要|引言|参考文献)/i.test(
-        t,
-      ) ||
-      /^\d+(?:\.\d+)*\.?\s+[A-Z\u4e00-\u9fff]/.test(t);
+    const isBareSingleLetter = bareSingleLetterHeadingRe.test(t);
+    const hasHeadingTypography =
+      row.maxH >= bodyH * 1.04 || (bodyFace !== "" && !row.fonts.has(bodyFace));
+    const distinctStyle = isBareSingleLetter
+      ? hasHeadingTypography && wordCount <= 12
+      : hasHeadingTypography ||
+        /^(?:[IVX]{1,5}\.|[A-Z]\.\d+|abstract|references|bibliography|acknowledg|appendix|appendices|supplementary|neurips\s+paper\s+checklist|paper\s+checklist|摘要|引言|参考文献|附录|补充材料)/i.test(
+          t,
+        ) ||
+        /^\d+(?:\.\d+)*\.?\s+(?:[A-Z]|[\u4e00-\u9fff])/.test(t);
     if (narrowEnough && distinctStyle) return true;
   }
   if (
@@ -492,6 +538,17 @@ export function buildPageBlocks(
     }
   }
 
+  // If a full post-References page contains substantial prose with zero bibliography
+  // cues and no reference layout boxes (e.g. an Appendix whose cover heading was an
+  // image or banner), recover out of `inReferences` cleanly so prose gets translated.
+  if (state.inReferences && rows.length >= 6) {
+    const hasRefBoxOnPage = regions.some(([id, sc]) => id === 10 && sc >= 0.5);
+    const bibHits = rows.filter((r) => looksLikeBibEntry(r.text)).length;
+    if (!hasRefBoxOnPage && bibHits === 0) {
+      state.inReferences = false;
+    }
+  }
+
   // Group body rows into headings, paragraphs, and references.
   let activeLines: LineRow[] = [];
   let activeKind: "paragraph" | "reference" = state.inReferences
@@ -595,9 +652,51 @@ export function buildPageBlocks(
       continue;
     }
 
+    // Exit References mode cleanly when Appendix, Supplementary Material,
+    // Checklist, Ethics Statement, or any clear post-References section starts.
+    if (state.inReferences && !looksLikeBibEntry(row.text)) {
+      const t = row.text.trim();
+      const wordCount = (t.match(/\S+/g) || []).length;
+      const endsWithSentence = /[.!?。！？]$/.test(t);
+      const isTitleBox = inRegionLabel(row, regions, [0], 0.44, width, height);
+      const isRefBox = inRegionLabel(row, regions, [10], 0.55, width, height);
+      const hasHeadingTypography =
+        row.maxH >= bodyH * 1.04 ||
+        (bodyFace !== "" && !row.fonts.has(bodyFace));
+      const explicitPostRef =
+        matchesPostRefHeading(t) &&
+        t.length <= 120 &&
+        wordCount <= 14 &&
+        !endsWithSentence &&
+        (isTitleBox ||
+          hasHeadingTypography ||
+          namedPostRefHeadingRe.test(t) ||
+          /^[A-Z]\.\d+/.test(t));
+      const strongHeadingAfterRefs =
+        !isRefBox &&
+        (isTitleBox || row.maxH >= bodyH * 1.12) &&
+        looksLikeHeading(
+          row,
+          next,
+          bodyH,
+          bodyFace,
+          regions,
+          width,
+          height,
+          colWidth,
+        );
+      if (explicitPostRef || strongHeadingAfterRefs) {
+        flushActive();
+        state.inReferences = false;
+      }
+    }
+
     const rowInRefRegion =
       state.inReferences ||
-      inRegionLabel(row, regions, [10], 0.55, width, height);
+      (inRegionLabel(row, regions, [10], 0.65, width, height) &&
+        (activeKind === "reference" ||
+          looksLikeBibEntry(row.text) ||
+          referenceItemStart.test(row.text)));
 
     if (
       !rowInRefRegion &&
@@ -613,7 +712,7 @@ export function buildPageBlocks(
       )
     ) {
       flushActive();
-      // Merge wrapped 2-line headings if next row has identical larger font & tight spacing
+      // Merge wrapped 2-line headings if next row has identical heading font/size & tight spacing
       const headingRows = [row];
       while (
         i + 1 < rows.length &&
@@ -621,10 +720,14 @@ export function buildPageBlocks(
         Math.abs(rows[i + 1].maxH - row.maxH) <= row.maxH * 0.08 &&
         rows[i + 1].y - rows[i].y <= row.maxH * 1.48 &&
         rows[i + 1].text.length <= 90 &&
-        !canonicalHeadingRe.test(rows[i + 1].text) &&
+        !matchesCanonicalHeading(rows[i + 1].text) &&
         !runInLeadParagraphRe.test(row.text + " " + rows[i + 1].text) &&
         (inRegionLabel(rows[i + 1], regions, [0], 0.42, width, height) ||
-          (row.maxH >= bodyH * 1.12 && !sentenceEndPunct.test(rows[i].text)))
+          ((row.maxH >= bodyH * 1.12 ||
+            (bodyFace !== "" &&
+              !row.fonts.has(bodyFace) &&
+              !rows[i + 1].fonts.has(bodyFace))) &&
+            !sentenceEndPunct.test(rows[i].text)))
       ) {
         headingRows.push(rows[++i]);
       }
@@ -1043,6 +1146,7 @@ export function serializeMarkdown(
   };
 
   for (const block of doc.blocks) {
+    if (block.omitted) continue;
     const orig = block.text.trim();
     const trans = (block.translation || "").trim();
 
@@ -1116,9 +1220,52 @@ export function serializeMarkdown(
   return parts.join("\n\n") + "\n";
 }
 
+export const SKIP_TRANSLATION_MARKER = "[[SKIP]]";
+
+export function isModelSkipResponse(text: string): boolean {
+  return /^\s*\[\[SKIP\]\]\s*$/i.test(text);
+}
+
+/**
+ * Guardrail ensuring the LLM can only skip genuine boilerplate candidates
+ * (footnotes that turn out to be manuscript/funding/affiliation/copyright footers,
+ * or non-title/non-caption headers, footers, and venue banners) and can never
+ * accidentally skip titles, captions, or long narrative body paragraphs.
+ */
+export function canAcceptModelSkip(block: MarkdownBlock): boolean {
+  if (
+    block.kind === "title" ||
+    block.kind === "caption" ||
+    block.kind === "figure" ||
+    block.kind === "table" ||
+    block.kind === "formula" ||
+    block.kind === "reference"
+  ) {
+    return false;
+  }
+  if (block.kind === "footnote") return true;
+  const text = block.text.trim();
+  if (!text) return true;
+  if (text.length <= 1600) return true;
+  return /(?:manuscript\s+received|this\s+work\s+was\s+supported|the\s+authors?\s+(?:are|is)\s+with|corresponding\s+author|©|copyright|all\s+rights\s+reserved|permission\s+to\s+make|digital\s+object\s+identifier|proceedings\s+of|transactions\s+on|preprint|published\s+as|under\s+review|issn|isbn|doi[:\s]|收稿日期|基金项目|作者简介|通信作者|通讯作者)/i.test(
+    text,
+  );
+}
+
+export function isStructurallyNonTranslatable(block: MarkdownBlock): boolean {
+  return (
+    block.kind === "meta" ||
+    block.kind === "figure" ||
+    block.kind === "table" ||
+    block.kind === "formula" ||
+    block.kind === "reference"
+  );
+}
+
 export function translatableBlocks(blocks: MarkdownBlock[]): MarkdownBlock[] {
   return blocks.filter(
     (b) =>
+      !b.omitted &&
       !b.skipTranslate &&
       b.kind !== "figure" &&
       b.kind !== "table" &&

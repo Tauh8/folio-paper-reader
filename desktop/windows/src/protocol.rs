@@ -192,7 +192,7 @@ pub fn envelope_script(event_name: &str, payload: Value) -> String {
 
 /// Builds the JS payload injected before document creation to set platform attributes cleanly.
 pub fn bootstrap_script(maximized: bool, dark: bool) -> String {
-    let version = serde_json::to_string(APP_VERSION).unwrap_or_else(|_| "\"1.0.2\"".into());
+    let version = serde_json::to_string(APP_VERSION).unwrap_or_else(|_| "\"1.0.3\"".into());
     let max_str = if maximized { "true" } else { "false" };
     let theme_hint = if dark { "dark" } else { "light" };
     format!(

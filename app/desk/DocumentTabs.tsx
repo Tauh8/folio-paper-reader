@@ -86,7 +86,25 @@ export default function DocumentTabs({
               className="tab-close"
               aria-label={"关闭标签：" + p.title}
               title="关闭标签"
-              onClick={() => close(p, papers[i + 1] ?? papers[i - 1])}
+              data-keep-open="true"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                if (e.detail === 0) {
+                  const row = e.currentTarget.closest(".paper-choice");
+                  const sibling = (row?.nextElementSibling ??
+                    row?.previousElementSibling) as HTMLElement | null;
+                  const nextFocus =
+                    sibling?.querySelector<HTMLElement>(
+                      'button[data-keep-open="true"]',
+                    ) ?? sibling?.querySelector<HTMLElement>("button");
+                  if (nextFocus) {
+                    requestAnimationFrame(() =>
+                      nextFocus.focus({ preventScroll: true }),
+                    );
+                  }
+                }
+                close(p, papers[i + 1] ?? papers[i - 1]);
+              }}
             >
               <X />
             </button>
