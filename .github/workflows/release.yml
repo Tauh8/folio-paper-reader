@@ -26,8 +26,10 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-26
+            rust_target: aarch64-apple-darwin
+            runner: macos-15-intel
           - arch: x86_64
+            rust_target: x86_64-apple-darwin
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -52,6 +54,7 @@ jobs:
       - name: Set up Rust
         run: |
           rustup toolchain install 1.91.1 --profile minimal
+          rustup target add "${{ matrix.rust_target }}" --toolchain 1.91.1
           echo "RUSTUP_TOOLCHAIN=1.91.1" >> "$GITHUB_ENV"
 
       - name: Check tag, package version and architecture
@@ -66,7 +69,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then TAG="$GITHUB_REF_NAME"; fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ && "$TAG" == "v${PKG_VER}" ]]
           [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
-          [[ "$(uname -m)" == "$ARCH" ]]
+          [[ "$ARCH" == "arm64" || "$ARCH" == "x86_64" ]]
           python3 -c 'import tomllib,sys; assert tomllib.load(open("backend/Cargo.toml","rb"))["package"]["version"] == sys.argv[1]; assert tomllib.load(open("desktop/windows/Cargo.toml","rb"))["package"]["version"] == sys.argv[1]' "$PKG_VER"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "dmg_name=Folio-${TAG}-macos-${ARCH}.dmg" >> "$GITHUB_OUTPUT"
@@ -87,6 +90,9 @@ jobs:
             --arch "${{ matrix.arch }}" \
             --dmg-out "desktop/build/${{ steps.meta.outputs.dmg_name }}"
           bash desktop/macos/Tests/verify-bundle.sh desktop/build/Folio.app
+          lipo desktop/build/Folio.app/Contents/MacOS/Folio -verify_arch "${{ matrix.arch }}"
+          lipo desktop/build/Folio.app/Contents/Resources/runtime/bin/folio -verify_arch "${{ matrix.arch }}"
+          lipo desktop/build/Folio.app/Contents/Resources/runtime/lib/libpdfium.dylib -verify_arch "${{ matrix.arch }}"
           (cd desktop/build && shasum -a 256 "${{ steps.meta.outputs.dmg_name }}" > "${{ steps.meta.outputs.dmg_name }}.sha256")
           ls -lh "desktop/build/${{ steps.meta.outputs.dmg_name }}"
           cat "desktop/build/${{ steps.meta.outputs.dmg_name }}.sha256"
