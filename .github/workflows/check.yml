@@ -104,6 +104,7 @@ jobs:
           pwsh -File desktop/windows/scripts/build.ps1 -BundleRuntime -Portable -Installer -Arch x64
           pwsh -File desktop/windows/Tests/verify-bundle.ps1 desktop/build/Folio-win-x64
       - name: Upload Windows verification artifacts
+        if: github.event_name != 'workflow_call'
         uses: actions/upload-artifact@v4
         with:
           name: folio-win-x64-preview
