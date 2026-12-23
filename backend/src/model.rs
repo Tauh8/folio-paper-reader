@@ -910,10 +910,7 @@ pub async fn reader(
         for b in raw_batches {
             let bid = string(b, "id");
             let btext = string(b, "text");
-            if bid.is_empty()
-                || bid.len() > 64
-                || btext.is_empty()
-                || btext.chars().count() > 24000
+            if bid.is_empty() || bid.len() > 64 || btext.is_empty() || btext.chars().count() > 24000
             {
                 return Err(bad("翻译批次内容无效"));
             }
