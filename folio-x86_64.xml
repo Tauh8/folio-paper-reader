@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Folio</title>
     <item>
-      <title>Folio 1.0.2</title>
-      <pubDate>Wed, 23 Dec 2026 06:08:34 +0000</pubDate>
-      <sparkle:version>82</sparkle:version>
-      <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
+      <title>Folio 1.0.3</title>
+      <pubDate>Wed, 23 Dec 2026 08:00:41 +0000</pubDate>
+      <sparkle:version>85</sparkle:version>
+      <sparkle:shortVersionString>1.0.3</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="plain-text">**全文对照改为「划线定位原文」**：右侧 Markdown 译文不再因普通单击或双击误触发左侧 PDF 跳转；仅在拖选划线（≥ 2 字）时执行句级/跨句反向对齐并高亮左侧原文。高亮渲染后自动保留浏览器原生文字选区，可直接复制所划内容，再次单击即可静默清除高亮。</description>
-      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.2/Folio-v1.0.2-macos-x86_64.dmg" length="25839449" type="application/octet-stream" sparkle:edSignature="vkoABHvLpqm6eLAZOXwj1Xgg8YR88Ik4SIo4Pxxoc9rXMlez6c2LnXxEwQz7sit1ZvFxGM2L+LPptjq6lz/pBg=="></enclosure>
+      <description sparkle:format="plain-text">**高并发后台全文翻译**：逐段翻译升级为单连接多路复用 10 并发流式翻译（公式排版 4 并发），提速 3 倍以上且不阻塞切换文献与 PDF 加载；翻译期间切换到其他文献会在后台持续推进，切回即刻接管进度或直接打开译文。</description>
+      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.3/Folio-v1.0.3-macos-x86_64.dmg" length="25812733" type="application/octet-stream" sparkle:edSignature="vb3jgOEisGYRL0Wt3eWV7t3lhNDSlEjgMChTPfO4B14VTkZR/qfaiaKv9OQQ8B51O64ytROQCi4tbwoQOwW/Bw=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: r/s5woW3FZahbou+oev25RfyJ58JGZedYCXTlWH66m59WMoNWhG3xM9WoidJp3LSEJzGMSdkUW5C23Eb8Xj6Aw==
-length: 1438
+edSignature: /3PYJVvczDLc9cL9XE/orfl72pSd6pt/sjDgPCiAJwMTUTpTs1kdruui0LtBTT6B7Aj5O66E833MW6QMWHmeCw==
+length: 1386
 -->
