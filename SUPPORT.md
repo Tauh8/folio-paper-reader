@@ -8,23 +8,23 @@
 
 ### macOS
 
-在「关于本机」查看芯片，Apple Silicon 对应 `arm64`，Intel 对应 `x86_64`。例如核对位于「下载」目录的 1.0.1 Apple Silicon 安装包：
+在「关于本机」查看芯片，Apple Silicon 对应 `arm64`，Intel 对应 `x86_64`。例如核对位于「下载」目录的 1.0.2 Apple Silicon 安装包：
 
 ~~~sh
 cd "$HOME/Downloads"
-shasum -a 256 -c Folio-v1.0.1-macos-arm64.dmg.sha256
+shasum -a 256 -c Folio-v1.0.2-macos-arm64.dmg.sha256
 ~~~
 
 输出文件名和 `OK` 表示文件与公布的摘要一致。
 
 ### Windows（10 / 11 · x64）
 
-下载 `Folio-v1.0.1-win-x64-setup.exe`（或便携版 `Folio-v1.0.1-win-x64-portable.zip`）与对应 `.sha256` 文件，在 PowerShell 中核对：
+下载 `Folio-v1.0.2-win-x64-setup.exe`（或便携版 `Folio-v1.0.2-win-x64-portable.zip`）与对应 `.sha256` 文件，在 PowerShell 中核对：
 
 ~~~powershell
 cd "$env:USERPROFILE\Downloads"
-Get-FileHash .\Folio-v1.0.1-win-x64-setup.exe -Algorithm SHA256
-Get-Content .\Folio-v1.0.1-win-x64-setup.exe.sha256
+Get-FileHash .\Folio-v1.0.2-win-x64-setup.exe -Algorithm SHA256
+Get-Content .\Folio-v1.0.2-win-x64-setup.exe.sha256
 ~~~
 
 比对两行哈希一致即可继续安装。找不到文件时检查目录和浏览器是否给重名文件加了编号。摘要不匹配时请停止安装，从[本仓库的发布页](https://github.com/Tauh8/folio-paper-reader/releases)重新下载两份文件。若仍有异常，请记录版本、架构和校验输出。

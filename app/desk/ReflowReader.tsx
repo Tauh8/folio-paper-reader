@@ -55,7 +55,7 @@ import {
   reflowTopToPdfPos,
 } from "./scrollSync";
 import {
-  alignMarkdownOffsetToBlock,
+  alignMarkdownSelectionToBlock,
   alignPdfSelectionToBlocks,
   type SentenceAlignment,
 } from "./sentenceAlign";
@@ -72,6 +72,7 @@ export type PdfSelectionHint = {
 export type ReflowNavigation = {
   goPage: (page: number, smooth?: boolean) => void;
   syncFromPdf: (pos: PdfScrollProgress) => void;
+  holdSync: (ms?: number) => void;
 };
 
 type Props = {
@@ -247,30 +248,145 @@ const RichParagraph = memo(function RichParagraph({
   );
 });
 
-function clickCaretOffset(
+type SelectionRangeInfo = {
+  rawRange: [number, number];
+  renderedRange: [number, number];
+  renderedTotal: number;
+  startInside: boolean;
+  endInside: boolean;
+};
+
+function selectionRangeInContainer(
   container: HTMLElement,
-  rawLength?: number,
-): number | null {
-  const sel = window.getSelection();
-  if (!sel || !sel.isCollapsed || !sel.anchorNode) return null;
-  if (!container.contains(sel.anchorNode)) return null;
+  range: Range,
+  rawLength: number,
+): SelectionRangeInfo | null {
   try {
-    const r = document.createRange();
-    r.selectNodeContents(container);
-    r.setEnd(sel.anchorNode, sel.anchorOffset);
-    const renderedOffset = r.toString().length;
-    const totalRendered = (container.textContent || "").length;
-    if (
-      rawLength &&
-      totalRendered > 0 &&
-      Math.abs(totalRendered - rawLength) > 3
-    ) {
-      return Math.round((renderedOffset / totalRendered) * rawLength);
+    const startInside = container.contains(range.startContainer);
+    const endInside = container.contains(range.endContainer);
+    if (!startInside && !endInside && !range.intersectsNode(container)) {
+      return null;
     }
-    return renderedOffset;
+    const totalRendered = (container.textContent || "").length;
+    if (totalRendered === 0) return null;
+
+    let renderedStart = 0;
+    if (startInside) {
+      const pre = document.createRange();
+      pre.selectNodeContents(container);
+      pre.setEnd(range.startContainer, range.startOffset);
+      renderedStart = pre.toString().length;
+    }
+
+    let renderedEnd = totalRendered;
+    if (endInside) {
+      const upto = document.createRange();
+      upto.selectNodeContents(container);
+      upto.setEnd(range.endContainer, range.endOffset);
+      renderedEnd = upto.toString().length;
+    }
+
+    if (renderedEnd <= renderedStart) return null;
+
+    let rawStart = renderedStart;
+    let rawEnd = renderedEnd;
+    if (rawLength > 0 && Math.abs(totalRendered - rawLength) > 3) {
+      rawStart = Math.round((renderedStart / totalRendered) * rawLength);
+      rawEnd = Math.round((renderedEnd / totalRendered) * rawLength);
+    }
+    rawStart = Math.max(0, Math.min(rawLength, rawStart));
+    rawEnd = Math.max(rawStart, Math.min(rawLength, rawEnd));
+
+    return {
+      rawRange: [rawStart, rawEnd],
+      renderedRange: [renderedStart, renderedEnd],
+      renderedTotal: totalRendered,
+      startInside,
+      endInside,
+    };
   } catch {
     return null;
   }
+}
+
+function resolveTextOffset(
+  container: HTMLElement,
+  targetOffset: number,
+  preferNextAtBoundary: boolean,
+): { node: Text; offset: number } | null {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let consumed = 0;
+  let lastNode: Text | null = null;
+  let cur = walker.nextNode() as Text | null;
+  while (cur) {
+    const len = cur.data.length;
+    const hit = preferNextAtBoundary
+      ? targetOffset < consumed + len
+      : targetOffset <= consumed + len;
+    if (hit) {
+      return { node: cur, offset: Math.max(0, targetOffset - consumed) };
+    }
+    consumed += len;
+    lastNode = cur;
+    cur = walker.nextNode() as Text | null;
+  }
+  return lastNode ? { node: lastNode, offset: lastNode.data.length } : null;
+}
+
+function restoreRenderedSelection(
+  container: HTMLElement,
+  startOffset: number,
+  endOffset: number,
+  prevTotal: number,
+  externalStart?: { node: Node; offset: number } | null,
+  externalEnd?: { node: Node; offset: number } | null,
+): void {
+  const sel = window.getSelection();
+  if (!sel) return;
+  const total = (container.textContent || "").length;
+  if (total === 0) return;
+
+  let clampedStart = Math.max(0, Math.min(total, startOffset));
+  let clampedEnd = Math.max(clampedStart, Math.min(total, endOffset));
+  if (prevTotal > 0 && Math.abs(total - prevTotal) > 4) {
+    clampedStart = Math.max(
+      0,
+      Math.min(total, Math.round((startOffset / prevTotal) * total)),
+    );
+    clampedEnd = Math.max(
+      clampedStart,
+      Math.min(total, Math.round((endOffset / prevTotal) * total)),
+    );
+  }
+  if (clampedEnd <= clampedStart && !externalStart && !externalEnd) return;
+
+  const startPos =
+    externalStart && externalStart.node.isConnected
+      ? externalStart
+      : resolveTextOffset(container, clampedStart, true);
+  const endPos =
+    externalEnd && externalEnd.node.isConnected
+      ? externalEnd
+      : resolveTextOffset(container, clampedEnd, false);
+  if (!startPos || !endPos) return;
+
+  try {
+    const r = document.createRange();
+    r.setStart(startPos.node, startPos.offset);
+    r.setEnd(endPos.node, endPos.offset);
+    if (r.collapsed) return;
+    sel.removeAllRanges();
+    sel.addRange(r);
+  } catch {
+    /* ignore transient DOM boundary errors */
+  }
+}
+
+function isInteractiveSelectionTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !!target.closest("button, a, input, select, .rf-block-actions")
+  );
 }
 
 type RenderItem =
@@ -442,7 +558,6 @@ const CaptionContent = memo(function CaptionContent({
   displayMode,
   streaming,
   alignment,
-  onClickSentence,
   onJumpPdf,
   onRetranslate,
   onCopy,
@@ -452,11 +567,6 @@ const CaptionContent = memo(function CaptionContent({
   displayMode: MarkdownExportMode;
   streaming: boolean;
   alignment?: SentenceAlignment | null;
-  onClickSentence?: (
-    block: MarkdownBlock,
-    offset: number,
-    inTranslation: boolean,
-  ) => void;
   onJumpPdf: (page: number, fraction?: number) => void;
   onRetranslate: (id: string) => void;
   onCopy: (text: string) => void;
@@ -482,11 +592,8 @@ const CaptionContent = memo(function CaptionContent({
       {showOrig && (
         <p
           className="rf-caption-orig"
-          onClick={(e) => {
-            if (!onClickSentence) return;
-            const off = clickCaretOffset(e.currentTarget, caption.text.length);
-            if (off !== null) onClickSentence(caption, off, false);
-          }}
+          data-align-block={caption.id}
+          data-align-role="orig"
         >
           <RichParagraph
             text={caption.text}
@@ -501,14 +608,8 @@ const CaptionContent = memo(function CaptionContent({
       {showTrans && (
         <p
           className="rf-caption-trans"
-          onClick={(e) => {
-            if (!onClickSentence || !caption.translation) return;
-            const off = clickCaretOffset(
-              e.currentTarget,
-              caption.translation.length,
-            );
-            if (off !== null) onClickSentence(caption, off, true);
-          }}
+          data-align-block={caption.id}
+          data-align-role="trans"
         >
           {caption.translation ? (
             <RichParagraph
@@ -544,7 +645,6 @@ const ReflowItemCard = memo(function ReflowItemCard({
   isStreaming,
   isCaptionStreaming,
   alignment,
-  onClickSentence,
   onJumpPdf,
   onRetranslate,
   onCopy,
@@ -556,11 +656,6 @@ const ReflowItemCard = memo(function ReflowItemCard({
   isStreaming: boolean;
   isCaptionStreaming: boolean;
   alignment?: SentenceAlignment | null;
-  onClickSentence?: (
-    block: MarkdownBlock,
-    offset: number,
-    inTranslation: boolean,
-  ) => void;
   onJumpPdf: (page: number, fraction?: number) => void;
   onRetranslate: (id: string) => void;
   onCopy: (text: string) => void;
@@ -586,7 +681,6 @@ const ReflowItemCard = memo(function ReflowItemCard({
             displayMode={displayMode}
             streaming={isCaptionStreaming}
             alignment={alignment}
-            onClickSentence={onClickSentence}
             onJumpPdf={onJumpPdf}
             onRetranslate={onRetranslate}
             onCopy={onCopy}
@@ -624,7 +718,6 @@ const ReflowItemCard = memo(function ReflowItemCard({
             displayMode={displayMode}
             streaming={isCaptionStreaming}
             alignment={alignment}
-            onClickSentence={onClickSentence}
             onJumpPdf={onJumpPdf}
             onRetranslate={onRetranslate}
             onCopy={onCopy}
@@ -642,7 +735,6 @@ const ReflowItemCard = memo(function ReflowItemCard({
         className="rf-block rf-formula-block"
         data-page={block.page}
         data-block-id={block.id}
-        onDoubleClick={() => onJumpPdf(block.page, block.y)}
       >
         <div
           className="rf-formula-katex"
@@ -687,7 +779,11 @@ const ReflowItemCard = memo(function ReflowItemCard({
         data-page={block.page}
         data-block-id={block.id}
       >
-        <p className="rf-ref-text">
+        <p
+          className="rf-ref-text"
+          data-align-block={block.id}
+          data-align-role="orig"
+        >
           <RichParagraph text={block.text} />
         </p>
         <BlockActions
@@ -716,9 +812,21 @@ const ReflowItemCard = memo(function ReflowItemCard({
         data-page={block.page}
         data-block-id={block.id}
       >
-        {showOrig && <h1 className="rf-orig-heading">{block.text}</h1>}
+        {showOrig && (
+          <h1
+            className="rf-orig-heading"
+            data-align-block={block.id}
+            data-align-role="orig"
+          >
+            {block.text}
+          </h1>
+        )}
         {showTrans && (
-          <h1 className="rf-trans-heading">
+          <h1
+            className="rf-trans-heading"
+            data-align-block={block.id}
+            data-align-role="trans"
+          >
             {block.translation || (
               <span className="rf-shimmer">正在翻译标题…</span>
             )}
@@ -739,9 +847,21 @@ const ReflowItemCard = memo(function ReflowItemCard({
         data-page={block.page}
         data-block-id={block.id}
       >
-        {showOrig && <div className="rf-orig-heading">{block.text}</div>}
+        {showOrig && (
+          <div
+            className="rf-orig-heading"
+            data-align-block={block.id}
+            data-align-role="orig"
+          >
+            {block.text}
+          </div>
+        )}
         {showTrans && (
-          <div className="rf-trans-heading">
+          <div
+            className="rf-trans-heading"
+            data-align-block={block.id}
+            data-align-role="trans"
+          >
             {block.translation || (
               <span className="rf-shimmer">正在翻译标题…</span>
             )}
@@ -763,7 +883,6 @@ const ReflowItemCard = memo(function ReflowItemCard({
           displayMode={displayMode}
           streaming={isStreaming}
           alignment={alignment}
-          onClickSentence={onClickSentence}
           onJumpPdf={onJumpPdf}
           onRetranslate={onRetranslate}
           onCopy={onCopy}
@@ -789,11 +908,8 @@ const ReflowItemCard = memo(function ReflowItemCard({
         {showOrig && (
           <p
             className="rf-orig"
-            onClick={(e) => {
-              if (!onClickSentence) return;
-              const off = clickCaretOffset(e.currentTarget, block.text.length);
-              if (off !== null) onClickSentence(block, off, false);
-            }}
+            data-align-block={block.id}
+            data-align-role="orig"
           >
             <RichParagraph
               text={block.text}
@@ -807,14 +923,8 @@ const ReflowItemCard = memo(function ReflowItemCard({
         {showTrans && (
           <p
             className="rf-trans"
-            onClick={(e) => {
-              if (!onClickSentence || !block.translation) return;
-              const off = clickCaretOffset(
-                e.currentTarget,
-                block.translation.length,
-              );
-              if (off !== null) onClickSentence(block, off, true);
-            }}
+            data-align-block={block.id}
+            data-align-role="trans"
           >
             {block.translation ? (
               <RichParagraph
@@ -854,16 +964,12 @@ const ReflowItemCard = memo(function ReflowItemCard({
       }
       data-page={block.page}
       data-block-id={block.id}
-      onDoubleClick={() => onJumpPdf(block.page, block.y)}
     >
       {showOrig && (
         <p
           className="rf-orig"
-          onClick={(e) => {
-            if (!onClickSentence) return;
-            const off = clickCaretOffset(e.currentTarget, block.text.length);
-            if (off !== null) onClickSentence(block, off, false);
-          }}
+          data-align-block={block.id}
+          data-align-role="orig"
         >
           <RichParagraph
             text={block.text}
@@ -877,14 +983,8 @@ const ReflowItemCard = memo(function ReflowItemCard({
       {showTrans && (
         <div
           className="rf-trans"
-          onClick={(e) => {
-            if (!onClickSentence || !block.translation) return;
-            const off = clickCaretOffset(
-              e.currentTarget,
-              block.translation.length,
-            );
-            if (off !== null) onClickSentence(block, off, true);
-          }}
+          data-align-block={block.id}
+          data-align-role="trans"
         >
           {block.translation ? (
             <RichParagraph
@@ -1045,17 +1145,185 @@ export default function ReflowReader({
     return () => cancelAnimationFrame(frame);
   }, [alignFocusKey, activeAlignment]);
 
-  const handleSentenceClick = (
-    block: MarkdownBlock,
-    offset: number,
-    inTranslation: boolean,
-  ) => {
-    const next = alignMarkdownOffsetToBlock(block, offset, inTranslation);
+  const holdSync = (ms = 800) => {
+    scrollOwner.current = {
+      owner: "focus",
+      until: Math.max(scrollOwner.current.until, performance.now() + ms),
+    };
+  };
+
+  const selectionTimerRef = useRef<number | null>(null);
+  const restoreRafRef = useRef<number | null>(null);
+  const windowMouseUpRef = useRef<(() => void) | null>(null);
+
+  const processMarkdownSelection = () => {
+    const scroller = scrollRef.current;
+    if (!scroller || !ftDoc) return;
+
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      if (manualAlign || activeAlignment) {
+        setManualAlign(null);
+        setDismissedPdfSeq(pdfSeq);
+      }
+      return;
+    }
+
+    const selectedRaw = sel.toString();
+    if (selectedRaw.trim().length < 2) {
+      return;
+    }
+
+    const range = sel.getRangeAt(0);
+    if (!scroller.contains(range.commonAncestorContainer)) return;
+
+    const findAlignContainer = (node: Node | null): HTMLElement | null => {
+      if (!node) return null;
+      const el =
+        node.nodeType === Node.ELEMENT_NODE
+          ? (node as HTMLElement)
+          : node.parentElement;
+      const hit = el?.closest<HTMLElement>(
+        "[data-align-block][data-align-role]",
+      );
+      return hit && scroller.contains(hit) ? hit : null;
+    };
+
+    let container =
+      findAlignContainer(range.startContainer) ||
+      findAlignContainer(range.endContainer);
+    if (!container) {
+      for (const cand of scroller.querySelectorAll<HTMLElement>(
+        "[data-align-block][data-align-role]",
+      )) {
+        if (range.intersectsNode(cand)) {
+          container = cand;
+          break;
+        }
+      }
+    }
+    if (!container) return;
+
+    const blockId = container.dataset.alignBlock;
+    const role = container.dataset.alignRole;
+    if (!blockId || (role !== "orig" && role !== "trans")) return;
+
+    const block = ftDoc.blocks.find((b) => b.id === blockId);
+    if (!block) return;
+    const inTranslation = role === "trans";
+    const rawText = inTranslation ? block.translation || "" : block.text;
+    if (!rawText) return;
+
+    const selInfo = selectionRangeInContainer(container, range, rawText.length);
+    if (!selInfo) return;
+
+    const next = alignMarkdownSelectionToBlock(
+      block,
+      selInfo.rawRange,
+      inTranslation,
+    );
     if (!next) return;
+
+    const externalStart = !selInfo.startInside
+      ? { node: range.startContainer, offset: range.startOffset }
+      : null;
+    const externalEnd = !selInfo.endInside
+      ? { node: range.endContainer, offset: range.endOffset }
+      : null;
+
+    setDismissedPdfSeq(pdfSeq);
     setManualAlign({ alignment: next, afterPdfSeq: pdfSeq });
+
+    if (restoreRafRef.current !== null) {
+      cancelAnimationFrame(restoreRafRef.current);
+    }
+    restoreRafRef.current = requestAnimationFrame(() => {
+      restoreRafRef.current = null;
+      const curSel = window.getSelection();
+      if (curSel && !curSel.isCollapsed && curSel.toString() === selectedRaw) {
+        return;
+      }
+      const liveScroller = scrollRef.current;
+      if (!liveScroller) return;
+      const selector = `[data-align-block="${CSS.escape(blockId)}"][data-align-role="${role}"]`;
+      const liveContainer = liveScroller.querySelector<HTMLElement>(selector);
+      if (!liveContainer) return;
+      restoreRenderedSelection(
+        liveContainer,
+        selInfo.renderedRange[0],
+        selInfo.renderedRange[1],
+        selInfo.renderedTotal,
+        externalStart,
+        externalEnd,
+      );
+    });
+
     if (viewMode === "split" && onLocatePdf) {
+      holdSync(900);
       onLocatePdf(next.page, next.origText, block.y);
     }
+  };
+
+  const processSelectionRef = useRef(processMarkdownSelection);
+  useEffect(() => {
+    processSelectionRef.current = processMarkdownSelection;
+  });
+
+  useEffect(() => {
+    return () => {
+      if (selectionTimerRef.current !== null) {
+        window.clearTimeout(selectionTimerRef.current);
+      }
+      if (restoreRafRef.current !== null) {
+        cancelAnimationFrame(restoreRafRef.current);
+      }
+      if (windowMouseUpRef.current) {
+        window.removeEventListener("mouseup", windowMouseUpRef.current);
+        windowMouseUpRef.current = null;
+      }
+    };
+  }, []);
+
+  const scheduleSelectionLocate = () => {
+    if (selectionTimerRef.current !== null) {
+      window.clearTimeout(selectionTimerRef.current);
+    }
+    selectionTimerRef.current = window.setTimeout(() => {
+      selectionTimerRef.current = null;
+      processSelectionRef.current();
+    }, 0);
+  };
+
+  const handleScrollMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || isInteractiveSelectionTarget(e.target)) return;
+    if (restoreRafRef.current !== null) {
+      cancelAnimationFrame(restoreRafRef.current);
+      restoreRafRef.current = null;
+    }
+    if (windowMouseUpRef.current) {
+      window.removeEventListener("mouseup", windowMouseUpRef.current);
+      windowMouseUpRef.current = null;
+    }
+    const onWinUp = () => {
+      windowMouseUpRef.current = null;
+      scheduleSelectionLocate();
+    };
+    windowMouseUpRef.current = onWinUp;
+    window.addEventListener("mouseup", onWinUp, { once: true });
+  };
+
+  const handleScrollMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || isInteractiveSelectionTarget(e.target)) return;
+    if (windowMouseUpRef.current) {
+      window.removeEventListener("mouseup", windowMouseUpRef.current);
+      windowMouseUpRef.current = null;
+    }
+    scheduleSelectionLocate();
+  };
+
+  const handleJumpPdf = (page: number, fraction?: number) => {
+    holdSync(900);
+    onJumpPdf(page, fraction);
   };
 
   const computeKnots = (maxPdfPos: number) => {
@@ -1134,6 +1402,7 @@ export default function ReflowReader({
   useImperativeHandle(navRef, () => ({
     goPage: scrollToPage,
     syncFromPdf,
+    holdSync,
   }));
 
   const didInitialSync = useRef(false);
@@ -1544,6 +1813,8 @@ export default function ReflowReader({
         ref={scrollRef}
         className="rf-scroll"
         style={{ "--rf-size": `${prefs.fontSize}px` } as React.CSSProperties}
+        onMouseDown={handleScrollMouseDown}
+        onMouseUp={handleScrollMouseUp}
       >
         {!ftDoc ? (
           <div className="rf-empty">
@@ -1578,8 +1849,7 @@ export default function ReflowReader({
                       ? activeAlignment
                       : null
                   }
-                  onClickSentence={handleSentenceClick}
-                  onJumpPdf={onJumpPdf}
+                  onJumpPdf={handleJumpPdf}
                   onRetranslate={onRetranslateBlock}
                   onCopy={onCopyBlock}
                   onAsk={onAskBlock}

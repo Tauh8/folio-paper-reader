@@ -573,20 +573,162 @@ try {
   await shot(page, "e2e-split-clean-no-selection-pane.png");
 
   /* -------------------------------------------------------------------- */
-  /* 5. Reverse Click, Bilingual Switch, Cache Reuse & Reload Persistence */
+  /* 5. Reverse Selection-Only Locate, Bilingual Switch, Cache & Reload   */
   /* -------------------------------------------------------------------- */
   console.log(
-    "5/6 Verifying reverse Markdown->PDF click, Bilingual view, and instant cache reload...",
+    "5/6 Verifying selection-only Markdown->PDF locate, Bilingual view, and instant cache reload...",
   );
-  // Click a translated paragraph in Markdown -> reverse alignment activates inline!
-  await page.locator(".rf-paragraph .rf-trans").nth(2).click();
+  // 5a. Plain single-click on a translated paragraph in Markdown MUST NOT trigger
+  // reverse locate/alignment and MUST NOT scroll either pane (it only clears prior align).
+  const clickTarget = page.locator(".rf-paragraph .rf-trans").nth(3);
+  await clickTarget.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(160);
+  const scrollBeforeClick = await page.evaluate(() => {
+    const rf = document.querySelector(".reflow-pane .rf-scroll");
+    const pdf = document.querySelector(".pdf-stage .canvas-area");
+    if (!rf || !pdf) return { rf: 0, pdf: 0 };
+    const bumped = Math.min(
+      Math.max(rf.scrollTop, 90),
+      Math.max(0, rf.scrollHeight - rf.clientHeight),
+    );
+    rf.scrollTop = bumped;
+    return { rf: rf.scrollTop, pdf: pdf.scrollTop };
+  });
+  await page.waitForTimeout(220);
+  const targetGeo = await page.evaluate(() => {
+    const rf = document.querySelector(".reflow-pane .rf-scroll");
+    if (!rf) return null;
+    const box = rf.getBoundingClientRect();
+    const paras = Array.from(
+      document.querySelectorAll(".rf-paragraph .rf-trans"),
+    );
+    const idx = paras.findIndex((p) => {
+      const r = p.getBoundingClientRect();
+      return (
+        r.top >= box.top + 30 &&
+        r.bottom <= box.bottom - 30 &&
+        (p.textContent || "").trim().length >= 16
+      );
+    });
+    const chosen = paras[idx >= 0 ? idx : 2];
+    if (!chosen) return null;
+    const walker = document.createTreeWalker(chosen, NodeFilter.SHOW_TEXT);
+    let textNode = null;
+    let cur = walker.nextNode();
+    while (cur) {
+      if (
+        !cur.parentElement?.closest(".katex") &&
+        (cur.data || "").trim().length >= 8
+      ) {
+        textNode = cur;
+        break;
+      }
+      cur = walker.nextNode();
+    }
+    if (!textNode) return null;
+    const text = textNode.data;
+    const startIdx = Math.min(2, Math.max(0, text.length - 6));
+    const endIdx = Math.min(text.length, startIdx + 6);
+    const range = document.createRange();
+    range.setStart(textNode, startIdx);
+    range.setEnd(textNode, endIdx);
+    const rects = Array.from(range.getClientRects()).filter(
+      (r) => r.width > 4 && r.height > 4,
+    );
+    const r = rects[0] || range.getBoundingClientRect();
+    return {
+      idx: idx >= 0 ? idx : 2,
+      startX: r.left + 1,
+      endX: r.right - 1,
+      y: r.top + r.height / 2,
+      expectedSnippet: text.slice(startIdx, endIdx).trim(),
+    };
+  });
+  assert.ok(targetGeo, "Expected a visible translated paragraph to test");
+  const pdfScrollJustBeforeClick = await page.evaluate(() => {
+    const pdf = document.querySelector(".pdf-stage .canvas-area");
+    return pdf ? pdf.scrollTop : -1;
+  });
+  await page.locator(".rf-paragraph .rf-trans").nth(targetGeo.idx).click();
+  await page.waitForTimeout(350);
+  assert.equal(
+    await page.locator('.rf-align-hit[data-align-source="markdown"]').count(),
+    0,
+    "Plain single-click in right Markdown must NOT trigger reverse PDF alignment",
+  );
+  const scrollAfterPlainClick = await page.evaluate(() => {
+    const rf = document.querySelector(".reflow-pane .rf-scroll");
+    const pdf = document.querySelector(".pdf-stage .canvas-area");
+    return { rf: rf ? rf.scrollTop : -1, pdf: pdf ? pdf.scrollTop : -1 };
+  });
+  assert.ok(
+    Math.abs(scrollAfterPlainClick.rf - scrollBeforeClick.rf) <= 2,
+    `Plain click in Markdown must not scroll right pane (before=${scrollBeforeClick.rf}, after=${scrollAfterPlainClick.rf})`,
+  );
+  assert.ok(
+    Math.abs(scrollAfterPlainClick.pdf - pdfScrollJustBeforeClick) <= 2,
+    `Plain click in Markdown must not scroll left PDF (before=${pdfScrollJustBeforeClick}, after=${scrollAfterPlainClick.pdf})`,
+  );
+
+  // 5b. Drag-selecting ("划线") text in right Markdown MUST activate reverse alignment,
+  // keep right Markdown scroll rock-steady, AND preserve the native text selection for copy.
+  await page.mouse.move(targetGeo.startX, targetGeo.y);
+  await page.mouse.down();
+  await page.mouse.move(targetGeo.endX, targetGeo.y, { steps: 8 });
+  await page.mouse.up();
   await page.waitForTimeout(300);
+  const dragDiag = await page.evaluate(() => {
+    const sel = window.getSelection();
+    const hits = Array.from(document.querySelectorAll(".rf-align-hit")).map(
+      (el) => ({
+        src: el.getAttribute("data-align-source"),
+        text: (el.textContent || "").slice(0, 40),
+      }),
+    );
+    return {
+      selText: sel ? sel.toString() : "",
+      isCollapsed: sel ? sel.isCollapsed : true,
+      rangeCount: sel ? sel.rangeCount : 0,
+      hits,
+    };
+  });
+  assert.ok(
+    dragDiag.hits.some((h) => h.src === "markdown"),
+    `Expected .rf-align-hit[data-align-source="markdown"] after drag; targetGeo=${JSON.stringify(targetGeo)}, dragDiag=${JSON.stringify(dragDiag)}`,
+  );
+  await page.waitForTimeout(450);
   assert.equal(
     await page
       .locator(".rf-align-hit")
       .first()
       .getAttribute("data-align-source"),
     "markdown",
+  );
+  const afterDragState = await page.evaluate(() => {
+    const rf = document.querySelector(".reflow-pane .rf-scroll");
+    const sel = window.getSelection();
+    return {
+      rfScroll: rf ? rf.scrollTop : -1,
+      selectedText: sel ? sel.toString().trim() : "",
+      isCollapsed: sel ? sel.isCollapsed : true,
+    };
+  });
+  assert.ok(
+    Math.abs(afterDragState.rfScroll - scrollBeforeClick.rf) <= 4,
+    `Drag-selecting in right Markdown must NOT jump/yank right pane scroll (before=${scrollBeforeClick.rf}, after=${afterDragState.rfScroll})`,
+  );
+  assert.ok(
+    !afterDragState.isCollapsed && afterDragState.selectedText.length >= 2,
+    `Drag-selecting in right Markdown must preserve native selection for copy, got ${JSON.stringify(afterDragState)}`,
+  );
+
+  // 5c. Clicking once inside the paragraph after selection dismisses the highlight cleanly without jumping.
+  await page.mouse.click(targetGeo.startX + 2, targetGeo.y);
+  await page.waitForTimeout(250);
+  assert.equal(
+    await page.locator(".rf-align-hit").count(),
+    0,
+    "Single-clicking after drag selection should cleanly dismiss alignment highlight",
   );
 
   // Switch to Bilingual view -> instant, no 划词翻译, both EN & ZH rendered

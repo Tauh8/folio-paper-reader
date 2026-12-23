@@ -23,7 +23,7 @@ export type PdfScrollProgress = {
 };
 
 export type ReaderNavigation = {
-  go: (page: number, fraction?: number) => void;
+  go: (page: number, fraction?: number, silent?: boolean) => void;
   zoom: (factor: number) => void;
   scrollFraction?: (page: number, fraction: number) => void;
 };
@@ -164,9 +164,20 @@ export default function PdfPage(props: Props) {
           !!layers.status(view, latest.current.smart)
         );
       }
+      let suppressScrollUntil = 0;
+      let silentJump = false;
       const position = trackPagePosition(v, host, pageReady, (enabled) => {
         if (enabled) observer?.observe(pages);
-        else observer?.unobserve(pages);
+        else {
+          observer?.unobserve(pages);
+          if (silentJump) {
+            silentJump = false;
+            suppressScrollUntil = Math.max(
+              suppressScrollUntil,
+              performance.now() + 160,
+            );
+          }
+        }
       });
       ac.signal.addEventListener("abort", position.cancel, { once: true });
       function report(n: number) {
@@ -231,7 +242,6 @@ export default function PdfPage(props: Props) {
         latest.current.onPage(pageNumber);
         report(pageNumber);
       });
-      let suppressScrollUntil = 0;
       const probeOffset = () => Math.min(84, host.clientHeight * 0.14);
       const posAtDocY = (docY: number): { page: number; fraction: number } => {
         const count = v.pagesCount;
@@ -289,7 +299,7 @@ export default function PdfPage(props: Props) {
       host.addEventListener(
         "scroll",
         () => {
-          if (performance.now() < suppressScrollUntil) return;
+          if (silentJump || performance.now() < suppressScrollUntil) return;
           if (!scrollFrame)
             scrollFrame = requestAnimationFrame(emitScrollProgress);
         },
@@ -318,10 +328,23 @@ export default function PdfPage(props: Props) {
         host.scrollTop = desired;
         v.update();
       };
-      navigation.current = { go: position.go, zoom: zoomTo, scrollFraction };
+      const goNav = (page: number, fraction?: number, silent = false) => {
+        if (silent) {
+          silentJump = true;
+          suppressScrollUntil = performance.now() + 260;
+        } else {
+          silentJump = false;
+        }
+        position.go(page, fraction);
+      };
+      navigation.current = { go: goNav, zoom: zoomTo, scrollFraction };
+      const cancelJump = () => {
+        silentJump = false;
+        position.cancel();
+      };
       const interrupt = { ...options, capture: true };
-      host.addEventListener("pointerdown", position.cancel, interrupt);
-      document.addEventListener("keydown", position.cancel, interrupt);
+      host.addEventListener("pointerdown", cancelJump, interrupt);
+      document.addEventListener("keydown", cancelJump, interrupt);
       let pending = 1,
         ox = 0,
         oy = 0;
@@ -341,7 +364,7 @@ export default function PdfPage(props: Props) {
       host.addEventListener(
         "wheel",
         (e) => {
-          if (!e.ctrlKey || !initial) return position.cancel();
+          if (!e.ctrlKey || !initial) return cancelJump();
           e.preventDefault();
           if (pinch) return;
           queue(

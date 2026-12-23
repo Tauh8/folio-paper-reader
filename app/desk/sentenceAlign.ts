@@ -640,25 +640,58 @@ export function alignPdfSelectionToBlocks(
 }
 
 /**
- * Reverse alignment: given a clicked character offset inside `block.translation` (or `block.text`),
- * find the matching sentence in both languages so Markdown clicks can highlight & focus the PDF!
+ * Reverse alignment: given a selected character range `[start, end]` inside `block.translation`
+ * (or `block.text`), find the matching sentence span in both languages so highlighting text in
+ * the Markdown pane can locate & focus the corresponding original text in the PDF.
  */
-export function alignMarkdownOffsetToBlock(
+export function alignMarkdownSelectionToBlock(
   block: MarkdownBlock,
-  offset: number,
+  selectionRange: [number, number],
   inTranslation: boolean,
 ): SentenceAlignment | null {
   if (!block.text) return null;
+  const rawStart = Math.min(selectionRange[0], selectionRange[1]);
+  const rawEnd = Math.max(selectionRange[0], selectionRange[1]);
 
   if (!inTranslation || !block.translation) {
+    const srcLen = block.text.length;
+    const selStart = Math.max(0, Math.min(srcLen, rawStart));
+    const selEnd = Math.max(selStart, Math.min(srcLen, rawEnd));
     const srcSents = splitEnglishSentences(block.text);
-    const chosen =
-      srcSents.find((s) => offset >= s.start && offset <= s.end) ?? srcSents[0];
-    if (!chosen) return null;
+    if (!srcSents.length) return null;
+
+    let sFirst = -1;
+    let sLast = -1;
+    if (selEnd > selStart) {
+      for (let i = 0; i < srcSents.length; i++) {
+        const s = srcSents[i];
+        const overlap = Math.min(s.end, selEnd) - Math.max(s.start, selStart);
+        if (overlap > 0) {
+          const frac =
+            overlap / Math.max(1, Math.min(s.end - s.start, selEnd - selStart));
+          if (overlap >= 4 || frac >= 0.25 || sFirst === -1) {
+            if (sFirst === -1) sFirst = i;
+            sLast = i;
+          }
+        }
+      }
+    }
+    if (sFirst === -1) {
+      const idx = srcSents.findIndex(
+        (s) => selStart >= s.start && selStart <= s.end,
+      );
+      sFirst = idx >= 0 ? idx : 0;
+      sLast = sFirst;
+    }
+
+    const origSpan: [number, number] = [
+      srcSents[sFirst].start,
+      srcSents[sLast].end,
+    ];
     const { origSentenceRange, transRange } = alignRangeToTranslation(
       block.text,
       block.translation ?? "",
-      [chosen.start, chosen.end],
+      origSpan,
     );
     return {
       blockId: block.id,
@@ -674,10 +707,41 @@ export function alignMarkdownOffsetToBlock(
     };
   }
 
+  const trLen = block.translation.length;
+  const selStart = Math.max(0, Math.min(trLen, rawStart));
+  const selEnd = Math.max(selStart, Math.min(trLen, rawEnd));
   const trSents = splitTranslatedSentences(block.translation);
-  const chosenTr =
-    trSents.find((s) => offset >= s.start && offset <= s.end) ?? trSents[0];
-  if (!chosenTr) return null;
+  if (!trSents.length) return null;
+
+  let tFirst = -1;
+  let tLast = -1;
+  if (selEnd > selStart) {
+    for (let i = 0; i < trSents.length; i++) {
+      const s = trSents[i];
+      const overlap = Math.min(s.end, selEnd) - Math.max(s.start, selStart);
+      if (overlap > 0) {
+        const frac =
+          overlap / Math.max(1, Math.min(s.end - s.start, selEnd - selStart));
+        if (overlap >= 3 || frac >= 0.25 || tFirst === -1) {
+          if (tFirst === -1) tFirst = i;
+          tLast = i;
+        }
+      }
+    }
+  }
+  if (tFirst === -1) {
+    const idx = trSents.findIndex(
+      (s) => selStart >= s.start && selStart <= s.end,
+    );
+    tFirst = idx >= 0 ? idx : 0;
+    tLast = tFirst;
+  }
+
+  const transRange: [number, number] = [
+    trSents[tFirst].start,
+    trSents[tLast].end,
+  ];
+  const chosenTrText = block.translation.slice(transRange[0], transRange[1]);
 
   const srcSents = splitEnglishSentences(block.text);
   if (!srcSents.length) {
@@ -685,43 +749,104 @@ export function alignMarkdownOffsetToBlock(
       blockId: block.id,
       page: block.page,
       origRange: [0, block.text.length],
-      transRange: [chosenTr.start, chosenTr.end],
+      transRange,
       origText: block.text,
-      transText: chosenTr.text,
+      transText: chosenTrText,
+      source: "markdown",
+    };
+  }
+  if (srcSents.length === 1) {
+    return {
+      blockId: block.id,
+      page: block.page,
+      origRange: [srcSents[0].start, srcSents[0].end],
+      transRange,
+      origText: srcSents[0].text,
+      transText: chosenTrText,
       source: "markdown",
     };
   }
 
-  const trLen = Math.max(1, block.translation.length);
+  const safeTrLen = Math.max(1, trLen);
   const srcLen = Math.max(1, block.text.length);
-  const trMid = (chosenTr.start + chosenTr.end) / 2 / trLen;
-  const trIdx = trSents.indexOf(chosenTr);
-  const trAnchors = extractAnchors(chosenTr.text);
+  const trRatioStart = transRange[0] / safeTrLen;
+  const trRatioEnd = transRange[1] / safeTrLen;
+  const trMidRatio = (trRatioStart + trRatioEnd) / 2;
+  const targetWindowCount = Math.max(
+    1,
+    Math.round(((tLast - tFirst + 1) / trSents.length) * srcSents.length),
+  );
+
+  const trAnchors = extractAnchors(chosenTrText);
+  const srcAnchors = srcSents.map((s) => extractAnchors(s.text));
   const sameCount = srcSents.length === trSents.length;
 
-  let bestSrc = srcSents[0];
+  let bestOrigRange: [number, number] = [srcSents[0].start, srcSents[0].end];
   let bestScore = -Infinity;
+
+  const maxSpan = Math.min(
+    srcSents.length,
+    Math.max(targetWindowCount + 1, tLast - tFirst + 2),
+  );
+  const minSpan = Math.max(1, targetWindowCount - 1);
+
   for (let i = 0; i < srcSents.length; i++) {
-    const s = srcSents[i];
-    const sMid = (s.start + s.end) / 2 / srcLen;
-    let score = 3.0 - Math.abs(sMid - trMid) * 4.5;
-    if (sameCount && i === trIdx) score += 2.2;
-    if (trAnchors.length) {
-      score += anchorOverlapScore(trAnchors, extractAnchors(s.text));
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      bestSrc = s;
+    for (
+      let len = minSpan;
+      len <= maxSpan && i + len <= srcSents.length;
+      len++
+    ) {
+      const j = i + len - 1;
+      const sStartRatio = srcSents[i].start / srcLen;
+      const sEndRatio = srcSents[j].end / srcLen;
+      const sMidRatio = (sStartRatio + sEndRatio) / 2;
+
+      const midDist = Math.abs(sMidRatio - trMidRatio);
+      const startDist = Math.abs(sStartRatio - trRatioStart);
+      const endDist = Math.abs(sEndRatio - trRatioEnd);
+      let score = 3.0 - (midDist * 3.8 + startDist * 1.4 + endDist * 1.4);
+
+      if (sameCount && i === tFirst && j === tLast) {
+        score += 2.2;
+      }
+
+      score -= Math.abs(len - targetWindowCount) * 0.55;
+
+      if (trAnchors.length) {
+        const winAnchors = Array.from(
+          new Set(srcAnchors.slice(i, j + 1).flat()),
+        );
+        const anchorScore = anchorOverlapScore(trAnchors, winAnchors);
+        score +=
+          anchorScore -
+          (len > targetWindowCount && anchorScore === 0 ? 0.5 : 0);
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestOrigRange = [srcSents[i].start, srcSents[j].end];
+      }
     }
   }
 
   return {
     blockId: block.id,
     page: block.page,
-    origRange: [bestSrc.start, bestSrc.end],
-    transRange: [chosenTr.start, chosenTr.end],
-    origText: bestSrc.text,
-    transText: chosenTr.text,
+    origRange: bestOrigRange,
+    transRange,
+    origText: block.text.slice(bestOrigRange[0], bestOrigRange[1]),
+    transText: chosenTrText,
     source: "markdown",
   };
+}
+
+/**
+ * Reverse alignment for a single character offset inside `block.translation` (or `block.text`).
+ */
+export function alignMarkdownOffsetToBlock(
+  block: MarkdownBlock,
+  offset: number,
+  inTranslation: boolean,
+): SentenceAlignment | null {
+  return alignMarkdownSelectionToBlock(block, [offset, offset], inTranslation);
 }

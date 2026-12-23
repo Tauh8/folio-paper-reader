@@ -423,15 +423,17 @@ function PdfReader({
     }
   }
   function jumpFromReflow(targetPage: number, fraction?: number) {
+    reflowNav.current?.holdSync(900);
     if (readView === "bilingual") {
       setRequestedView("split");
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          navigation.current?.go(targetPage, fraction);
+          reflowNav.current?.holdSync(900);
+          navigation.current?.go(targetPage, fraction, true);
         });
       });
     } else {
-      navigation.current?.go(targetPage, fraction);
+      navigation.current?.go(targetPage, fraction, true);
     }
   }
   async function locateFromReflow(
@@ -440,6 +442,7 @@ function PdfReader({
     fraction?: number,
   ) {
     if (!doc) return;
+    reflowNav.current?.holdSync(1000);
     if (readView === "bilingual") {
       setRequestedView("split");
       await new Promise<void>((resolve) =>
@@ -447,14 +450,17 @@ function PdfReader({
       );
     }
     if (!quote.trim()) {
-      navigation.current?.go(targetPage, fraction);
+      reflowNav.current?.holdSync(900);
+      navigation.current?.go(targetPage, fraction, true);
       return;
     }
     try {
       const target = await locate(paper.id, targetPage, quote, true);
-      showCitation({ from: destination, target });
+      reflowNav.current?.holdSync(900);
+      showCitation({ from: destination, target, keepReflow: true });
     } catch {
-      navigation.current?.go(targetPage, fraction);
+      reflowNav.current?.holdSync(900);
+      navigation.current?.go(targetPage, fraction, true);
     }
   }
   function askFromBlock(block: MarkdownBlock) {
@@ -493,13 +499,16 @@ function PdfReader({
     };
   }, [paper.id, paper.pdfUrl, reload]);
 
-  function go(n: number, fraction?: number) {
+  function go(n: number, fraction?: number, syncReflow = true) {
     if (!doc) return;
     const next = Math.max(1, Math.min(doc.numPages, Math.round(n) || 1));
     setPage(next);
     savePage(next);
-    navigation.current?.go(next, fraction);
-    if (readView !== "pdf") {
+    if (!syncReflow) {
+      reflowNav.current?.holdSync(900);
+    }
+    navigation.current?.go(next, fraction, !syncReflow);
+    if (syncReflow && readView !== "pdf") {
       reflowNav.current?.goPage(next, true);
     }
     if (narrow) setPanel("auto");
@@ -507,11 +516,14 @@ function PdfReader({
   const [citation, showCitation] = useState<{
     from: Destination | undefined;
     target: Destination;
+    keepReflow?: boolean;
   }>();
+  const activeCitation =
+    citation && citation.from === destination ? citation : undefined;
   useDestination(
-    citation && citation.from === destination ? citation.target : destination,
+    activeCitation ? activeCitation.target : destination,
     !!doc,
-    go,
+    (n, fraction) => go(n, fraction, !activeCitation?.keepReflow),
   );
   async function goToSource(page: number, quote?: string) {
     if (!doc || page < 1 || page > doc.numPages) {

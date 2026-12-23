@@ -7,6 +7,7 @@ import {
   alignRangeToTranslation,
   alignPdfSelectionToBlocks,
   alignMarkdownOffsetToBlock,
+  alignMarkdownSelectionToBlock,
 } from "../app/desk/sentenceAlign.ts";
 
 test("splitEnglishSentences preserves abbreviations and decimal numbers", () => {
@@ -113,4 +114,34 @@ test("alignMarkdownOffsetToBlock maps clicked Chinese sentence back to exact Eng
   assert.equal(aligned.source, "markdown");
   assert.match(aligned.origText, /16\.4% to 55\.7%/);
   assert.match(aligned.transText, /16\.4% 提升至 55\.7%/);
+});
+
+test("alignMarkdownSelectionToBlock maps selected Chinese phrase or multi-sentence span back to English", () => {
+  const block = {
+    id: "p2-b3",
+    kind: "paragraph",
+    page: 2,
+    y: 0.42,
+    text: "Our zero-shot method requires no retraining. On 1009 tasks in simulated homes, adding Wi-Fi raises the success rate from 16.4% to 55.7%. Real robot experiments confirm these findings.",
+    translation:
+      "我们的零样本方法无需重新训练。在仿真家庭的 1009 项任务中，加入 Wi-Fi 将成功率从 16.4% 提升至 55.7%。真实机器人实验进一步验证了这些结论。",
+  };
+
+  // Single-sentence partial highlight ("加入 Wi-Fi 将成功率")
+  const s1 = block.translation.indexOf("加入 Wi-Fi");
+  const e1 = s1 + "加入 Wi-Fi 将成功率".length;
+  const single = alignMarkdownSelectionToBlock(block, [s1, e1], true);
+  assert.ok(single);
+  assert.equal(single.source, "markdown");
+  assert.match(single.origText, /16\.4% to 55\.7%/);
+  assert.match(single.transText, /16\.4% 提升至 55\.7%/);
+
+  // Two-sentence highlight spanning sentences 1 and 2
+  const s2 = block.translation.indexOf("无需重新训练");
+  const e2 = block.translation.indexOf("55.7%") + 5;
+  const multi = alignMarkdownSelectionToBlock(block, [s2, e2], true);
+  assert.ok(multi);
+  assert.match(multi.origText, /^Our zero-shot method/);
+  assert.match(multi.origText, /55\.7%\.$/);
+  assert.doesNotMatch(multi.origText, /Real robot/);
 });
