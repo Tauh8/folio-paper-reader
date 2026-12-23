@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "edSignature": "EdwiSbbLdzicLch67qdgj+Qz2ttlLd0UklFMd+WF+oLVrel+Yv4HUo1vZ1vdTjsgo2TfzoNEiKKe7NNZvhahCQ==",
+  "payload": "{\"arch\":\"x64\",\"items\":[{\"version\":\"1.0.2\",\"channel\":\"stable\",\"pubDate\":\"2026-12-23T06:08:34Z\",\"url\":\"https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.2/Folio-v1.0.2-win-x64-setup.exe\",\"bytes\":23372387,\"sha256\":\"a0004a29937a8d3d7be93ec54d1272240dc498e02c5fdf71061707b83f380b02\",\"summary\":\"**全文对照改为「划线定位原文」**：右侧 Markdown 译文不再因普通单击或双击误触发左侧 PDF 跳转；仅在拖选划线（≥ 2 字）时执行句级/跨句反向对齐并高亮左侧原文。高亮渲染后自动保留浏览器原生文字选区，可直接复制所划内容，再次单击即可静默清除高亮。\"}]}"
+}

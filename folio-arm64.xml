@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Folio</title>
     <item>
-      <title>Folio 0.10.0</title>
-      <pubDate>Wed, 16 Dec 2026 07:28:00 +0000</pubDate>
-      <sparkle:version>70</sparkle:version>
-      <sparkle:shortVersionString>0.10.0</sparkle:shortVersionString>
+      <title>Folio 1.0.2</title>
+      <pubDate>Wed, 23 Dec 2026 06:08:34 +0000</pubDate>
+      <sparkle:version>82</sparkle:version>
+      <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="plain-text">支持同时打开多篇论文。右键论文选「在新窗口中打开」，在 Mac 上点「窗口 → 左右并排」即可对照阅读。按 ⌘N 可再开一个文献库窗口。</description>
-      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v0.10.0/Folio-v0.10.0-macos-arm64.dmg" length="24746634" type="application/octet-stream" sparkle:edSignature="+vX4+9WRNDTuVdAsfA7qpK8cBfd1M+IYbQY4cCHeE5Drz1sAtizmgqYr1TW4niLyEnN1HvB/YBtx6Rk6DT6GDA=="></enclosure>
+      <description sparkle:format="plain-text">**全文对照改为「划线定位原文」**：右侧 Markdown 译文不再因普通单击或双击误触发左侧 PDF 跳转；仅在拖选划线（≥ 2 字）时执行句级/跨句反向对齐并高亮左侧原文。高亮渲染后自动保留浏览器原生文字选区，可直接复制所划内容，再次单击即可静默清除高亮。</description>
+      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.2/Folio-v1.0.2-macos-arm64.dmg" length="24880156" type="application/octet-stream" sparkle:edSignature="qNvHEEeepO13+9cxmPdduEw6J02ELLupbF0raOQf3Et1VOxs++plamZtpcP2UlKlYLtNdFtN7QxrzOUKNj0CAw=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: kMS2OynixD50rA9mDkINKMhur1f8mEaT/EHZi8o5Fejjm4Z4QKAqw0966ZF6zZVBso/Dhz2w2k++KVSBHRUVDQ==
-length: 1278
+edSignature: m/8biCag+BlvXRr7YbVPEa4LgThjpiCU2xL6/iuEmGbfF46M3EstcVjOTr9XEDZ8bjuf5XoNgcyO3fSQfKYRBg==
+length: 1437
 -->
