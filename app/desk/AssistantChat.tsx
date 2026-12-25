@@ -399,8 +399,8 @@ export default function AssistantChat({
             attach && quote
               ? "围绕选段提问…"
               : webSearch
-                ? "就论文或知识问题提问（已开启联网搜索）…"
-                : "就这篇论文或相关知识提问…"
+                ? "就论文或知识提问（已联网）…"
+                : "就论文或相关知识提问…"
           }
           value={draft}
           maxLength={3000}
@@ -425,35 +425,49 @@ export default function AssistantChat({
         <div className="composer-actions">
           {!attach && (
             <button
+              type="button"
               className="add-excerpt"
               onClick={include}
               disabled={!canInclude}
+              aria-label={
+                canInclude ? "引用原文" : "引用原文（请先在论文中选择文字）"
+              }
               title={canInclude ? "引用当前选段" : "请先在论文中选择文字"}
             >
               <Plus />
-              引用原文
+              <span>引用原文</span>
             </button>
           )}
-          <label title="允许助手按你的要求在这篇 PDF 上添加笔记">
-            <input
-              type="checkbox"
-              checked={writable}
-              onChange={(e) => {
-                setWritable(e.target.checked);
-                saveLocal("assistant.annotate", e.target.checked);
-              }}
-            />
-            <i aria-hidden="true" />
-            允许批注
-          </label>
+          <button
+            type="button"
+            className="annotate-toggle"
+            aria-pressed={writable}
+            aria-label={writable ? "允许批注（已开启）" : "允许批注"}
+            title={
+              writable
+                ? "已允许助手在这篇 PDF 上添加批注，点击关闭"
+                : "允许助手按你的要求在这篇 PDF 上添加批注"
+            }
+            onClick={() => {
+              setWritable((prev) => {
+                const next = !prev;
+                saveLocal("assistant.annotate", next);
+                return next;
+              });
+            }}
+          >
+            <NotebookPen size={13} />
+            <span>允许批注</span>
+          </button>
           <button
             type="button"
             className="web-search-toggle"
             aria-pressed={webSearch}
+            aria-label={webSearch ? "联网搜索（已开启）" : "联网搜索"}
             title={
               webSearch
-                ? "已开启 DeepSeek 官方联网搜索，点击关闭"
-                : "开启 DeepSeek 官方联网搜索，补充背景知识与最新资料"
+                ? "已开启联网搜索，点击关闭"
+                : "开启联网搜索，补充背景知识与最新资料"
             }
             onClick={() => {
               setWebSearch((prev) => {

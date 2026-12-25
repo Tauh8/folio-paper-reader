@@ -38,10 +38,81 @@ export function quoteFlowLabels(source: string) {
   );
 }
 
+function isMarkdownTableLine(line: string) {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return false;
+  if (trimmed.startsWith("|") || trimmed.endsWith("|")) return true;
+  return /[^\\]\|.*[^\\]\|/.test(trimmed);
+}
+
+function promoteDisplayMath(text: string) {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let inBlockMath = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^(?:>[ \t]*)*\$\$[ \t]*$/.test(trimmed)) {
+      inBlockMath = !inBlockMath;
+      out.push(line);
+      continue;
+    }
+    if (inBlockMath || !line.includes("$$") || isMarkdownTableLine(line)) {
+      out.push(line);
+      continue;
+    }
+    const standalone = line.match(
+      /^([ \t]*(?:>[ \t]*)*)\$\$([^\n]+?)\$\$[ \t]*$/,
+    );
+    if (standalone) {
+      const [, prefix, expr] = standalone;
+      const inner = expr.trim();
+      if (inner && !inner.includes("$$")) {
+        out.push(`${prefix}$$`, `${prefix}${inner}`, `${prefix}$$`);
+        continue;
+      }
+    }
+    // Promote single-line $$...$$ embedded in non-table prose while leaving
+    // inline backtick code untouched.
+    const prefixMatch = line.match(/^([ \t]*(?:>[ \t]*)*)/);
+    const prefix = prefixMatch ? prefixMatch[1] : "";
+    const parts = line.split(/(\x60[^\x60\n]+\x60)/g);
+    let changed = false;
+    const rewritten = parts
+      .map((part, idx) => {
+        if (idx % 2) return part;
+        return part.replace(/\$\$([^\n$]+?)\$\$/g, (all, expr: string) => {
+          const inner = expr.trim();
+          if (!inner) return all;
+          changed = true;
+          return `\n${prefix}$$\n${prefix}${inner}\n${prefix}$$\n`;
+        });
+      })
+      .join("");
+    if (changed) {
+      for (const piece of rewritten.split("\n")) {
+        if (piece.trim() || piece === prefix) out.push(piece);
+      }
+    } else {
+      out.push(line);
+    }
+  }
+  return out.join("\n");
+}
+
 function inlineMath(text: string) {
-  return text
+  const withDelimiters = text
     .replace(/\\\(([\s\S]*?)\\\)/g, (_, v) => "$" + v + "$")
-    .replace(/\\\[([\s\S]*?)\\\]/g, (_, v) => "\n$$\n" + v + "\n$$\n")
+    .replace(/\\\[([\s\S]*?)\\\]/g, (all, v: string, offset: number) => {
+      const lineStart = text.lastIndexOf("\n", offset) + 1;
+      const lineEnd = text.indexOf("\n", offset + all.length);
+      const fullLine = text.slice(
+        lineStart,
+        lineEnd === -1 ? text.length : lineEnd,
+      );
+      if (isMarkdownTableLine(fullLine)) return "$" + v.trim() + "$";
+      return "\n$$\n" + v + "\n$$\n";
+    });
+  return promoteDisplayMath(withDelimiters)
     .replace(/\[第\s*(\d+)\s*页\](?!\()/g, "[第 $1 页](#page-$1)")
     .split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|\x60[^\x60\n]+\x60)/g)
     .map((s, i) =>

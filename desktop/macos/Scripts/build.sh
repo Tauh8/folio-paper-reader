@@ -77,6 +77,9 @@ fi
 START_TS="$(date +%s)"
 mkdir -p "${BUILD_DIR}"
 
+# Remove orphaned staging temp directories from interrupted builds.
+find "${BUILD_DIR}" -maxdepth 1 -type d -name 'tmp*' -exec rm -rf {} + 2>/dev/null || true
+
 VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('${REPO_ROOT}/package.json','utf8')).version)")"
 BUILD_NUMBER="$(git -C "${REPO_ROOT}" rev-list --count HEAD 2>/dev/null || echo 1)"
 
@@ -106,6 +109,8 @@ BINARY_OUT="${BUILD_DIR}/${APP_NAME}"
 SDK_PATH="$(xcrun --show-sdk-path)"
 MIN_MACOS="13.0"
 SPARKLE_DIR="$(bash "$SCRIPT_DIR/sparkle.sh")"
+# Prune outdated Sparkle SDK versions left behind by previous builds.
+find "${BUILD_DIR}" -maxdepth 1 -type d -name 'sparkle-*' ! -path "${SPARKLE_DIR}" -exec rm -rf {} + 2>/dev/null || true
 
 compile_arch() {
   local arch="$1"
@@ -200,6 +205,16 @@ fi
 
 if [[ "${CREATE_DMG}" == "true" ]]; then
   echo "==> Creating styled distributable DMG at ${DMG_PATH}"
+  # Remove previous-version DMG artifacts in BUILD_DIR so old releases do not accumulate.
+  mkdir -p "$(dirname "${DMG_PATH}")"
+  DMG_REAL_DIR="$(cd "$(dirname "${DMG_PATH}")" && pwd)"
+  DMG_REAL_PATH="${DMG_REAL_DIR}/$(basename "${DMG_PATH}")"
+  for old_dmg in "${BUILD_DIR}"/Folio*.dmg "${BUILD_DIR}"/Folio*.dmg.sha256; do
+    [[ -e "${old_dmg}" ]] || continue
+    if [[ "${old_dmg}" != "${DMG_REAL_PATH}" && "${old_dmg}" != "${DMG_REAL_PATH}.sha256" ]]; then
+      rm -f "${old_dmg}"
+    fi
+  done
   bash "${SCRIPT_DIR}/create_dmg.sh" "${APP_BUNDLE}" "${DMG_PATH}" "${VERSION}"
 fi
 
@@ -209,8 +224,16 @@ BIN_SIZE="$(du -sh "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" | awk '{print $1}'
 ICON_SIZE="$(du -sh "${APP_BUNDLE}/Contents/Resources/AppIcon.icns" | awk '{print $1}')"
 WEB_SIZE="$(du -sh "${APP_BUNDLE}/Contents/Resources/web" | awk '{print $1}')"
 
+# Local --install builds (without --dmg) already synced into /Applications; clean up
+# duplicate staging bundles, stale DMGs, and debug Rust caches to avoid disk clutter.
+if [[ "${INSTALL_APPS}" == "true" && "${CREATE_DMG}" != "true" ]]; then
+  echo "==> Cleaning up staging artifacts in ${BUILD_DIR}..."
+  rm -rf "${APP_BUNDLE}" "${BUILD_DIR}/runtime" "${BUILD_DIR}/client" "${REPO_ROOT}/backend/target/debug" "${REPO_ROOT}/dist" "${REPO_ROOT}/.next"
+  rm -f "${BUILD_DIR}"/Folio*.dmg "${BUILD_DIR}"/Folio*.dmg.sha256
+fi
+
 echo ""
-echo "✓ Built ${APP_BUNDLE} in ${ELAPSED}s (total ${TOTAL_SIZE})"
+echo "✓ Built ${APP_NAME}.app v${VERSION} in ${ELAPSED}s (total ${TOTAL_SIZE})"
 echo "  - Contents/MacOS/${APP_NAME}: ${BIN_SIZE}"
 echo "  - Contents/Resources/AppIcon.icns: ${ICON_SIZE}"
 echo "  - Contents/Resources/web: ${WEB_SIZE}"

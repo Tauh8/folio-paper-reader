@@ -43,6 +43,7 @@ import {
   ZoomControls,
   PageNavigation,
   PanelGrip,
+  PanelWidthToggle,
   ReaderOutline,
 } from "./ReaderControls";
 import PdfPage, {
@@ -1253,13 +1254,17 @@ function PdfReader({
           <PanelGrip />
           <nav className="tool-rail" aria-label="阅读工具">
             <div className="folio-segment">{panelTools(true)}</div>
-            <button
-              title="收起助手"
-              aria-label="收起助手"
-              onClick={() => setPanel("closed")}
-            >
-              <X />
-            </button>
+            <div className="tool-rail-actions">
+              <PanelWidthToggle />
+              <button
+                type="button"
+                title="收起助手"
+                aria-label="收起助手"
+                onClick={() => setPanel("closed")}
+              >
+                <X />
+              </button>
+            </div>
           </nav>
           {effectiveTab === "notes" && (
             <div ref={setNoteHost} className="reader-notes" />

@@ -949,13 +949,426 @@ try {
     "false",
   );
 
+  /* -------------------------------------------------------------------- */
+  /* 9. Narrow AI Assistant Panel: KaTeX, Tables, Drag-to-Pan, Composer   */
+  /* -------------------------------------------------------------------- */
+  console.log(
+    "9/9 Verifying narrow AI panel formulas, tables, drag-to-pan, icon-only composer, zoom & width toggle...",
+  );
+  // Switch back to Light mode first and open a paper with Split View + AI Panel.
+  await page.getByRole("button", { name: "切换浅色模式" }).click();
+  await page.waitForTimeout(120);
+  await page.getByRole("button", { name: "文献库" }).click();
+  await page.waitForSelector(".paper-row", { timeout: 5000 });
+  await page
+    .locator(".paper-row .native-paper-title", {
+      hasText: "Reading across columns",
+    })
+    .click();
+  await page.waitForSelector(
+    'section.document[data-view="split"] .reflow-pane',
+    { timeout: 15000 },
+  );
+
+  // Seed rich AI answer containing complex display equations, a wide ablation table with KaTeX,
+  // and a long inline formula into localStorage for all library papers, then reload & open the AI panel.
+  await page.evaluate(async () => {
+    const richAnswer = [
+      "4) 在假设各节点对独立后，用均值场法迭代求解：",
+      "",
+      "$$\\Lambda^{p+1}(e_{pq}) = \\frac{1}{Z}\\left(\\rho_1(\\Lambda^p(e_{pq}) - u_1) + \\rho_2(\\Upsilon(v_p, v_q) - u_2)\\right)$$",
+      "",
+      "其中关键耦合项（式 8）定义为：",
+      "",
+      "$$\\Upsilon(v_p, v_q) = \\frac{\\sum_s \\Lambda^p(e_{ps})\\Lambda^p(e_{qs})}{\\sqrt{\\sum_s \\Lambda^p(e_{ps})^2}\\sqrt{\\sum_s \\Lambda^p(e_{qs})^2}}$$",
+      "",
+      "详细消融实验与特征公式对比如下：",
+      "",
+      "| 方法 | Query | Gallery | 耦合项公式 | mAP | Rank-1 |",
+      "| --- | --- | --- | --- | --- | --- |",
+      "| Baseline | — | — | $\\Lambda^0(e_{pq}) = Q(e_{pq})$ | 79.88 | 90.12 |",
+      "| +NFC | ✓ | ✓ | $\\Lambda^p(e_{pq}) + \\Upsilon(v_p, v_q)$ | 83.92 | 91.83 |",
+      "| +IPG | ✓ | ✓ | $\\sum_s \\Lambda^p(e_{ps})\\Lambda^p(e_{qs})$ | 88.02 | 94.77 |",
+      "",
+      "当模型输出超长行内公式 $\\mathcal{L}_{\\text{total}} = \\lambda_1 \\sum_{p,q} \\Lambda^p(e_{pq}) \\log \\Upsilon(v_p, v_q) + \\lambda_2 \\|\\mathbf{W}\\|_F^2$ 时也应自动支持横向拖动查看 [第 2 页]。",
+    ].join("\n");
+    const entry = [
+      { id: "u-narrow-1", role: "user", content: "解释核心公式和消融表" },
+      { id: "a-narrow-1", role: "assistant", content: richAnswer },
+    ];
+    const ws = await fetch("/api/library/workspace", {
+      method: "POST",
+      headers: { "X-Reader-Action": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ op: "open", seed: {} }),
+    }).then((r) => r.json());
+    const catalog = await fetch("/api/library/catalog", {
+      headers: { "X-Reader-Action": "1" },
+    }).then((r) => (r.ok ? r.json() : { papers: [] }));
+    const ids = new Set([
+      ...(Array.isArray(ws?.values?.["open-tabs"])
+        ? ws.values["open-tabs"]
+        : []),
+      ...(catalog.papers || []).map((p) => p.id).filter(Boolean),
+    ]);
+    for (const id of ids) {
+      const key = "chat." + id;
+      await fetch("/api/library/workspace", {
+        method: "POST",
+        headers: { "X-Reader-Action": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "save",
+          key,
+          value: entry,
+          epoch: ws.epoch,
+          rev: ws.revisions?.[key] || 0,
+        }),
+      });
+    }
+    await fetch("/api/library/workspace", {
+      method: "POST",
+      headers: { "X-Reader-Action": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        op: "save",
+        key: "reader-panel-width",
+        value: 284,
+        epoch: ws.epoch,
+        rev: ws.revisions?.["reader-panel-width"] || 0,
+      }),
+    });
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(
+    'section.document[data-view="split"] .reflow-pane',
+    { timeout: 15000 },
+  );
+  // Open AI panel if docked closed, and ensure 问答 tab is active
+  const askDockBtn = page.locator('.reader-dock button[aria-label="阅读助手"]');
+  if (await askDockBtn.isVisible()) {
+    await askDockBtn.click();
+  }
+  const askTabBtn = page.locator('.tool-rail button[aria-label="阅读助手"]');
+  if (await askTabBtn.isVisible()) {
+    await askTabBtn.click();
+  }
+  await page.waitForSelector(".assistant-panel .md-scroll-shell", {
+    timeout: 8000,
+  });
+  // Ensure panel width is 284px (narrow mode)
+  await page.evaluate(() => {
+    const panel = document.querySelector(".assistant-panel");
+    if (panel instanceof HTMLElement) {
+      panel.style.setProperty("--panel-size", "284px");
+    }
+  });
+  await page.waitForTimeout(250);
+
+  // 9a. Verify KaTeX 0.19 CSS/DOM parity (.katex-base present, legacy .base absent)
+  // and verify KaTeX sqrt SVG width is NOT clobbered to 15px/18px by global SVG rules.
+  const katexParity = await page.evaluate(() => {
+    const sqrtSvg = document.querySelector(".assistant-panel .katex .sqrt svg");
+    const sqrtStyle = sqrtSvg ? getComputedStyle(sqrtSvg) : null;
+    const sqrtBox = sqrtSvg?.getBoundingClientRect();
+    return {
+      katexBaseCount: document.querySelectorAll(".assistant-panel .katex-base")
+        .length,
+      legacyBaseCount: document.querySelectorAll(
+        ".assistant-panel .katex .base",
+      ).length,
+      mathShells: document.querySelectorAll(
+        '.assistant-panel .md-scroll-shell[data-kind="math"]',
+      ).length,
+      tableShells: document.querySelectorAll(
+        '.assistant-panel .md-scroll-shell[data-kind="table"]',
+      ).length,
+      sqrtSvgPos: sqrtStyle?.position ?? "",
+      sqrtSvgWidth: Math.round(sqrtBox?.width ?? 0),
+    };
+  });
+  assert.ok(
+    katexParity.katexBaseCount > 0,
+    `Expected katex 0.19 .katex-base elements, got ${JSON.stringify(katexParity)}`,
+  );
+  assert.equal(
+    katexParity.legacyBaseCount,
+    0,
+    `Legacy katex 0.16 .base elements must not exist: ${JSON.stringify(katexParity)}`,
+  );
+  assert.equal(
+    katexParity.sqrtSvgPos,
+    "absolute",
+    `KaTeX sqrt SVG must stay position:absolute, got ${JSON.stringify(katexParity)}`,
+  );
+  assert.ok(
+    katexParity.sqrtSvgWidth >= 60,
+    `KaTeX sqrt SVG must span its radicand (not clobbered to 15px/18px), got ${JSON.stringify(katexParity)}`,
+  );
+  assert.equal(katexParity.mathShells, 2, "Expected 2 display math shells");
+  assert.equal(katexParity.tableShells, 1, "Expected 1 table shell");
+
+  // Capture clean resting light-mode screenshot before dragging
+  await shot(page, "e2e-narrow-chat-light.png");
+
+  // 9b. Display math overflows horizontally without vertical collision AND supports mouse drag-to-pan
+  const mathBox = await page.evaluate(() => {
+    const shell = document.querySelector(
+      '.assistant-panel .md-scroll-shell[data-kind="math"]',
+    );
+    const track = shell?.querySelector(".md-scroll-track");
+    const rect = track?.getBoundingClientRect();
+    return {
+      pannable: shell?.getAttribute("data-pannable"),
+      fadeRight: shell?.getAttribute("data-fade-right"),
+      scrollWidth: track?.scrollWidth ?? 0,
+      clientWidth: track?.clientWidth ?? 0,
+      height: rect?.height ?? 0,
+      x: rect ? rect.left + rect.width / 2 : 0,
+      y: rect ? rect.top + rect.height / 2 : 0,
+    };
+  });
+  assert.equal(mathBox.pannable, "true", "Wide display math must be pannable");
+  assert.equal(
+    mathBox.fadeRight,
+    "true",
+    "Wide display math must show right fade hint",
+  );
+  assert.ok(
+    mathBox.scrollWidth > mathBox.clientWidth + 20,
+    `Expected math scrollWidth > clientWidth, got ${JSON.stringify(mathBox)}`,
+  );
+  assert.ok(
+    mathBox.height < 130,
+    `Display math height too tall (probable wrapping collision): ${mathBox.height}px`,
+  );
+
+  // Drag display math horizontally with mouse pointer
+  await page.mouse.move(mathBox.x + 40, mathBox.y);
+  await page.mouse.down();
+  await page.mouse.move(mathBox.x - 100, mathBox.y, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const mathAfterDrag = await page.evaluate(() => {
+    const shell = document.querySelector(
+      '.assistant-panel .md-scroll-shell[data-kind="math"]',
+    );
+    const track = shell?.querySelector(".md-scroll-track");
+    return {
+      scrollLeft: track?.scrollLeft ?? 0,
+      fadeLeft: shell?.getAttribute("data-fade-left"),
+    };
+  });
+  assert.ok(
+    mathAfterDrag.scrollLeft > 40,
+    `Dragging display math must scroll horizontally, got ${JSON.stringify(mathAfterDrag)}`,
+  );
+  assert.equal(
+    mathAfterDrag.fadeLeft,
+    "true",
+    "Scrolled display math must show left fade hint",
+  );
+
+  // 9c. Table cells stay intact (no shattered +NF/C or 83./92) AND table supports mouse drag-to-pan
+  const tableInfo = await page.evaluate(() => {
+    const shell = document.querySelector(
+      '.assistant-panel .md-scroll-shell[data-kind="table"]',
+    );
+    const track = shell?.querySelector(".md-scroll-track");
+    const rect = track?.getBoundingClientRect();
+    const cells = Array.from(shell?.querySelectorAll("td") || []).map((td) => ({
+      text: (td.textContent || "").trim(),
+      height: Math.round(td.getBoundingClientRect().height),
+    }));
+    const nfc = cells.find((c) => c.text === "+NFC");
+    const metric = cells.find((c) => c.text === "83.92");
+    return {
+      pannable: shell?.getAttribute("data-pannable"),
+      scrollWidth: track?.scrollWidth ?? 0,
+      clientWidth: track?.clientWidth ?? 0,
+      nfcHeight: nfc?.height ?? 999,
+      metricHeight: metric?.height ?? 999,
+      x: rect ? rect.left + rect.width / 2 : 0,
+      y: rect ? rect.top + rect.height / 2 : 0,
+    };
+  });
+  assert.equal(tableInfo.pannable, "true", "Wide table must be pannable");
+  assert.ok(
+    tableInfo.scrollWidth > tableInfo.clientWidth + 20,
+    `Expected table scrollWidth > clientWidth, got ${JSON.stringify(tableInfo)}`,
+  );
+  assert.ok(
+    tableInfo.nfcHeight <= 44 && tableInfo.metricHeight <= 44,
+    `Short table cells must stay single-line intact, got ${JSON.stringify(tableInfo)}`,
+  );
+
+  // Drag table horizontally with mouse pointer
+  await page.mouse.move(tableInfo.x + 40, tableInfo.y);
+  await page.mouse.down();
+  await page.mouse.move(tableInfo.x - 110, tableInfo.y, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const tableScrollLeft = await page.evaluate(() => {
+    const track = document.querySelector(
+      '.assistant-panel .md-scroll-shell[data-kind="table"] .md-scroll-track',
+    );
+    return track?.scrollLeft ?? 0;
+  });
+  assert.ok(
+    tableScrollLeft > 40,
+    `Dragging table must scroll horizontally, got scrollLeft=${tableScrollLeft}`,
+  );
+
+  // 9d. Narrow composer buttons: icon-only, labels hidden, single clean horizontal row
+  const composerNarrow = await page.evaluate(() => {
+    const panelWidth = Math.round(
+      document.querySelector(".assistant-panel")?.getBoundingClientRect()
+        .width ?? 0,
+    );
+    const selectors = [
+      ".composer .add-excerpt",
+      ".composer .annotate-toggle",
+      ".composer .web-search-toggle",
+      ".composer .send",
+    ];
+    const buttons = selectors.map((sel) => {
+      const btn = document.querySelector(sel);
+      const r = btn?.getBoundingClientRect();
+      const span = btn?.querySelector("span");
+      return {
+        sel,
+        exists: !!btn,
+        left: r?.left ?? 0,
+        right: r?.right ?? 0,
+        cy: r ? r.top + r.height / 2 : 0,
+        width: r?.width ?? 0,
+        labelDisplay: span ? getComputedStyle(span).display : "n/a",
+      };
+    });
+    return { panelWidth, buttons };
+  });
+  assert.ok(
+    composerNarrow.panelWidth <= 295,
+    `Expected narrow panel <= 295px, got ${composerNarrow.panelWidth}px`,
+  );
+  for (const b of composerNarrow.buttons) {
+    assert.ok(b.exists, `Missing composer button ${b.sel}`);
+    assert.ok(
+      Math.abs(b.cy - composerNarrow.buttons[0].cy) <= 3,
+      `Composer buttons must sit on a single row: ${JSON.stringify(composerNarrow.buttons)}`,
+    );
+  }
+  for (const b of composerNarrow.buttons.slice(0, 3)) {
+    assert.equal(
+      b.labelDisplay,
+      "none",
+      `Narrow composer button label must be hidden for ${b.sel}, got ${b.labelDisplay}`,
+    );
+  }
+  for (let i = 0; i < composerNarrow.buttons.length - 1; i++) {
+    assert.ok(
+      composerNarrow.buttons[i].right <= composerNarrow.buttons[i + 1].left + 1,
+      `Composer buttons must not overlap: ${JSON.stringify(composerNarrow.buttons)}`,
+    );
+  }
+
+  // Toggle annotate & web search buttons in icon-only mode
+  await page.locator(".composer .annotate-toggle").click();
+  assert.equal(
+    await page
+      .locator(".composer .annotate-toggle")
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+  await page.locator(".composer .web-search-toggle").click();
+  assert.equal(
+    await page
+      .locator(".composer .web-search-toggle")
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+
+  // Hover math shell first so floating Copy/Zoom toolbar becomes visible & clickable
+  const firstMathShell = page
+    .locator('.assistant-panel .md-scroll-shell[data-kind="math"]')
+    .first();
+  await firstMathShell.hover();
+  await firstMathShell.locator(".md-zoom-btn").click();
+  await page.waitForSelector('.md-zoom-dialog[data-kind="math"]', {
+    timeout: 3000,
+  });
+  assert.ok(
+    (await page
+      .locator('.md-zoom-dialog[data-kind="math"] .katex-display')
+      .count()) >= 1,
+  );
+  await shot(page, "e2e-narrow-chat-zoom.png");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(".md-zoom-dialog").count(), 0);
+
+  const firstTableShell = page
+    .locator('.assistant-panel .md-scroll-shell[data-kind="table"]')
+    .first();
+  await firstTableShell.hover();
+  await firstTableShell.locator(".md-zoom-btn").click();
+  await page.waitForSelector('.md-zoom-dialog[data-kind="table"] table', {
+    timeout: 3000,
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(".md-zoom-dialog").count(), 0);
+
+  // Dark mode screenshot of narrow AI panel
+  await page.getByRole("button", { name: "切换深色模式" }).click();
+  await page.waitForTimeout(180);
+  await shot(page, "e2e-narrow-chat-dark.png");
+  await page.getByRole("button", { name: "切换浅色模式" }).click();
+  await page.waitForTimeout(120);
+
+  // 9f. Panel width expand/restore toggle widens sidebar & restores text labels cleanly
+  await page.locator(".assistant-panel .panel-width-toggle").click();
+  await page.waitForTimeout(180);
+  const expandedState = await page.evaluate(() => ({
+    width: Math.round(
+      document.querySelector(".assistant-panel")?.getBoundingClientRect()
+        .width ?? 0,
+    ),
+    pressed: document
+      .querySelector(".assistant-panel .panel-width-toggle")
+      ?.getAttribute("aria-pressed"),
+    labelDisplay: getComputedStyle(
+      document.querySelector(".composer .annotate-toggle span"),
+    ).display,
+  }));
+  assert.ok(
+    expandedState.width >= 440,
+    `Panel width toggle must widen panel >= 440px, got ${JSON.stringify(expandedState)}`,
+  );
+  assert.equal(expandedState.pressed, "true");
+  assert.notEqual(
+    expandedState.labelDisplay,
+    "none",
+    "Expanded panel should display button labels again",
+  );
+
+  await page.locator(".assistant-panel .panel-width-toggle").click();
+  await page.waitForTimeout(180);
+  const restoredWidth = await page.evaluate(() =>
+    Math.round(
+      document.querySelector(".assistant-panel")?.getBoundingClientRect()
+        .width ?? 0,
+    ),
+  );
+  assert.ok(
+    restoredWidth <= 295,
+    `Second click on width toggle must restore narrow width <= 295px, got ${restoredWidth}px`,
+  );
+
   assert.deepEqual(
     pageErrors,
     [],
     `Unexpected page errors: ${pageErrors.join("; ")}`,
   );
   console.log(
-    "ALL 8 REAL-BROWSER E2E SUITES PASSED (0 page errors, 0px jitter)!",
+    "ALL 9 REAL-BROWSER E2E SUITES PASSED (0 page errors, 0px jitter)!",
   );
   await browser.close();
 } finally {

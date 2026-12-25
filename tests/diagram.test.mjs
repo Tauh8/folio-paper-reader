@@ -78,3 +78,22 @@ test("only a complete diagram is measured during a streamed answer", () => {
   assert.equal(prepareMarkdown(bare + "\n").openLine, 1);
   assert.equal(prepareMarkdown(bare + "\n\n后续内容").openLine, undefined);
 });
+
+test("promotes single-line $$ display math while keeping Markdown table cells intact", () => {
+  const standalone =
+    "迭代求解：\n$$\\Upsilon(v_p, v_q) = \\frac{a}{b}$$\n初值为 0";
+  assert.equal(
+    prepareMarkdown(standalone).markdown,
+    "迭代求解：\n$$\n\\Upsilon(v_p, v_q) = \\frac{a}{b}\n$$\n初值为 0",
+  );
+  const inlineWithProse = "关键公式：$$x + y = z$$（式 8）";
+  assert.equal(
+    prepareMarkdown(inlineWithProse).markdown,
+    "关键公式：\n$$\nx + y = z\n$$\n（式 8）",
+  );
+  const tableRow =
+    "| 方法 | 公式 | mAP |\n| --- | --- | --- |\n| +NFC | $$\\Lambda^p(e_{pq})$$ | 83.92 |";
+  assert.equal(prepareMarkdown(tableRow).markdown, tableRow);
+  const backtick = "代码 `$$x$$` 不变";
+  assert.equal(prepareMarkdown(backtick).markdown, backtick);
+});

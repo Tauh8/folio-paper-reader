@@ -1,6 +1,6 @@
 {
   "name": "folio-paper-reader",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
@@ -29,7 +29,8 @@
     "desktop:macos:dmg": "bash desktop/macos/Scripts/build.sh --build-web --bundle-runtime --dmg",
     "desktop:macos:release": "bash desktop/macos/Scripts/build.sh --build-web --release --bundle-runtime --dmg",
     "desktop:windows": "pwsh -File desktop/windows/scripts/build.ps1 -BuildWeb -BundleRuntime",
-    "desktop:windows:release": "pwsh -File desktop/windows/scripts/build.ps1 -BuildWeb -BundleRuntime -Portable -Installer"
+    "desktop:windows:release": "pwsh -File desktop/windows/scripts/build.ps1 -BuildWeb -BundleRuntime -Portable -Installer",
+    "clean:build": "node -e \"const fs=require('node:fs');for(const p of ['dist','.next','desktop/build','backend/target','desktop/windows/target'])fs.rmSync(p,{recursive:true,force:true})\""
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

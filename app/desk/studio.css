@@ -552,6 +552,21 @@ html[data-theme="dark"] .native .paper-markdown :is(code, pre, th) {
   background: var(--surface-subtle);
   color: var(--ink);
 }
+html[data-theme="dark"] .md-zoom-backdrop {
+  background: #060b0aa3;
+}
+html[data-theme="dark"] .md-zoom-dialog {
+  --paper: #1b2423;
+  --ink: #e7efec;
+  --ink-secondary: #c7d5d0;
+  --muted: #a0b4ad;
+  --line: #324340;
+  --surface-subtle: #25312f;
+  --hover: #2a3c37;
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
 html[data-theme="dark"] .native .reader-mode {
   border-color: var(--line);
 }

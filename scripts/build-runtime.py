@@ -144,6 +144,9 @@ def main():
         cargo_cmd.extend(["--target", target_triple])
     subprocess.run(cargo_cmd, cwd=BACKEND, env=cargo_env, check=True)
     BUILD.mkdir(parents=True, exist_ok=True)
+    for stale in BUILD.glob("tmp*"):
+        if stale.is_dir():
+            shutil.rmtree(stale, ignore_errors=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as folder:
         work = Path(folder)
         out = work / "runtime"

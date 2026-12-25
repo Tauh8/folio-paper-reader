@@ -673,6 +673,26 @@ button.layout-status:hover {
 .tool-rail button:not([aria-pressed]) {
   flex: 0 0 32px;
 }
+.tool-rail .tool-rail-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.tool-rail .tool-rail-actions button {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+}
+.tool-rail .tool-rail-actions button::after {
+  display: none;
+}
+.tool-rail .tool-rail-actions button[aria-pressed="true"] {
+  background: var(--green-soft);
+  color: var(--green);
+}
 .tool-rail svg {
   width: 16px;
   height: 16px;

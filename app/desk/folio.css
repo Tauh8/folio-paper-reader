@@ -826,15 +826,19 @@ html[data-theme] .native.folio .assistant-panel .tool-rail {
   gap: 5px;
 }
 .folio .tool-rail .folio-segment {
-  max-width: calc(100% - 36px);
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: calc(100% - 62px);
 }
 .folio .tool-rail .folio-segment button {
   min-width: 0;
   padding: 7px 12px;
 }
-.folio .tool-rail > button {
-  border-radius: 10px;
-  height: 32px;
+.folio .tool-rail > button,
+.folio .tool-rail .tool-rail-actions button {
+  border-radius: 9px;
+  width: 28px;
+  height: 28px;
 }
 .folio .assistant-panel .panel-engine {
   margin: 0 16px 9px;
@@ -898,12 +902,55 @@ html[data-theme] .native.folio .assistant-panel .message.user > div {
     padding: 6px 8px;
   }
   .folio .assistant-panel .chat-log {
-    padding-inline: 17px;
+    padding-inline: 16px;
   }
 }
-@container inspector (max-width: 336px) {
+@container inspector (max-width: 340px) {
+  .folio .assistant-panel .tool-rail {
+    padding: 0 10px;
+    height: 54px;
+  }
+  .folio .tool-rail .folio-segment button {
+    padding: 5px 8px;
+    font-size: 12.5px;
+  }
   .folio .tool-rail .folio-segment button:not(:first-child) svg {
     display: none;
+  }
+  .folio .assistant-panel .chat-log {
+    padding: 8px 13px 12px;
+    font-size: 13.5px;
+    line-height: 1.64;
+  }
+  .folio .assistant-panel .message > small {
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+  .folio .assistant-panel .paper-markdown ul,
+  .folio .assistant-panel .paper-markdown ol {
+    padding-left: 1.2em;
+  }
+  .folio .assistant-panel .paper-markdown .md-math-block .katex {
+    font-size: 0.98em;
+  }
+  .folio .assistant-panel .paper-markdown table {
+    font-size: 12.5px;
+  }
+  .folio .assistant-panel .paper-markdown th,
+  .folio .assistant-panel .paper-markdown td {
+    padding: 5px 8px;
+  }
+  .folio .assistant-conversation .composer {
+    margin: 7px 10px 6px;
+    padding: 9px 10px;
+    border-radius: 17px;
+  }
+  .folio .assistant-conversation .composer textarea {
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .folio .assistant-panel .panel-engine {
+    margin: 0 10px 7px;
   }
 }
 
@@ -951,9 +998,9 @@ html[data-theme]
 }
 .folio .composer .composer-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 6px;
   justify-content: flex-start;
 }
 .folio .composer .add-excerpt {
@@ -964,7 +1011,10 @@ html[data-theme]
   gap: 4px;
   color: var(--ai-ink);
   border-radius: 15px;
+  border: 1px solid transparent;
   background: var(--ai-wash);
+  white-space: nowrap;
+  flex: none;
 }
 .folio .composer .add-excerpt:disabled {
   color: var(--muted);
@@ -974,7 +1024,9 @@ html[data-theme]
 .folio .add-excerpt svg {
   width: 14px;
   height: 14px;
+  flex: none;
 }
+.folio .composer .annotate-toggle,
 .folio .composer .web-search-toggle {
   font-size: 12px;
   padding: 5px 9px;
@@ -985,14 +1037,23 @@ html[data-theme]
   border-radius: 15px;
   background: var(--surface-subtle);
   border: 1px solid transparent;
+  white-space: nowrap;
+  flex: none;
   transition:
     background 0.14s,
     color 0.14s,
     border-color 0.14s;
 }
+.folio .composer .annotate-toggle:hover,
 .folio .composer .web-search-toggle:hover {
   background: var(--hover);
   color: var(--ink);
+}
+.folio .composer .annotate-toggle[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--green-soft);
+  border-color: color-mix(in srgb, var(--green) 30%, transparent);
+  font-weight: 550;
 }
 .folio .composer .web-search-toggle[aria-pressed="true"] {
   color: var(--ai-ink);
@@ -1000,6 +1061,7 @@ html[data-theme]
   border-color: color-mix(in srgb, var(--ai-ink) 28%, transparent);
   font-weight: 550;
 }
+.folio .composer .annotate-toggle svg,
 .folio .composer .web-search-toggle svg {
   width: 13px;
   height: 13px;
@@ -1086,16 +1148,52 @@ html[data-theme]
 .folio .research-panel nav.folio-segment button {
   padding-inline: clamp(6px, 1vw, 12px);
 }
-@container inspector (max-width: 330px) {
+@container inspector (max-width: 370px) {
   .native.folio .composer .composer-actions {
+    flex-wrap: nowrap;
     gap: 6px;
   }
-  .native.folio .composer .add-excerpt {
-    padding-inline: 6px;
-  }
-  .native.folio .composer .composer-actions:has(small) .add-excerpt {
-    font-size: 0;
+  .native.folio .composer .add-excerpt,
+  .native.folio .composer .annotate-toggle,
+  .native.folio .composer .web-search-toggle {
+    width: 30px;
+    height: 30px;
+    padding: 0;
     gap: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .native.folio .composer .add-excerpt span,
+  .native.folio .composer .annotate-toggle span,
+  .native.folio .composer .web-search-toggle span {
+    display: none;
+  }
+  .native.folio .composer .add-excerpt svg,
+  .native.folio .composer .annotate-toggle svg,
+  .native.folio .composer .web-search-toggle svg {
+    width: 15px;
+    height: 15px;
+  }
+  .native.folio .composer-actions .send {
+    width: 32px;
+    height: 32px;
+  }
+}
+@container inspector (max-width: 440px) {
+  .native.folio .composer .composer-actions:has(small) .add-excerpt,
+  .native.folio .composer .composer-actions:has(small) .annotate-toggle,
+  .native.folio .composer .composer-actions:has(small) .web-search-toggle {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .native.folio .composer .composer-actions:has(small) .add-excerpt span,
+  .native.folio .composer .composer-actions:has(small) .annotate-toggle span,
+  .native.folio .composer .composer-actions:has(small) .web-search-toggle span {
+    display: none;
   }
 }
 @media (max-width: 1060px) {

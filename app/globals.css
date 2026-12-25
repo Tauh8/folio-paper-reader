@@ -305,7 +305,7 @@ button svg {
 .back-btn,
 .tool,
 .statusbar,
-.message.assistant svg {
+.message.assistant > small svg {
   display: flex;
   align-items: center;
 }
@@ -1325,7 +1325,7 @@ body > canvas.hiddenCanvasElement {
   border-radius: 8px;
   padding: 10px 12px;
 }
-.message.assistant svg {
+.message.assistant > small svg {
   display: inline-block;
   vertical-align: middle;
   width: 15px;
@@ -2335,8 +2335,6 @@ body > canvas.hiddenCanvasElement {
 .translated .katex-display,
 .message .katex-display {
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
 }
 .pdf-mark-host,
 .paper-marks,
@@ -2553,26 +2551,334 @@ body > canvas.hiddenCanvasElement {
 .paper-markdown ol {
   list-style: decimal;
 }
-.paper-markdown pre,
-.paper-markdown .katex-display {
-  max-width: 100%;
-  overflow: auto;
-}
 .paper-markdown pre {
-  background: #f1f4f3;
-  border-radius: 5px;
-  padding: 8px;
+  background: var(--surface-subtle, #f1f4f3);
+  border-radius: 8px;
+  padding: 9px 11px;
+  margin: 0;
   white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.paper-markdown .katex,
+.paper-markdown .katex-display {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.paper-markdown .katex svg,
+.message.assistant .katex svg,
+.katex svg {
+  display: block;
+  position: absolute;
+  width: 100%;
+  height: inherit;
+  stroke-width: 1;
+  fill: currentColor;
+  stroke: currentColor;
+  vertical-align: baseline;
+}
+.paper-markdown .md-inline-math {
+  display: inline;
+}
+.paper-markdown .md-inline-math > .katex {
+  white-space: nowrap;
+}
+.paper-markdown .md-inline-math[data-overflow="true"] {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  padding: 4px 5px;
+  margin: -2px 0;
+  border-radius: 6px;
+  background: color-mix(
+    in srgb,
+    var(--surface-subtle, #f4f7f5) 75%,
+    transparent
+  );
+  cursor: grab;
+  scrollbar-width: thin;
+}
+.paper-markdown .md-math-block {
+  display: inline-block;
+  min-width: 100%;
+  padding: 7px 6px;
+}
+.paper-markdown .md-math-block .katex-display {
+  margin: 0;
+  overflow: visible;
+}
+.paper-markdown .md-math-block .katex-display > .katex,
+.paper-markdown .md-math-block .katex-display > .katex > .katex-html {
+  display: inline-block;
+  white-space: nowrap;
+  min-width: max-content;
 }
 .paper-markdown table {
-  display: block;
-  overflow: auto;
-  border-collapse: collapse;
+  display: table;
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: 0.9em;
+  line-height: 1.48;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line, #d6dfdb);
+  border-radius: 9px;
+  overflow: hidden;
 }
 .paper-markdown td,
 .paper-markdown th {
-  border: 1px solid #d6dfdb;
-  padding: 3px 6px;
+  border-right: 1px solid var(--line, #e1e8e4);
+  border-bottom: 1px solid var(--line, #e1e8e4);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: middle;
+}
+.paper-markdown td:last-child,
+.paper-markdown th:last-child {
+  border-right: none;
+}
+.paper-markdown tbody tr:last-child td {
+  border-bottom: none;
+}
+.paper-markdown th {
+  white-space: nowrap;
+  font-weight: 600;
+  background: var(--surface-subtle, #f4f7f5);
+  color: var(--ink, #17231f);
+}
+.paper-markdown tbody tr:nth-child(even) td {
+  background: color-mix(
+    in srgb,
+    var(--surface-subtle, #f4f7f5) 45%,
+    transparent
+  );
+}
+.paper-markdown td {
+  max-width: 220px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.paper-markdown td .katex,
+.paper-markdown th .katex {
+  white-space: nowrap;
+}
+.md-scroll-shell {
+  position: relative;
+  max-width: 100%;
+  margin: 0.65em 0 0.78em;
+}
+.md-scroll-shell[data-kind="math"] {
+  border-radius: 10px;
+  background: color-mix(
+    in srgb,
+    var(--surface-subtle, #f4f7f5) 60%,
+    transparent
+  );
+}
+.md-scroll-track {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted, #7d8f88) 40%, transparent)
+    transparent;
+}
+.md-scroll-track::-webkit-scrollbar {
+  height: 5px;
+}
+.md-scroll-track::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted, #7d8f88) 38%, transparent);
+  border-radius: 999px;
+}
+.md-scroll-track::-webkit-scrollbar-track {
+  background: transparent;
+}
+.md-scroll-shell[data-kind="math"][data-pannable="true"] .md-scroll-track,
+.md-scroll-shell[data-kind="table"][data-pannable="true"] .md-scroll-track {
+  cursor: grab;
+}
+.md-scroll-shell[data-dragging="true"] .md-scroll-track {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.md-scroll-shell::before,
+.md-scroll-shell::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 5px;
+  width: 26px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  z-index: 2;
+}
+.md-scroll-shell::before {
+  left: 0;
+  border-radius: 9px 0 0 9px;
+  background: linear-gradient(
+    to right,
+    var(--paper, #ffffff) 14%,
+    transparent
+  );
+}
+.md-scroll-shell::after {
+  right: 0;
+  border-radius: 0 9px 9px 0;
+  background: linear-gradient(to left, var(--paper, #ffffff) 14%, transparent);
+}
+.md-scroll-shell[data-fade-left="true"]::before {
+  opacity: 1;
+}
+.md-scroll-shell[data-fade-right="true"]::after {
+  opacity: 1;
+}
+.md-scroll-shell[data-kind="math"]::before {
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--surface-subtle, #f4f7f5) 82%, var(--paper, #ffffff))
+      18%,
+    transparent
+  );
+}
+.md-scroll-shell[data-kind="math"]::after {
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--surface-subtle, #f4f7f5) 82%, var(--paper, #ffffff))
+      18%,
+    transparent
+  );
+}
+.md-block-tools {
+  position: absolute;
+  top: -12px;
+  right: 6px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper, #ffffff) 94%, transparent);
+  border: 1px solid var(--line, #dbe3df);
+  box-shadow: 0 2px 8px #0b1c1714;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+.md-scroll-shell:hover .md-block-tools,
+.md-scroll-shell:focus-within .md-block-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.md-block-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #5d6e68);
+  cursor: pointer;
+}
+.md-block-btn:hover {
+  background: var(--hover, #ebf2ee);
+  color: var(--ink, #17231f);
+}
+.md-zoom-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #0d1a1752;
+  backdrop-filter: blur(4px);
+}
+.md-zoom-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(92vw, 900px);
+  max-height: 82vh;
+  border-radius: 16px;
+  border: 1px solid var(--line, #d6dfdb);
+  background: var(--paper, #ffffff);
+  color: var(--ink, #17231f);
+  box-shadow: 0 18px 54px #0b1c172b;
+  overflow: hidden;
+}
+.md-zoom-dialog[data-kind="math"] {
+  width: min(90vw, 760px);
+}
+.md-zoom-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line, #e1e8e4);
+}
+.md-zoom-head strong {
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--ink, #17231f);
+}
+.md-zoom-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.md-zoom-copy,
+.md-zoom-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #d6dfdb);
+  background: var(--surface-subtle, #f4f7f5);
+  color: var(--ink-secondary, #33433d);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.md-zoom-copy {
+  padding: 0 10px;
+}
+.md-zoom-close {
+  width: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.md-zoom-copy:hover,
+.md-zoom-close:hover {
+  background: var(--hover, #e7f0eb);
+  color: var(--ink, #17231f);
+}
+.md-zoom-body {
+  padding: 20px 22px 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.md-zoom-dialog[data-kind="math"] .md-math-block {
+  padding: 14px 8px;
+}
+.md-zoom-dialog[data-kind="math"] .katex {
+  font-size: 1.32em;
+}
+.md-zoom-dialog[data-kind="table"] td {
+  max-width: 420px;
 }
 .diagram-measure {
   position: fixed;

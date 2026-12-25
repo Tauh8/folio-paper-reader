@@ -13,6 +13,8 @@ import {
   ExternalLink,
   ListTree,
   GalleryVerticalEnd,
+  Maximize2,
+  Minimize2,
   X,
   Minus,
   Plus,
@@ -242,6 +244,90 @@ export function PanelGrip() {
           );
       }}
     />
+  );
+}
+
+export function PanelWidthToggle() {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const previousWidth = useRef<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(true);
+
+  useLayoutEffect(() => {
+    const panel = btnRef.current?.closest(
+      ".assistant-panel",
+    ) as HTMLElement | null;
+    if (!panel) return;
+    const sync = () => {
+      const limit = maxWidth(panel);
+      const target = Math.min(
+        limit,
+        Math.max(460, Math.round(window.innerWidth * 0.44)),
+      );
+      const current = Math.round(panel.getBoundingClientRect().width);
+      setCanExpand(limit > minWidth + 32);
+      setExpanded(limit > minWidth + 32 && current >= target - 20);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(panel);
+    if (panel.previousElementSibling)
+      observer.observe(panel.previousElementSibling);
+    window.addEventListener("resize", sync);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, []);
+
+  if (!canExpand) return null;
+
+  function toggle() {
+    const panel = btnRef.current?.closest(
+      ".assistant-panel",
+    ) as HTMLElement | null;
+    if (!panel) return;
+    const limit = maxWidth(panel);
+    const target = Math.min(
+      limit,
+      Math.max(460, Math.round(window.innerWidth * 0.44)),
+    );
+    const current = Math.round(panel.getBoundingClientRect().width);
+    if (expanded) {
+      const restore =
+        previousWidth.current && previousWidth.current < target - 20
+          ? Math.max(minWidth, Math.min(limit, previousWidth.current))
+          : 0;
+      if (restore) {
+        panel.style.setProperty("--panel-size", restore + "px");
+      } else {
+        panel.style.removeProperty("--panel-size");
+      }
+      try {
+        saveLocal(widthKey, restore);
+      } catch {}
+    } else {
+      previousWidth.current = current;
+      const next = Math.max(minWidth, Math.min(limit, target));
+      panel.style.setProperty("--panel-size", next + "px");
+      try {
+        saveLocal(widthKey, next);
+      } catch {}
+    }
+  }
+
+  return (
+    <button
+      ref={btnRef}
+      type="button"
+      className="panel-width-toggle"
+      aria-pressed={expanded}
+      aria-label={expanded ? "恢复侧栏宽度" : "加宽侧栏"}
+      title={expanded ? "恢复侧栏宽度" : "加宽侧栏以便阅读长公式和表格"}
+      onClick={toggle}
+    >
+      {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+    </button>
   );
 }
 // Thumbnails share the reader's PDF but never borrow its selection or text layers.

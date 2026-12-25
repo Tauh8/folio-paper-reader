@@ -83,6 +83,7 @@ if (-not (Test-Path $ShellExe)) {
 
 # Step 4: Assemble output bundle
 Write-Host "[4/4] Assembling output bundle in $DistDir..."
+Get-ChildItem -Path $BuildDir -Directory -Filter "tmp*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 if (Test-Path $DistDir) { Remove-Item -Recurse -Force $DistDir }
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 
@@ -116,7 +117,11 @@ function Write-Sha256File([string]$FilePath) {
 }
 
 if ($Portable) {
-  $ZipPath = Join-Path $BuildDir "Folio-$ReleaseTag-win-$Arch-portable.zip"
+  $ZipName = "Folio-$ReleaseTag-win-$Arch-portable.zip"
+  $ZipPath = Join-Path $BuildDir $ZipName
+  Get-ChildItem -Path $BuildDir -File -Filter "Folio-*-win-$Arch-portable.zip*" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne $ZipName -and $_.Name -ne "$ZipName.sha256" } |
+    Remove-Item -Force -ErrorAction SilentlyContinue
   if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
   Compress-Archive -Path (Join-Path $DistDir "*") -DestinationPath $ZipPath
   Write-Sha256File $ZipPath
@@ -141,6 +146,9 @@ if ($Installer) {
 
   $IssPath = Join-Path $WinDir "installer\Folio.iss"
   $OutName = "Folio-$ReleaseTag-win-$Arch-setup"
+  Get-ChildItem -Path $BuildDir -File -Filter "Folio-*-win-$Arch-setup.exe*" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne "$OutName.exe" -and $_.Name -ne "$OutName.exe.sha256" } |
+    Remove-Item -Force -ErrorAction SilentlyContinue
   & $iscc.Source `
     "/DAppVersion=$Version" `
     "/DArch=$Arch" `
