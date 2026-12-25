@@ -1,5 +1,5 @@
 {
   "schema": 1,
-  "edSignature": "tLCFsmoe83Jm4/8k7AyWCexKKLZOYF/kR3pINTbORM1OOKTb3fqR4DwkCRC7BtINRwZy2ahWIVh2HW0G8QUsDg==",
-  "payload": "{\"arch\":\"x64\",\"items\":[{\"version\":\"1.0.3\",\"channel\":\"stable\",\"pubDate\":\"2026-12-23T08:00:41Z\",\"url\":\"https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.3/Folio-v1.0.3-win-x64-setup.exe\",\"bytes\":23398079,\"sha256\":\"70016fba5f56c790c4de617c54418fad18b85df37cf2432f2b72b2336484feb4\",\"summary\":\"**高并发后台全文翻译**：逐段翻译升级为单连接多路复用 10 并发流式翻译（公式排版 4 并发），提速 3 倍以上且不阻塞切换文献与 PDF 加载；翻译期间切换到其他文献会在后台持续推进，切回即刻接管进度或直接打开译文。\"}]}"
+  "edSignature": "UsUOhfwf4xKkHIfXQdG4Ub2BRTQEudhff9CcloJjZBnXP83nZl5U0qOhpvLsNFrO9Zu++CxGBJQtv8IGp1S2CQ==",
+  "payload": "{\"arch\":\"x64\",\"items\":[{\"version\":\"1.0.4\",\"channel\":\"stable\",\"pubDate\":\"2026-12-25T07:38:01Z\",\"url\":\"https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.4/Folio-v1.0.4-win-x64-setup.exe\",\"bytes\":23388895,\"sha256\":\"5fedf7be638056903aa4daa642a2e44ef84e9de85b4ac92e47a932a69276dea1\",\"summary\":\"**阅读助手数学公式与表格清晰排版**：修复公式在窄栏中重叠、根号错位以及表格内符号与数值折断的问题，完整还原分式、根式、求和上下标与单元格公式排版。\"}]}"
 }

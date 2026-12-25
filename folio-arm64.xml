@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Folio</title>
     <item>
-      <title>Folio 1.0.3</title>
-      <pubDate>Wed, 23 Dec 2026 08:00:41 +0000</pubDate>
-      <sparkle:version>85</sparkle:version>
-      <sparkle:shortVersionString>1.0.3</sparkle:shortVersionString>
+      <title>Folio 1.0.4</title>
+      <pubDate>Fri, 25 Dec 2026 07:38:01 +0000</pubDate>
+      <sparkle:version>86</sparkle:version>
+      <sparkle:shortVersionString>1.0.4</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="plain-text">**高并发后台全文翻译**：逐段翻译升级为单连接多路复用 10 并发流式翻译（公式排版 4 并发），提速 3 倍以上且不阻塞切换文献与 PDF 加载；翻译期间切换到其他文献会在后台持续推进，切回即刻接管进度或直接打开译文。</description>
-      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.3/Folio-v1.0.3-macos-arm64.dmg" length="24906532" type="application/octet-stream" sparkle:edSignature="Yous4w8b+Ii+5pjxjelQMOfsleYEIM/1oCW7o7Y29yzPFyTvYUbDnU1coH6mW+flO8fakTpWxWKLR+Qs2nHfCw=="></enclosure>
+      <description sparkle:format="plain-text">**阅读助手数学公式与表格清晰排版**：修复公式在窄栏中重叠、根号错位以及表格内符号与数值折断的问题，完整还原分式、根式、求和上下标与单元格公式排版。</description>
+      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.4/Folio-v1.0.4-macos-arm64.dmg" length="24957680" type="application/octet-stream" sparkle:edSignature="uCvdeLe//OkJFiJxMg4v1jgv/pNaIVooELs9yQ3jeb/ydRhSA+GBeTeQHY9u6IDYm/SDclzv7A26kdpXZO4JBQ=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Fgdiu60ZeYSmF1BDfQQSEtahqBt/k13q88JJt4aGCsgF4+bPdWv12oXrvYee/KIzlmvFG+5omiZ9qIiQCsuxAA==
-length: 1385
+edSignature: Bbfo53Y/CPMxNseUd2rgIN6TFblMfNLY+47RpZyUK0bP14sISzK9rThi6h+LNhm1sg8PBQBEeZb3veb7GS5XCA==
+length: 1307
 -->
