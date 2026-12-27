@@ -6,7 +6,33 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 REPO_ROOT="$(cd "${DESKTOP_DIR}/.." && pwd)"
-APP_BUNDLE="${1:-${DESKTOP_DIR}/build/Folio.app}"
+APP_BUNDLE="${DESKTOP_DIR}/build/Folio.app"
+REQUIRE_DEV_ID=false
+TEAM_ID=""
+REQUIRE_NOTARIZED=false
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --developer-id)
+      REQUIRE_DEV_ID=true
+      if [[ $# -ge 2 && "$2" != --* ]]; then
+        TEAM_ID="$2"
+        shift 2
+      else
+        shift
+      fi
+      ;;
+    --notarized)
+      REQUIRE_DEV_ID=true
+      REQUIRE_NOTARIZED=true
+      shift
+      ;;
+    *)
+      APP_BUNDLE="$1"
+      shift
+      ;;
+  esac
+done
 
 echo "==> Verifying ${APP_BUNDLE}"
 
@@ -40,6 +66,18 @@ done
 plutil -extract SUFeedURL raw "$APP_BUNDLE/Contents/Info.plist" | grep -Eq '/folio-updates/folio-(arm64|x86_64)\.xml$'
 plutil -lint "${APP_BUNDLE}/Contents/Info.plist" >/dev/null
 codesign --verify --deep --strict "${APP_BUNDLE}"
+
+if [[ "${REQUIRE_DEV_ID}" == "true" ]]; then
+  SIGN_ARGS=(--path "${APP_BUNDLE}")
+  if [[ -n "${TEAM_ID}" ]]; then
+    SIGN_ARGS+=(--team-id "${TEAM_ID}")
+  fi
+  if [[ "${REQUIRE_NOTARIZED}" == "true" ]]; then
+    python3 "${DESKTOP_DIR}/macos/Scripts/macos_sign.py" validate app "${SIGN_ARGS[@]}"
+  else
+    python3 "${DESKTOP_DIR}/macos/Scripts/macos_sign.py" verify app "${SIGN_ARGS[@]}"
+  fi
+fi
 
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${APP_BUNDLE}/Contents/Info.plist")"
 PDF_UTI="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSItemContentTypes:0' "${APP_BUNDLE}/Contents/Info.plist")"

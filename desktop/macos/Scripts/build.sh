@@ -185,17 +185,44 @@ if [[ "${BUNDLE_RUNTIME}" == "true" ]]; then
 fi
 
 plutil -lint "${APP_BUNDLE}/Contents/Info.plist" >/dev/null
-if [[ "${BUNDLE_RUNTIME}" == "true" ]]; then
-  # Sign nested Mach-O binaries inside Contents/Resources/runtime before signing the outer .app bundle
-  echo "==> Signing nested runtime binaries and app bundle..."
-  find "${APP_BUNDLE}/Contents/Resources/runtime" -type f \( -name "*.dylib" -o -name "*.so" -o -perm -111 \) -print0 | while IFS= read -r -d '' bin; do
-    if file -b "${bin}" | grep -q "Mach-O"; then
-      codesign --force --sign "${SIGN_IDENTITY}" "${bin}" 2>/dev/null || true
-    fi
-  done
+if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+  if [[ "${BUNDLE_RUNTIME}" == "true" ]]; then
+    # Sign nested Mach-O binaries inside Contents/Resources/runtime before signing the outer .app bundle
+    echo "==> Ad-hoc signing nested runtime binaries and app bundle..."
+    find "${APP_BUNDLE}/Contents/Resources/runtime" -type f \( -name "*.dylib" -o -name "*.so" -o -perm -111 \) -print0 | while IFS= read -r -d '' bin; do
+      if file -b "${bin}" | grep -q "Mach-O"; then
+        codesign --force --sign "-" "${bin}"
+      fi
+    done
+  fi
+  codesign --force --sign "-" "${APP_BUNDLE}"
+  codesign --verify --deep --strict "${APP_BUNDLE}"
+else
+  echo "==> Developer ID signing Sparkle, nested runtime binaries, and app bundle (Hardened Runtime)..."
+  SPARKLE_FW="${APP_BUNDLE}/Contents/Frameworks/Sparkle.framework"
+  SPARKLE_VER="${SPARKLE_FW}/Versions/B"
+  codesign --force --timestamp --options runtime --sign "${SIGN_IDENTITY}" "${SPARKLE_VER}/XPCServices/Installer.xpc"
+  codesign --force --timestamp --options runtime --preserve-metadata=entitlements --sign "${SIGN_IDENTITY}" "${SPARKLE_VER}/XPCServices/Downloader.xpc"
+  codesign --force --timestamp --options runtime --sign "${SIGN_IDENTITY}" "${SPARKLE_VER}/Autoupdate"
+  codesign --force --timestamp --options runtime --sign "${SIGN_IDENTITY}" "${SPARKLE_VER}/Updater.app"
+  codesign --force --timestamp --options runtime --sign "${SIGN_IDENTITY}" "${SPARKLE_FW}"
+  if [[ "${BUNDLE_RUNTIME}" == "true" ]]; then
+    find "${APP_BUNDLE}/Contents/Resources/runtime" -type f \( -name "*.dylib" -o -name "*.so" -o -perm -111 \) -print0 | while IFS= read -r -d '' bin; do
+      if file -b "${bin}" | grep -q "Mach-O"; then
+        case "${bin}" in
+          *.dylib|*.so)
+            codesign --force --timestamp --sign "${SIGN_IDENTITY}" "${bin}"
+            ;;
+          *)
+            codesign --force --timestamp --options runtime --sign "${SIGN_IDENTITY}" "${bin}"
+            ;;
+        esac
+      fi
+    done
+  fi
+  codesign --force --timestamp --options runtime --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+  codesign --verify --deep --strict "${APP_BUNDLE}"
 fi
-codesign --force --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
-codesign --verify --deep --strict "${APP_BUNDLE}"
 
 if [[ "${INSTALL_APPS}" == "true" ]]; then
   echo "==> Installing to /Applications/${APP_NAME}.app"
@@ -216,6 +243,11 @@ if [[ "${CREATE_DMG}" == "true" ]]; then
     fi
   done
   bash "${SCRIPT_DIR}/create_dmg.sh" "${APP_BUNDLE}" "${DMG_PATH}" "${VERSION}"
+  if [[ "${SIGN_IDENTITY}" != "-" ]]; then
+    echo "==> Signing DMG with Developer ID..."
+    codesign --force --timestamp --identifier "app.folio.reader.dmg" --sign "${SIGN_IDENTITY}" "${DMG_PATH}"
+    codesign --verify --strict "${DMG_PATH}"
+  fi
 fi
 
 ELAPSED="$(( $(date +%s) - START_TS ))"

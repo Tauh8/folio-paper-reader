@@ -1,0 +1,225 @@
+name: Test macOS Developer ID Signing & Notarization (No Release)
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Target macOS architecture to sign and notarize (no GitHub Release will be created)'
+        required: true
+        default: 'arm64'
+        type: choice
+        options:
+          - arm64
+          - x86_64
+          - both
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned Folio.app (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            rust_target: aarch64-apple-darwin
+            runner: macos-15
+          - arch: x86_64
+            rust_target: x86_64-apple-darwin
+            runner: macos-15-intel
+    if: ${{ inputs.arch == 'both' || inputs.arch == matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.91.1 --profile minimal
+          rustup target add "${{ matrix.rust_target }}" --toolchain 1.91.1
+          echo "RUSTUP_TOOLCHAIN=1.91.1" >> "$GITHUB_ENV"
+
+      - name: Build production web bundle
+        shell: bash
+        run: |
+          npm ci
+          npm run desktop:client
+
+      - name: Build standalone Folio.app (ad-hoc pre-sign bundle)
+        shell: bash
+        run: |
+          bash desktop/macos/Scripts/build.sh \
+            --release \
+            --bundle-runtime \
+            --arch "${{ matrix.arch }}"
+          bash desktop/macos/Tests/verify-bundle.sh desktop/build/Folio.app
+          lipo desktop/build/Folio.app/Contents/MacOS/Folio -verify_arch "${{ matrix.arch }}"
+          lipo desktop/build/Folio.app/Contents/Resources/runtime/bin/folio -verify_arch "${{ matrix.arch }}"
+          lipo desktop/build/Folio.app/Contents/Resources/runtime/lib/libpdfium.dylib -verify_arch "${{ matrix.arch }}"
+          mkdir -p incoming
+          ditto -c -k --keepParent desktop/build/Folio.app incoming/Folio-unsigned.zip
+
+      - name: Upload pre-sign bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-sign-test-input-${{ matrix.arch }}
+          path: incoming/Folio-unsigned.zip
+          retention-days: 1
+
+  sign-and-notarize:
+    name: Sign & notarize Folio (${{ matrix.arch }}, no release)
+    needs: [build]
+    environment: macos-release
+    concurrency: folio-macos-sign-test-${{ github.ref }}-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    if: ${{ needs.build.result == 'success' && (inputs.arch == 'both' || inputs.arch == matrix.arch) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Download pre-sign bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: folio-sign-test-input-${{ matrix.arch }}
+          path: incoming
+
+      - name: Extract and verify pre-sign bundle
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p desktop/build
+          ditto -x -k incoming/Folio-unsigned.zip desktop/build
+          bash desktop/macos/Tests/verify-bundle.sh desktop/build/Folio.app
+          PKG_VER="$(node -p 'require("./package.json").version')"
+          echo "version=${PKG_VER}" >> "$GITHUB_OUTPUT"
+          echo "dmg_name=Folio-v${PKG_VER}-macos-${{ matrix.arch }}-sign-test.dmg" >> "$GITHUB_OUTPUT"
+
+      - name: Sign Folio.app, Sparkle helpers, and bundled runtime
+        env: &developer-id
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          python3 desktop/macos/Scripts/macos_sign.py sign app --path desktop/build/Folio.app
+
+      - name: Smoke-test hardened Folio runtime and PDFium loading
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash desktop/macos/Tests/verify-bundle.sh --developer-id "${APPLE_TEAM_ID}" desktop/build/Folio.app
+          TMP_HOME="$(mktemp -d)"
+          trap 'kill "${PID:-}" 2>/dev/null || true; rm -rf "${TMP_HOME}"' EXIT
+          PORT=18421
+          FOLIO_HOME="${TMP_HOME}" \
+          FOLIO_PORT="${PORT}" \
+          FOLIO_RUNTIME_ROOT="$(pwd)/desktop/build/Folio.app/Contents/Resources/runtime" \
+          READER_DESKTOP=1 \
+            desktop/build/Folio.app/Contents/Resources/runtime/bin/folio \
+            >"${TMP_HOME}/folio.log" 2>&1 &
+          PID=$!
+          for _ in $(seq 1 40); do
+            if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
+              echo "Hardened runtime backend + PDFium health check passed."
+              exit 0
+            fi
+            sleep 0.25
+          done
+          cat "${TMP_HOME}/folio.log" || true
+          echo "::error::Hardened Folio backend failed health check"
+          exit 1
+
+      - name: Notarize and staple Folio.app
+        env: &notary
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          python3 desktop/macos/Scripts/macos_sign.py notarize app --path desktop/build/Folio.app
+
+      - name: Package stapled Folio.app into styled ULMO DMG
+        shell: bash
+        run: |
+          bash desktop/macos/Scripts/create_dmg.sh \
+            desktop/build/Folio.app \
+            "desktop/build/${{ steps.meta.outputs.dmg_name }}" \
+            "${{ steps.meta.outputs.version }}"
+
+      - name: Sign DMG
+        env: *developer-id
+        run: |
+          python3 desktop/macos/Scripts/macos_sign.py sign dmg --path "desktop/build/${{ steps.meta.outputs.dmg_name }}"
+
+      - name: Notarize and staple DMG
+        env: *notary
+        run: |
+          python3 desktop/macos/Scripts/macos_sign.py notarize dmg --path "desktop/build/${{ steps.meta.outputs.dmg_name }}"
+
+      - name: Verify Gatekeeper, mount DMG, and compute SHA-256 after stapling
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG="desktop/build/${{ steps.meta.outputs.dmg_name }}"
+          python3 desktop/macos/Scripts/macos_sign.py validate dmg --path "${DMG}" --team-id "${APPLE_TEAM_ID}"
+          MOUNT_DIR="$(mktemp -d)"
+          trap 'hdiutil detach "${MOUNT_DIR}" -quiet 2>/dev/null || true; rmdir "${MOUNT_DIR}" 2>/dev/null || true' EXIT
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "${MOUNT_DIR}" "${DMG}" >/dev/null
+          bash desktop/macos/Tests/verify-bundle.sh --developer-id "${APPLE_TEAM_ID}" --notarized "${MOUNT_DIR}/Folio.app"
+          hdiutil detach "${MOUNT_DIR}" -quiet
+          trap - EXIT
+          rmdir "${MOUNT_DIR}"
+          (cd desktop/build && shasum -a 256 "${{ steps.meta.outputs.dmg_name }}" > "${{ steps.meta.outputs.dmg_name }}.sha256" && shasum -a 256 -c "${{ steps.meta.outputs.dmg_name }}.sha256")
+          ls -lh "${DMG}"
+          cat "${DMG}.sha256"
+
+      - name: Upload notarized test DMG artifact (no release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-macos-sign-test-${{ matrix.arch }}
+          path: |
+            desktop/build/${{ steps.meta.outputs.dmg_name }}
+            desktop/build/${{ steps.meta.outputs.dmg_name }}.sha256
+          retention-days: 3
