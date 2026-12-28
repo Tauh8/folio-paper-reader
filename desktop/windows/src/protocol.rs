@@ -192,23 +192,37 @@ pub fn envelope_script(event_name: &str, payload: Value) -> String {
 
 /// Builds the JS payload injected before document creation to set platform attributes cleanly.
 pub fn bootstrap_script(maximized: bool, dark: bool) -> String {
-    let version = serde_json::to_string(APP_VERSION).unwrap_or_else(|_| "\"1.0.4\"".into());
+    let version = serde_json::to_string(APP_VERSION).unwrap_or_else(|_| "\"1.0.5\"".into());
     let max_str = if maximized { "true" } else { "false" };
     let theme_hint = if dark { "dark" } else { "light" };
     format!(
         r#"(function() {{
   try {{
-    var root = document.documentElement;
-    root.dataset.desktopPlatform = "{PLATFORM_NAME}";
-    root.dataset.desktopFullscreen = "false";
-    root.dataset.desktopFocused = "true";
-    root.dataset.desktopMaximized = "{max_str}";
-    root.dataset.desktopSystemTheme = "{theme_hint}";
     window.__FOLIO_DESKTOP_META__ = {{
       platform: "{PLATFORM_NAME}",
       version: {version},
       protocolVersion: {PROTOCOL_VERSION}
     }};
+    var apply = function() {{
+      var root = document.documentElement;
+      if (!root) return false;
+      root.dataset.desktopPlatform = "{PLATFORM_NAME}";
+      root.dataset.desktopFullscreen = "false";
+      root.dataset.desktopFocused = "true";
+      root.dataset.desktopMaximized = "{max_str}";
+      root.dataset.desktopSystemTheme = "{theme_hint}";
+      return true;
+    }};
+    if (!apply()) {{
+      var obs = new MutationObserver(function() {{
+        if (apply()) obs.disconnect();
+      }});
+      obs.observe(document, {{ childList: true }});
+      document.addEventListener("DOMContentLoaded", function() {{
+        apply();
+        obs.disconnect();
+      }}, {{ once: true }});
+    }}
   }} catch (_) {{}}
 }})();"#
     )

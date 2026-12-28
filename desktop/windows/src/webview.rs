@@ -2,7 +2,10 @@
 //! native keyboard accelerators, and bidirectional JSON message bridge.
 
 use crate::{
-    app::{AppEvent, ShortcutAction, attach_webview_on_ui_thread, post_app_event},
+    app::{
+        AppEvent, ShortcutAction, attach_webview_on_ui_thread, post_app_event,
+        queue_deferred_download,
+    },
     config::AppConfig,
     protocol::{self, IncomingMessage},
     shell_ops, titlebar,
@@ -25,7 +28,8 @@ use webview2_com::{
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW,
         COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
         CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2_3, ICoreWebView2_4,
-        ICoreWebView2Controller, ICoreWebView2Environment,
+        ICoreWebView2Controller, ICoreWebView2Deferral, ICoreWebView2DownloadStartingEventArgs,
+        ICoreWebView2Environment,
     },
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, StateChangedEventHandler, WebMessageReceivedEventHandler,
@@ -41,17 +45,18 @@ use windows_core::{Interface, PCWSTR, PWSTR};
 
 const WEBVIEW2_DOWNLOAD_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
+#[derive(Clone)]
 pub struct WebViewHost {
     hwnd: HWND,
     controller: ICoreWebView2Controller,
     webview: ICoreWebView2,
     active_port: Arc<AtomicU16>,
     showing_splash: Rc<Cell<bool>>,
-    zoom_factor: Cell<f64>,
+    zoom_factor: Rc<Cell<f64>>,
 }
 
 impl WebViewHost {
-    /// Asynchronously initializes WebView2 for `hwnd` and posts `AppEvent::WebViewReady`
+    /// Asynchronously initializes WebView2 for `hwnd` and attaches it on the UI thread
     /// once mounted.
     pub fn create_async(hwnd: HWND, config: AppConfig, initial_port: u16, dark: bool) {
         let user_data_wide = shell_ops::to_wide(&config.webview_data_dir.to_string_lossy());
@@ -100,7 +105,7 @@ impl WebViewHost {
                             webview,
                             active_port: active_port_inner,
                             showing_splash,
-                            zoom_factor: Cell::new(1.0),
+                            zoom_factor: Rc::new(Cell::new(1.0)),
                         };
                         attach_webview_on_ui_thread(hwnd.0 as isize, host);
                         Ok(())
@@ -127,10 +132,11 @@ impl WebViewHost {
         }
     }
 
-    pub fn resize_to_client(&self) {
+    pub fn resize_to_client(&self, top_inset: i32) {
         let mut rect = RECT::default();
         unsafe {
             if GetClientRect(self.hwnd, &mut rect).is_ok() {
+                rect.top = rect.top.saturating_add(top_inset).min(rect.bottom);
                 let _ = self.controller.SetBounds(rect);
             }
         }
@@ -212,6 +218,56 @@ impl WebViewHost {
     }
 }
 
+/// Runs the native Save-As file dialog outside the WebView2 `DownloadStarting` COM callback
+/// using the previously acquired deferral, avoiding nested-message-loop COM re-entrancy.
+pub fn handle_deferred_download(
+    hwnd: HWND,
+    args: ICoreWebView2DownloadStartingEventArgs,
+    deferral: ICoreWebView2Deferral,
+) {
+    unsafe {
+        let mut default_raw = PWSTR::null();
+        let _ = args.ResultFilePath(&mut default_raw);
+        let suggested = shell_ops::from_pwstr(default_raw)
+            .and_then(|p| {
+                PathBuf::from(p)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+            })
+            .unwrap_or_else(|| "paper.pdf".into());
+        if !default_raw.is_null() {
+            windows::Win32::System::Com::CoTaskMemFree(Some(default_raw.0.cast()));
+        }
+
+        let _ = args.SetHandled(true);
+        if let Some(dest) = shell_ops::pick_save_pdf_path(hwnd, &suggested) {
+            let dest_wide = shell_ops::to_wide(&dest.to_string_lossy());
+            let _ = args.SetResultFilePath(PCWSTR(dest_wide.as_ptr()));
+
+            if let Ok(op) = args.DownloadOperation() {
+                let reveal_dest = dest.clone();
+                let mut st_token = 0i64;
+                let st_handler = StateChangedEventHandler::create(Box::new(move |op_opt, _| {
+                    if let Some(op) = op_opt {
+                        let mut state = Default::default();
+                        if op.State(&mut state).is_ok()
+                            && state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
+                        {
+                            shell_ops::reveal_file_in_explorer(&reveal_dest);
+                        }
+                    }
+                    Ok(())
+                }));
+                let _ = op.add_StateChanged(&st_handler, &mut st_token);
+            }
+        } else {
+            let _ = args.SetCancel(true);
+        }
+
+        let _ = deferral.Complete();
+    }
+}
+
 fn setup_webview(
     hwnd: HWND,
     controller: &ICoreWebView2Controller,
@@ -224,6 +280,8 @@ fn setup_webview(
     unsafe {
         let mut rect = RECT::default();
         if GetClientRect(hwnd, &mut rect).is_ok() {
+            let inset = titlebar::top_resize_inset(hwnd, false);
+            rect.top = rect.top.saturating_add(inset).min(rect.bottom);
             let _ = controller.SetBounds(rect);
         }
         let _ = controller.SetIsVisible(true);
@@ -394,49 +452,16 @@ fn setup_webview(
             }));
         let _ = webview.add_NavigationCompleted(&nav_done_handler, &mut token);
 
-        // 6. Native Save-As download dialog & Explorer reveal on completion
+        // 6. Native Save-As download dialog via GetDeferral() to avoid modal loops inside COM callbacks.
         if let Ok(wv4) = webview.cast::<ICoreWebView2_4>() {
             let dl_handler = DownloadStartingEventHandler::create(Box::new(move |_, args_opt| {
                 let Some(args) = args_opt else {
                     return Ok(());
                 };
-                let mut default_raw = PWSTR::null();
-                let _ = args.ResultFilePath(&mut default_raw);
-                let suggested = shell_ops::from_pwstr(default_raw)
-                    .and_then(|p| {
-                        PathBuf::from(p)
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                    })
-                    .unwrap_or_else(|| "paper.pdf".into());
-                if !default_raw.is_null() {
-                    windows::Win32::System::Com::CoTaskMemFree(Some(default_raw.0.cast()));
-                }
-
-                let _ = args.SetHandled(true);
-                let Some(dest) = shell_ops::pick_save_pdf_path(hwnd, &suggested) else {
+                if let Ok(deferral) = args.GetDeferral() {
+                    queue_deferred_download(hwnd, args, deferral);
+                } else {
                     let _ = args.SetCancel(true);
-                    return Ok(());
-                };
-                let dest_wide = shell_ops::to_wide(&dest.to_string_lossy());
-                let _ = args.SetResultFilePath(PCWSTR(dest_wide.as_ptr()));
-
-                if let Ok(op) = args.DownloadOperation() {
-                    let reveal_dest = dest.clone();
-                    let mut st_token = 0i64;
-                    let st_handler =
-                        StateChangedEventHandler::create(Box::new(move |op_opt, _| {
-                            if let Some(op) = op_opt {
-                                let mut state = Default::default();
-                                if op.State(&mut state).is_ok()
-                                    && state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
-                                {
-                                    shell_ops::reveal_file_in_explorer(&reveal_dest);
-                                }
-                            }
-                            Ok(())
-                        }));
-                    let _ = op.add_StateChanged(&st_handler, &mut st_token);
                 }
                 Ok(())
             }));

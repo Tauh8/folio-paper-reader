@@ -682,17 +682,18 @@ mod win_impl {
                 return Err("已取消下载".into());
             }
             let mut read: u32 = 0;
-            unsafe {
+            let read_ok = unsafe {
                 WinHttpReadData(
                     request.0,
                     buf.as_mut_ptr().cast::<c_void>(),
                     buf.len() as u32,
                     &mut read,
                 )
-                .map_err(|_| {
-                    let _ = fs::remove_file(&part_path);
-                    "下载更新安装包时网络中断".to_owned()
-                })?;
+            };
+            if read_ok.is_err() {
+                drop(file);
+                let _ = fs::remove_file(&part_path);
+                return Err("下载更新安装包时网络中断".into());
             }
             if read == 0 {
                 break;
@@ -704,10 +705,11 @@ mod win_impl {
                 let _ = fs::remove_file(&part_path);
                 return Err("下载文件大小与签名清单不符".into());
             }
-            file.write_all(slice).map_err(|_| {
+            if file.write_all(slice).is_err() {
+                drop(file);
                 let _ = fs::remove_file(&part_path);
-                "保存更新安装包时磁盘写入失败".to_owned()
-            })?;
+                return Err("保存更新安装包时磁盘写入失败".into());
+            }
             hasher.update(slice);
             if last_tick.elapsed() >= Duration::from_millis(100) {
                 last_tick = Instant::now();
