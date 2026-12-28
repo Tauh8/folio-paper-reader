@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Folio</title>
     <item>
-      <title>Folio 1.0.4</title>
-      <pubDate>Fri, 25 Dec 2026 07:38:01 +0000</pubDate>
-      <sparkle:version>86</sparkle:version>
-      <sparkle:shortVersionString>1.0.4</sparkle:shortVersionString>
+      <title>Folio 1.0.5</title>
+      <pubDate>Mon, 28 Dec 2026 11:28:48 +0000</pubDate>
+      <sparkle:version>88</sparkle:version>
+      <sparkle:shortVersionString>1.0.5</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="plain-text">**阅读助手数学公式与表格清晰排版**：修复公式在窄栏中重叠、根号错位以及表格内符号与数值折断的问题，完整还原分式、根式、求和上下标与单元格公式排版。</description>
-      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.4/Folio-v1.0.4-macos-arm64.dmg" length="24957680" type="application/octet-stream" sparkle:edSignature="uCvdeLe//OkJFiJxMg4v1jgv/pNaIVooELs9yQ3jeb/ydRhSA+GBeTeQHY9u6IDYm/SDclzv7A26kdpXZO4JBQ=="></enclosure>
+      <description sparkle:format="plain-text">**修复 Windows 客户端启动闪退**：消除 Win32 窗口创建、标题栏拖拽、最大化/全屏切换、原生文件选择框、多窗口与更新退出期间的 `RefCell` 重入崩溃，彻底解决 Windows 10/11 上双击打不开的问题。</description>
+      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.5/Folio-v1.0.5-macos-arm64.dmg" length="24959620" type="application/octet-stream" sparkle:edSignature="7WITkfbMj9IB2f2nomWnQ8oRMF0AmP38EQHbVPk/Mic3NyE3+Ez1lNu3PDIRwiXPn4dr6H3P5+CD1BRfozphBw=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Bbfo53Y/CPMxNseUd2rgIN6TFblMfNLY+47RpZyUK0bP14sISzK9rThi6h+LNhm1sg8PBQBEeZb3veb7GS5XCA==
-length: 1307
+edSignature: hift1VaJtri154H89H43NfLyVJ2YkCgtx2VuTb9xTuFKoJp4QMfFn3i8VE8NwXQowDGpnMn/cF95RN5HkeEVAg==
+length: 1344
 -->

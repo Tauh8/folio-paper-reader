@@ -1,5 +1,5 @@
 {
   "schema": 1,
-  "edSignature": "UsUOhfwf4xKkHIfXQdG4Ub2BRTQEudhff9CcloJjZBnXP83nZl5U0qOhpvLsNFrO9Zu++CxGBJQtv8IGp1S2CQ==",
-  "payload": "{\"arch\":\"x64\",\"items\":[{\"version\":\"1.0.4\",\"channel\":\"stable\",\"pubDate\":\"2026-12-25T07:38:01Z\",\"url\":\"https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.4/Folio-v1.0.4-win-x64-setup.exe\",\"bytes\":23388895,\"sha256\":\"5fedf7be638056903aa4daa642a2e44ef84e9de85b4ac92e47a932a69276dea1\",\"summary\":\"**阅读助手数学公式与表格清晰排版**：修复公式在窄栏中重叠、根号错位以及表格内符号与数值折断的问题，完整还原分式、根式、求和上下标与单元格公式排版。\"}]}"
+  "edSignature": "jktqCQsgDUEmPfSwJNyATEzEagT8arnT7/wBy3vWmoOtpWK4dKWwNvPEfWUyWzBSOKRxZSaBBy4FLach97yRDg==",
+  "payload": "{\"arch\":\"x64\",\"items\":[{\"version\":\"1.0.5\",\"channel\":\"stable\",\"pubDate\":\"2026-12-28T11:28:48Z\",\"url\":\"https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.5/Folio-v1.0.5-win-x64-setup.exe\",\"bytes\":23397002,\"sha256\":\"1870192e90409e688047742a16d66c5d4cf57256fc8fc15e1034a91fab6e5d6f\",\"summary\":\"**修复 Windows 客户端启动闪退**：消除 Win32 窗口创建、标题栏拖拽、最大化/全屏切换、原生文件选择框、多窗口与更新退出期间的 `RefCell` 重入崩溃，彻底解决 Windows 10/11 上双击打不开的问题。\"}]}"
 }
