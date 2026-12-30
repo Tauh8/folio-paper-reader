@@ -1,5 +1,5 @@
 {
   "schema": 1,
-  "edSignature": "jktqCQsgDUEmPfSwJNyATEzEagT8arnT7/wBy3vWmoOtpWK4dKWwNvPEfWUyWzBSOKRxZSaBBy4FLach97yRDg==",
-  "payload": "{\"arch\":\"x64\",\"items\":[{\"version\":\"1.0.5\",\"channel\":\"stable\",\"pubDate\":\"2026-12-28T11:28:48Z\",\"url\":\"https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.5/Folio-v1.0.5-win-x64-setup.exe\",\"bytes\":23397002,\"sha256\":\"1870192e90409e688047742a16d66c5d4cf57256fc8fc15e1034a91fab6e5d6f\",\"summary\":\"**修复 Windows 客户端启动闪退**：消除 Win32 窗口创建、标题栏拖拽、最大化/全屏切换、原生文件选择框、多窗口与更新退出期间的 `RefCell` 重入崩溃，彻底解决 Windows 10/11 上双击打不开的问题。\"}]}"
+  "edSignature": "Ub51SBOapslrExw4VXoT3vrPhRj6sRlzo0hXxShbl28ZJP+0crLOuMY2XiUOk5bA2+fWKZPSLqnqA1o31IC1Bg==",
+  "payload": "{\"arch\":\"x64\",\"items\":[{\"version\":\"1.0.6\",\"channel\":\"stable\",\"pubDate\":\"2026-12-30T04:32:38Z\",\"url\":\"https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.6/Folio-v1.0.6-win-x64-setup.exe\",\"bytes\":23402617,\"sha256\":\"f12c559cc6a31c620102dd5cf46089c522453e4cb67c8ded4022b993f51acfe6\",\"summary\":\"**原文 PDF 超链接与精准定位**：支持点击 PDF 内嵌的外部链接（`http`/`https`/`mailto`）、文档内部跳转目标与导航动作；跳转到目标位置时显示清晰定位线并支持左右对照联动，从链接上方拖选划词不触发误跳。\"}]}"
 }

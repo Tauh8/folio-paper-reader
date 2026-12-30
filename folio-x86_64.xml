@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Folio</title>
     <item>
-      <title>Folio 1.0.5</title>
-      <pubDate>Mon, 28 Dec 2026 11:28:48 +0000</pubDate>
-      <sparkle:version>88</sparkle:version>
-      <sparkle:shortVersionString>1.0.5</sparkle:shortVersionString>
+      <title>Folio 1.0.6</title>
+      <pubDate>Wed, 30 Dec 2026 04:32:38 +0000</pubDate>
+      <sparkle:version>90</sparkle:version>
+      <sparkle:shortVersionString>1.0.6</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="plain-text">**修复 Windows 客户端启动闪退**：消除 Win32 窗口创建、标题栏拖拽、最大化/全屏切换、原生文件选择框、多窗口与更新退出期间的 `RefCell` 重入崩溃，彻底解决 Windows 10/11 上双击打不开的问题。</description>
-      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.5/Folio-v1.0.5-macos-x86_64.dmg" length="25751601" type="application/octet-stream" sparkle:edSignature="EcJVNgyEnp5Zkq8bT8x8HfaVz9vSy01lYmMuecGWxpirBIhrV8kHN0ndVmCvf+nagX0wtWdjydsd81Xons2XCw=="></enclosure>
+      <description sparkle:format="plain-text">**原文 PDF 超链接与精准定位**：支持点击 PDF 内嵌的外部链接（`http`/`https`/`mailto`）、文档内部跳转目标与导航动作；跳转到目标位置时显示清晰定位线并支持左右对照联动，从链接上方拖选划词不触发误跳。</description>
+      <enclosure url="https://github.com/Tauh8/folio-paper-reader/releases/download/v1.0.6/Folio-v1.0.6-macos-x86_64.dmg" length="25808948" type="application/octet-stream" sparkle:edSignature="BcPNln1XxrBnWZCe5kzbx7IkDuzBBaAxk7nn+EsgtqINbJICjNliuAuJXZ1mc1auM4t0aG26977WKMc3TYrsCA=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: hTcs1y0RxeL9j4NM6Sc7WuT87yYid/g1Q6J24wefMWju8qNpj1m3pWuyo6VExtxMqBlRIi3x2Z8jp3EsjURKAg==
-length: 1345
+edSignature: 4B9E00k9YhuNYVaK0Tf3Eiudnb8J38MXBwg1MRkxWTJOlhDUKNO7nPCIKA711y94+MpV2fg33uqRA1ovjYsABA==
+length: 1365
 -->
