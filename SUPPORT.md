@@ -8,30 +8,30 @@
 
 ### macOS
 
-在「关于本机」查看芯片，Apple Silicon 对应 `arm64`，Intel 对应 `x86_64`。例如核对位于「下载」目录的 1.0.5 Apple Silicon 安装包：
+在「关于本机」查看芯片，Apple Silicon 对应 `arm64`，Intel 对应 `x86_64`。例如核对位于「下载」目录的 1.0.6 Apple Silicon 安装包：
 
 ~~~sh
 cd "$HOME/Downloads"
-shasum -a 256 -c Folio-v1.0.5-macos-arm64.dmg.sha256
+shasum -a 256 -c Folio-v1.0.6-macos-arm64.dmg.sha256
 ~~~
 
 输出文件名和 `OK` 表示文件与公布的摘要一致。
 
 ### Windows（10 / 11 · x64）
 
-下载 `Folio-v1.0.5-win-x64-setup.exe`（或便携版 `Folio-v1.0.5-win-x64-portable.zip`）与对应 `.sha256` 文件，在 PowerShell 中核对：
+下载 `Folio-v1.0.6-win-x64-setup.exe`（或便携版 `Folio-v1.0.6-win-x64-portable.zip`）与对应 `.sha256` 文件，在 PowerShell 中核对：
 
 ~~~powershell
 cd "$env:USERPROFILE\Downloads"
-Get-FileHash .\Folio-v1.0.5-win-x64-setup.exe -Algorithm SHA256
-Get-Content .\Folio-v1.0.5-win-x64-setup.exe.sha256
+Get-FileHash .\Folio-v1.0.6-win-x64-setup.exe -Algorithm SHA256
+Get-Content .\Folio-v1.0.6-win-x64-setup.exe.sha256
 ~~~
 
 比对两行哈希一致即可继续安装。找不到文件时检查目录和浏览器是否给重名文件加了编号。摘要不匹配时请停止安装，从[本仓库的发布页](https://github.com/Tauh8/folio-paper-reader/releases)重新下载两份文件。若仍有异常，请记录版本、架构和校验输出。
 
 ## 首次打开应用
 
-- **macOS**：当前安装包使用本地签名，尚未经 Apple 公证。核对来源和摘要后，打开镜像，把 Folio 拖入「应用程序」，再从那里启动。若提示无法验证开发者，只有在确认来源可信且愿意继续时，才按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)前往「系统设置 → 隐私与安全性」，找到对应应用并选择「仍要打开」。
+- **macOS**：安装包与应用均已通过 Apple Developer ID 签名与 Apple 公证。核对来源和摘要后，打开镜像把 Folio 拖入「应用程序」，即可直接启动。
 - **Windows**：当前安装包尚未购置商业代码签名证书。核对 SHA-256 一致后，若 Windows SmartScreen 提示未知发布者，点击「更多信息 → 仍要运行」即可。安装版默认安装至 `%LOCALAPPDATA%\Programs\Folio`，无需管理员权限。
 - 若系统提示应用已损坏或发现安全异常，请停止打开并核对来源与摘要，如有疑问请按[安全报告指南](SECURITY.md)联系维护者。
 
