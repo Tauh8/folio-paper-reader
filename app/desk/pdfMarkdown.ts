@@ -6,6 +6,12 @@ import type {
 import type { Region } from "./layoutRegions.ts";
 import { cleanText, wrapJoin } from "./pdfText.ts";
 import type { Placed } from "./readingOrder.ts";
+import type { PdfPageLink } from "./pdfLinks.ts";
+import {
+  attachPdfLinksToBlockText,
+  stripInternalLinksForExport,
+  type BlockLink,
+} from "./markdownLinks.ts";
 
 export type BlockKind =
   | "title"
@@ -50,6 +56,8 @@ export type MarkdownBlock = {
   formulaTag?: string;
   /** Number of verification rounds attempted for formula LaTeX reconstruction */
   formulaRounds?: number;
+  /** PDF hyperlinks overlapping this block (external URLs and internal page destinations) */
+  links?: BlockLink[];
 };
 
 export type FullTextDocument = {
@@ -367,7 +375,10 @@ export function buildPageBlocks(
   width: number,
   height: number,
   state: ExtractionState,
+  pageLinks?: PdfPageLink[],
 ): MarkdownBlock[] {
+  const enrichLinks = (raw: string, items: Placed[]) =>
+    attachPdfLinksToBlockText(raw, items, pageLinks, width, height);
   const rows = buildLineRows(classified.body);
   const { bodyH, bodyFace } = classified;
   const lineStep = medianLineStep(rows, bodyH);
@@ -516,7 +527,11 @@ export function buildPageBlocks(
             },
           );
           if (metaRows.length) {
-            const metaText = metaRows.map((r) => r.text).join("\n");
+            const metaJoined = metaRows.map((r) => r.text).join("\n");
+            const metaLinked = enrichLinks(
+              metaJoined,
+              metaRows.flatMap((r) => r.items),
+            );
             pushEntry(
               0,
               Math.max(0, (metaRows[0].y - metaRows[0].maxH) / height),
@@ -527,7 +542,8 @@ export function buildPageBlocks(
                 page: 1,
                 y: Math.max(0, (metaRows[0].y - metaRows[0].maxH) / height),
                 col: 0,
-                text: metaText,
+                text: metaLinked.text,
+                ...(metaLinked.links ? { links: metaLinked.links } : {}),
                 skipTranslate: true,
               },
             );
@@ -563,6 +579,10 @@ export function buildPageBlocks(
       activeLines.at(-1)!;
     const text = joinPlacedLines(activeLines.map((r) => r.items));
     if (text) {
+      const linked = enrichLinks(
+        text,
+        activeLines.flatMap((r) => r.items),
+      );
       const yTop = Math.max(0, (first.y - first.maxH) / height);
       const yBot = Math.max(yTop, lastInCol.y / height);
       pushEntry(first.col, yTop, yBot, {
@@ -571,7 +591,8 @@ export function buildPageBlocks(
         page: pageNumber,
         y: yTop,
         col: first.col,
-        text,
+        text: linked.text,
+        ...(linked.links ? { links: linked.links } : {}),
         ...(activeKind === "reference" ? { skipTranslate: true } : {}),
       });
     }
@@ -945,17 +966,19 @@ export function buildPageBlocks(
     };
 
     if (matchedCaption) {
-      const capText = joinPlacedLines(matchedCaption.lines);
+      const capRaw = joinPlacedLines(matchedCaption.lines);
+      const capLinked = enrichLinks(capRaw, matchedCaption.lines.flat());
       const capBlock: MarkdownBlock = {
         id: nextId(),
         kind: "caption",
         page: pageNumber,
         y: matchedCaption.box[1],
         col: matchedCaption.col,
-        text: capText,
+        text: capLinked.text,
+        ...(capLinked.links ? { links: capLinked.links } : {}),
         captionFor: visId,
       };
-      visBlock.text = capText.slice(0, 120);
+      visBlock.text = capRaw.slice(0, 120);
       const captionAbove =
         resolvedKind === "table" || matchedCaption.box[1] < vis.box[1];
       units.push({
@@ -975,8 +998,9 @@ export function buildPageBlocks(
   // Keep any remaining unpaired captions so captions are never silently lost.
   for (const cap of classified.captions) {
     if (usedCaptions.has(cap)) continue;
-    const capText = joinPlacedLines(cap.lines);
-    if (!capText) continue;
+    const capRaw = joinPlacedLines(cap.lines);
+    if (!capRaw) continue;
+    const capLinked = enrichLinks(capRaw, cap.lines.flat());
     units.push({
       col: cap.col,
       yAnchor: cap.box[1],
@@ -987,7 +1011,8 @@ export function buildPageBlocks(
           page: pageNumber,
           y: cap.box[1],
           col: cap.col,
-          text: capText,
+          text: capLinked.text,
+          ...(capLinked.links ? { links: capLinked.links } : {}),
         },
       ],
     });
@@ -1056,15 +1081,17 @@ export function buildPageBlocks(
 
   // Append page footnotes cleanly at the end of the page so they never split prose.
   for (const fn of classified.footnotes) {
-    const fnText = joinPlacedLines(fn.lines);
-    if (!fnText) continue;
+    const fnRaw = joinPlacedLines(fn.lines);
+    if (!fnRaw) continue;
+    const fnLinked = enrichLinks(fnRaw, fn.lines.flat());
     pageBlocks.push({
       id: nextId(),
       kind: "footnote",
       page: pageNumber,
       y: fn.box[1],
       col: fn.col,
-      text: fnText,
+      text: fnLinked.text,
+      ...(fnLinked.links ? { links: fnLinked.links } : {}),
     });
   }
 
@@ -1117,10 +1144,15 @@ export function mergeDocumentPages(pages: MarkdownBlock[][]): MarkdownBlock[] {
           next.text,
           prev.text + "\n" + next.text,
         );
+        const mergedLinks =
+          prev.links || next.links
+            ? [...(prev.links || []), ...(next.links || [])]
+            : undefined;
         out[prevParaIdx] = {
           ...prev,
           text: joined,
           endPage: next.endPage ?? next.page,
+          ...(mergedLinks ? { links: mergedLinks } : {}),
         };
         consumedNext = true;
       }
@@ -1147,8 +1179,8 @@ export function serializeMarkdown(
 
   for (const block of doc.blocks) {
     if (block.omitted) continue;
-    const orig = block.text.trim();
-    const trans = (block.translation || "").trim();
+    const orig = stripInternalLinksForExport(block.text.trim());
+    const trans = stripInternalLinksForExport((block.translation || "").trim());
 
     if (
       block.kind === "figure" ||

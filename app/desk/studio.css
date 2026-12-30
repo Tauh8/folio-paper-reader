@@ -570,3 +570,15 @@ html[data-theme="dark"] .md-zoom-dialog {
 html[data-theme="dark"] .native .reader-mode {
   border-color: var(--line);
 }
+html[data-theme="dark"] .native .paper-markdown .md-external-link {
+  color: var(--green);
+}
+html[data-theme="dark"] .native .jump-history-btn,
+html[data-theme="dark"] .reflow-pane .rf-jump-btn {
+  background: var(--green-soft);
+  color: var(--green);
+}
+html[data-theme="dark"] .native .jump-history-btn:hover,
+html[data-theme="dark"] .reflow-pane .rf-jump-btn:hover {
+  background: color-mix(in srgb, var(--green) 24%, var(--paper));
+}

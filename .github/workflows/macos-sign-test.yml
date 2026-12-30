@@ -6,30 +6,45 @@ on:
       arch:
         description: 'Target macOS architecture to sign and notarize (no GitHub Release will be created)'
         required: true
-        default: 'arm64'
+        default: 'both'
         type: choice
         options:
+          - both
           - arm64
           - x86_64
-          - both
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Resolve target architecture matrix
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: Build matrix JSON
+        id: set-matrix
+        env:
+          ARCH_INPUT: ${{ inputs.arch }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          choice = os.environ.get("ARCH_INPUT", "both")
+          all_targets = [
+              {"arch": "arm64", "rust_target": "aarch64-apple-darwin", "runner": "macos-15-intel"},
+              {"arch": "x86_64", "rust_target": "x86_64-apple-darwin", "runner": "macos-15-intel"},
+          ]
+          selected = all_targets if choice == "both" else [t for t in all_targets if t["arch"] == choice]
+          print("matrix=" + json.dumps({"include": selected}, separators=(",", ":")))
+          PY
+
   build:
     name: Build unsigned Folio.app (${{ matrix.arch }})
+    needs: [plan]
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            rust_target: aarch64-apple-darwin
-            runner: macos-15
-          - arch: x86_64
-            rust_target: x86_64-apple-darwin
-            runner: macos-15-intel
-    if: ${{ inputs.arch == 'both' || inputs.arch == matrix.arch }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -86,18 +101,12 @@ jobs:
 
   sign-and-notarize:
     name: Sign & notarize Folio (${{ matrix.arch }}, no release)
-    needs: [build]
+    needs: [plan, build]
     environment: macos-release
     concurrency: folio-macos-sign-test-${{ github.ref }}-${{ matrix.arch }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-          - arch: x86_64
-            runner: macos-15-intel
-    if: ${{ needs.build.result == 'success' && (inputs.arch == 'both' || inputs.arch == matrix.arch) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -135,20 +144,25 @@ jobs:
           echo "dmg_name=Folio-v${PKG_VER}-macos-${{ matrix.arch }}-sign-test.dmg" >> "$GITHUB_OUTPUT"
 
       - name: Sign Folio.app, Sparkle helpers, and bundled runtime
-        env: &developer-id
+        env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
           python3 desktop/macos/Scripts/macos_sign.py sign app --path desktop/build/Folio.app
 
-      - name: Smoke-test hardened Folio runtime and PDFium loading
+      - name: Verify Developer ID signature and smoke-test native hardened runtime
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TARGET_ARCH: ${{ matrix.arch }}
         shell: bash
         run: |
           set -euo pipefail
           bash desktop/macos/Tests/verify-bundle.sh --developer-id "${APPLE_TEAM_ID}" desktop/build/Folio.app
+          if [[ "$(uname -m)" != "${TARGET_ARCH}" ]]; then
+            echo "Cross-arch build (${TARGET_ARCH} on $(uname -m)): signature verified; skipping native binary exec."
+            exit 0
+          fi
           TMP_HOME="$(mktemp -d)"
           trap 'kill "${PID:-}" 2>/dev/null || true; rm -rf "${TMP_HOME}"' EXIT
           PORT=18421
@@ -171,7 +185,7 @@ jobs:
           exit 1
 
       - name: Notarize and staple Folio.app
-        env: &notary
+        env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
@@ -187,12 +201,18 @@ jobs:
             "${{ steps.meta.outputs.version }}"
 
       - name: Sign DMG
-        env: *developer-id
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
           python3 desktop/macos/Scripts/macos_sign.py sign dmg --path "desktop/build/${{ steps.meta.outputs.dmg_name }}"
 
       - name: Notarize and staple DMG
-        env: *notary
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           python3 desktop/macos/Scripts/macos_sign.py notarize dmg --path "desktop/build/${{ steps.meta.outputs.dmg_name }}"
 

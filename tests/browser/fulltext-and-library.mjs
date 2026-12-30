@@ -11,8 +11,9 @@
  *    EasyScholar config/badge/cache lifecycle.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 
@@ -1362,13 +1363,429 @@ try {
     `Second click on width toggle must restore narrow width <= 295px, got ${restoredWidth}px`,
   );
 
+  /* -------------------------------------------------------------------- */
+  /* 10. Original PDF & Translated Markdown Hyperlinks + Jump History      */
+  /* -------------------------------------------------------------------- */
+  console.log(
+    "10/10 Verifying PDF internal/external hyperlinks, drag-select safety, Markdown cross-refs & jump-back...",
+  );
+  const linkPdfPath = path.join(
+    os.tmpdir(),
+    `folio-hyperlinks-e2e-${process.pid}.pdf`,
+  );
+  try {
+    const pyGen = `
+import sys
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen.canvas import Canvas
+c = Canvas(sys.argv[1], pagesize=(600, 780), invariant=1)
+def span_rect(x, y, line, sub, font="Times-Roman", size=12):
+    idx = line.index(sub)
+    x0 = x + stringWidth(line[:idx], font, size)
+    x1 = x0 + stringWidth(sub, font, size)
+    return (x0, y - 3, x1, y + size)
+c.setTitle("Hyperlink Navigation Benchmark")
+c.setFont("Times-Bold", 20)
+c.drawString(48, 720, "Hyperlink Navigation Benchmark")
+c.setFont("Times-Bold", 14)
+c.drawString(48, 678, "1 Introduction")
+c.setFont("Times-Roman", 12)
+l1 = "Our official code repository is public for reproducibility."
+c.drawString(48, 646, l1)
+c.linkURL("https://example.org/folio-code", span_rect(48, 646, l1, "official code repository"), relative=0)
+l2 = "See Section 2 for the architecture and [1] for baseline metrics."
+c.drawString(48, 616, l2)
+c.linkRect("", "sec2", span_rect(48, 616, l2, "Section 2"), relative=0)
+c.linkRect("", "ref1", span_rect(48, 616, l2, "[1]"), relative=0)
+l3 = "We provide the detailed proof and arXiv:2601.01685v2 reference."
+c.drawString(48, 586, l3)
+c.linkRect("", "appA", span_rect(48, 586, l3, "detailed proof"), relative=0)
+c.drawString(48, 556, "Key trends appear in Figure 1 and Table 1 across benchmarks.")
+c.showPage()
+
+c.bookmarkPage("sec2")
+c.setFont("Times-Bold", 14)
+c.drawString(48, 720, "2 Method")
+c.setFont("Times-Roman", 12)
+c.drawString(48, 686, "Previous systems [1, 2] compare latency in Table 1 and Figure 1.")
+c.drawString(48, 636, "Figure 1. Architecture overview of our hyperlink indexing system.")
+c.drawString(48, 586, "Table 1. Latency benchmark across academic papers.")
+for idx in range(6):
+    y_pos = 526 - idx * 72
+    c.drawString(48, y_pos, f"Experimental paragraph {idx + 1}: continuous scrolling and proportional viewport synchronization keep both columns aligned across multi-page scholarly articles.")
+    c.drawString(48, y_pos - 18, f"Additional evaluation details for trial {idx + 1} confirm consistent latency under realistic citation graphs and dense cross-reference workloads.")
+c.showPage()
+
+c.bookmarkPage("appA")
+c.setFont("Times-Bold", 14)
+c.drawString(48, 720, "Appendix A Proofs")
+c.setFont("Times-Roman", 12)
+c.drawString(48, 686, "Full mathematical derivation is presented in this appendix.")
+c.setFont("Times-Bold", 14)
+c.drawString(48, 626, "References")
+c.bookmarkPage("ref1")
+c.setFont("Times-Roman", 11)
+c.drawString(48, 594, "[1] Alice Smith. Fast Hyperlink Indexing. SIGIR 2025. https://example.org/sigir25")
+c.drawString(48, 566, "[2] Bob Jones. Reading Flow in Dual-Column PDFs. CHI 2026. doi:10.1145/999999")
+c.save()
+`;
+    execFileSync(
+      "uv",
+      [
+        "run",
+        "--python",
+        "3.12",
+        "--with",
+        "reportlab",
+        "python",
+        "-c",
+        pyGen,
+        linkPdfPath,
+      ],
+      { stdio: "pipe" },
+    );
+
+    const importResp = await fetch(
+      `${BASE_URL}/api/library/skill/papers/import-local`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Reader-Action": "1",
+        },
+        body: JSON.stringify({
+          path: linkPdfPath,
+          title: "Hyperlink Navigation Benchmark",
+          folder: "Reading Notes",
+        }),
+      },
+    );
+    assert.equal(
+      importResp.ok,
+      true,
+      "Importing hyperlink test PDF must succeed",
+    );
+    const imported = await importResp.json();
+    const linkPaperId = imported.paper.id;
+
+    // Reload app on the imported hyperlink paper and capture external window.open calls
+    await page.goto(`${BASE_URL}/#read/${linkPaperId}`);
+    await page.reload({ waitUntil: "networkidle" });
+    await page.waitForSelector(
+      '.pdf-stage .page[data-page-number="1"] .pdf-link-layer .pdf-link-hit',
+      { timeout: 15000 },
+    );
+    await page.evaluate(() => {
+      window.__openedUrls = [];
+      window.open = (url, target, features) => {
+        window.__openedUrls.push({ url, target, features });
+        return null;
+      };
+    });
+
+    const pdfLinksSummary = await page.evaluate(() => {
+      const hits = [
+        ...document.querySelectorAll(
+          '.pdf-stage .page[data-page-number="1"] .pdf-link-hit',
+        ),
+      ];
+      return hits.map((el) => ({
+        cls: el.className,
+        href: el.getAttribute("href"),
+        destPage: el.getAttribute("data-dest-page"),
+        w: Math.round(el.getBoundingClientRect().width),
+        h: Math.round(el.getBoundingClientRect().height),
+      }));
+    });
+    assert.ok(
+      pdfLinksSummary.some(
+        (l) =>
+          l.cls.includes("is-external") &&
+          l.href === "https://example.org/folio-code" &&
+          l.w > 20 &&
+          l.h > 5,
+      ),
+      `Expected external PDF link hit on page 1, got ${JSON.stringify(pdfLinksSummary)}`,
+    );
+    assert.ok(
+      pdfLinksSummary.some(
+        (l) => l.cls.includes("is-internal") && l.destPage === "2",
+      ),
+      `Expected internal PDF link targeting page 2, got ${JSON.stringify(pdfLinksSummary)}`,
+    );
+    assert.ok(
+      pdfLinksSummary.some(
+        (l) => l.cls.includes("is-internal") && l.destPage === "3",
+      ),
+      `Expected internal PDF link targeting page 3, got ${JSON.stringify(pdfLinksSummary)}`,
+    );
+
+    // 10a. Drag-selecting text starting right on top of an internal PDF link must select text, NOT jump!
+    const sec2Hit = page
+      .locator(
+        '.pdf-stage .page[data-page-number="1"] .pdf-link-hit.is-internal[data-dest-page="2"]',
+      )
+      .first();
+    const sec2Box = await sec2Hit.boundingBox();
+    assert.ok(sec2Box, "Internal link bounding box must exist");
+    await page.mouse.move(sec2Box.x + 4, sec2Box.y + sec2Box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sec2Box.x + 150, sec2Box.y + sec2Box.height / 2, {
+      steps: 10,
+    });
+    await page.mouse.up();
+    await page.waitForTimeout(160);
+    const afterDrag = await page.evaluate(() => ({
+      selected: window.getSelection()?.toString().trim() || "",
+      pageInput:
+        document.querySelector(".doc-tools .page-jump input")?.value || "",
+      backCount: document.querySelectorAll(".jump-history-btn").length,
+    }));
+    assert.ok(
+      afterDrag.selected.length >= 4,
+      `Dragging from PDF link must still select text cleanly, got ${JSON.stringify(afterDrag)}`,
+    );
+    assert.equal(
+      afterDrag.pageInput,
+      "1",
+      "Dragging across an internal PDF link must NOT trigger a jump",
+    );
+    assert.equal(afterDrag.backCount, 0);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(80);
+
+    // 10b. Clicking external PDF link calls openExternalUrl -> window.open
+    await page
+      .locator(
+        '.pdf-stage .page[data-page-number="1"] .pdf-link-hit.is-external',
+      )
+      .first()
+      .click();
+    await page.waitForTimeout(80);
+    const openedAfterPdfExt = await page.evaluate(() => window.__openedUrls);
+    assert.equal(openedAfterPdfExt.length, 1);
+    assert.equal(openedAfterPdfExt[0].url, "https://example.org/folio-code");
+
+    // 10c. Clicking internal PDF link jumps to page 2 & shows jump-back button
+    await sec2Hit.click();
+    await page.waitForSelector(".jump-history-nav .jump-history-btn", {
+      timeout: 4000,
+    });
+    await page.waitForTimeout(250);
+    assert.equal(
+      await page.locator(".doc-tools .page-jump input").inputValue(),
+      "2",
+      "Clicking internal PDF link targeting page 2 must navigate to page 2",
+    );
+    assert.ok(
+      (await page.locator(".jump-history-btn").first().innerText()).includes(
+        "返回第 1 页",
+      ),
+      "Jump-back button should show '返回第 1 页'",
+    );
+
+    // Click jump-back button -> returns to page 1 & shows Forward button
+    await page.locator(".jump-history-btn").first().click();
+    await page.waitForTimeout(260);
+    assert.equal(
+      await page.locator(".doc-tools .page-jump input").inputValue(),
+      "1",
+      "Clicking jump-back button must return to page 1",
+    );
+    assert.equal(
+      await page
+        .locator('.jump-history-btn[aria-label="前进到下一处"]')
+        .count(),
+      1,
+      "Forward jump button should appear after jumping back",
+    );
+
+    // Keyboard shortcuts: Alt+ArrowRight jumps forward to page 2, Alt+ArrowLeft returns to page 1
+    await page.keyboard.press("Alt+ArrowRight");
+    await page.waitForTimeout(240);
+    assert.equal(
+      await page.locator(".doc-tools .page-jump input").inputValue(),
+      "2",
+      "Alt+ArrowRight shortcut should jump forward to page 2",
+    );
+    await page.keyboard.press("Alt+ArrowLeft");
+    await page.waitForTimeout(240);
+    assert.equal(
+      await page.locator(".doc-tools .page-jump input").inputValue(),
+      "1",
+      "Alt+ArrowLeft shortcut should jump back to page 1",
+    );
+
+    // 10d. Full-text translation -> verify Markdown external links, internal PDF anchors & cross-references!
+    await page.locator('.app-header button[aria-label="全文翻译"]').click();
+    await page.waitForSelector(
+      'section.document[data-view="split"] .reflow-pane .rf-article',
+      { timeout: 25000 },
+    );
+    await page.waitForTimeout(300);
+
+    // Close assistant panel if open so Split view has generous room for screenshots
+    if (await page.locator(".assistant-panel").isVisible()) {
+      await page
+        .locator('.assistant-panel button[aria-label="收起助手"]')
+        .click();
+      await page.waitForTimeout(150);
+    }
+
+    const mdLinksState = await page.evaluate(() => {
+      const extLinks = [
+        ...document.querySelectorAll(".reflow-pane a.rf-link.is-external"),
+      ].map((a) => ({ href: a.getAttribute("href"), text: a.textContent }));
+      const intLinks = [
+        ...document.querySelectorAll(".reflow-pane a.rf-link.is-internal"),
+      ].map((a) => ({
+        href: a.getAttribute("href"),
+        page: a.getAttribute("data-jump-page"),
+        text: a.textContent,
+      }));
+      const citeLinks = [
+        ...document.querySelectorAll(".reflow-pane button.rf-cite-link"),
+      ].map((b) => ({
+        text: b.textContent,
+        page: b.getAttribute("data-jump-page"),
+      }));
+      return { extLinks, intLinks, citeLinks };
+    });
+
+    assert.ok(
+      mdLinksState.extLinks.some(
+        (l) => l.href === "https://example.org/folio-code",
+      ),
+      `Expected extracted PDF external link in Markdown, got ${JSON.stringify(mdLinksState.extLinks)}`,
+    );
+    assert.ok(
+      mdLinksState.extLinks.some(
+        (l) => l.href === "https://arxiv.org/abs/2601.01685v2",
+      ),
+      `Expected auto-linked arXiv URL in Markdown, got ${JSON.stringify(mdLinksState.extLinks)}`,
+    );
+    assert.ok(
+      mdLinksState.intLinks.some(
+        (l) => l.page === "3" && l.href?.startsWith("#folio-dest-p3"),
+      ),
+      `Expected non-standard internal PDF link ('detailed proof') preserved in Markdown, got ${JSON.stringify(mdLinksState.intLinks)}`,
+    );
+    assert.ok(
+      mdLinksState.citeLinks.some((c) => c.text === "1" && c.page === "3"),
+      `Expected clickable citation [1] targeting page 3, got ${JSON.stringify(mdLinksState.citeLinks)}`,
+    );
+    assert.ok(
+      mdLinksState.citeLinks.some(
+        (c) => /Section 2/i.test(c.text || "") && c.page === "2",
+      ),
+      `Expected clickable Section 2 cross-ref targeting page 2, got ${JSON.stringify(mdLinksState.citeLinks)}`,
+    );
+    assert.ok(
+      mdLinksState.citeLinks.some(
+        (c) => /Figure 1/i.test(c.text || "") && c.page === "2",
+      ),
+      `Expected clickable Figure 1 cross-ref targeting page 2, got ${JSON.stringify(mdLinksState.citeLinks)}`,
+    );
+    assert.ok(
+      mdLinksState.citeLinks.some(
+        (c) => /Table 1/i.test(c.text || "") && c.page === "2",
+      ),
+      `Expected clickable Table 1 cross-ref targeting page 2, got ${JSON.stringify(mdLinksState.citeLinks)}`,
+    );
+
+    // Click external Markdown link -> calls window.open cleanly
+    await page
+      .locator(
+        '.reflow-pane a.rf-link.is-external[href="https://example.org/folio-code"]',
+      )
+      .first()
+      .click();
+    await page.waitForTimeout(80);
+    const openedAfterMdExt = await page.evaluate(() => window.__openedUrls);
+    assert.equal(openedAfterMdExt.length, 2);
+    assert.equal(openedAfterMdExt[1].url, "https://example.org/folio-code");
+
+    // Click citation [1] in Markdown -> scrolls down to References on page 3, syncs PDF, shows rf-jump-nav!
+    const topBeforeCite = await page.evaluate(
+      () => document.querySelector(".reflow-pane .rf-scroll")?.scrollTop ?? 0,
+    );
+    await page
+      .locator('.reflow-pane button.rf-cite-link[data-jump-page="3"]', {
+        hasText: /^1$/,
+      })
+      .first()
+      .click();
+    await page.waitForSelector(".reflow-pane .rf-jump-nav .rf-jump-btn", {
+      timeout: 4000,
+    });
+    await page.waitForTimeout(450);
+    const afterCiteJump = await page.evaluate(() => ({
+      scrollTop:
+        document.querySelector(".reflow-pane .rf-scroll")?.scrollTop ?? 0,
+      pdfPage:
+        document.querySelector(".doc-tools .page-jump input")?.value || "",
+      backText:
+        document.querySelector(".reflow-pane .rf-jump-btn")?.textContent || "",
+    }));
+    assert.ok(
+      afterCiteJump.scrollTop > topBeforeCite + 40,
+      `Clicking [1] citation must scroll Markdown down to reference on page 3: before=${topBeforeCite}, after=${JSON.stringify(afterCiteJump)}`,
+    );
+    assert.equal(
+      afterCiteJump.pdfPage,
+      "3",
+      "Clicking [1] citation in Split view should sync left PDF to page 3",
+    );
+    assert.ok(afterCiteJump.backText.includes("返回第 1 页"));
+
+    // Screenshot Light & Dark Split view with Markdown links & jump-back button visible!
+    await shot(page, "e2e-hyperlinks-split-light.png");
+    await page.getByRole("button", { name: "切换深色模式" }).click();
+    await page.waitForTimeout(180);
+    await shot(page, "e2e-hyperlinks-split-dark.png");
+    await page.getByRole("button", { name: "切换浅色模式" }).click();
+    await page.waitForTimeout(120);
+
+    // Click rf-jump-btn -> returns both Markdown scrollTop and left PDF cleanly to page 1!
+    await page.locator(".reflow-pane .rf-jump-btn").first().click();
+    await page.waitForTimeout(450);
+    const afterMdBack = await page.evaluate(() => ({
+      scrollTop:
+        document.querySelector(".reflow-pane .rf-scroll")?.scrollTop ?? 0,
+      pdfPage:
+        document.querySelector(".doc-tools .page-jump input")?.value || "",
+    }));
+    assert.ok(
+      Math.abs(afterMdBack.scrollTop - topBeforeCite) <= 40,
+      `Jumping back in Markdown must restore scrollTop (~${topBeforeCite}), got ${JSON.stringify(afterMdBack)}`,
+    );
+    assert.equal(afterMdBack.pdfPage, "1");
+
+    // Click non-standard internal Markdown link ('detailed proof' -> #folio-dest-p3) -> jumps to page 3!
+    await page
+      .locator('.reflow-pane a.rf-link.is-internal[data-jump-page="3"]')
+      .first()
+      .click();
+    await page.waitForTimeout(450);
+    assert.equal(
+      await page.locator(".doc-tools .page-jump input").inputValue(),
+      "3",
+      "Clicking preserved non-standard internal link in Markdown must jump to page 3",
+    );
+  } finally {
+    try {
+      fs.unlinkSync(linkPdfPath);
+    } catch {}
+  }
+
   assert.deepEqual(
     pageErrors,
     [],
     `Unexpected page errors: ${pageErrors.join("; ")}`,
   );
   console.log(
-    "ALL 9 REAL-BROWSER E2E SUITES PASSED (0 page errors, 0px jitter)!",
+    "ALL 10 REAL-BROWSER E2E SUITES PASSED (0 page errors, 0px jitter)!",
   );
   await browser.close();
 } finally {

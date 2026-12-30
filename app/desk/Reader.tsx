@@ -25,6 +25,8 @@ import {
   RefreshCw,
   ExternalLink,
   Compass,
+  ArrowLeft,
+  ArrowRight,
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import FolioSpark from "./FolioSpark";
@@ -64,6 +66,9 @@ import ReflowReader, {
 import { useFullTextTranslation } from "./useFullTextTranslation";
 import { getFullTextSnapshot, setFullTextDesiredView } from "./fullTextManager";
 import type { MarkdownBlock } from "./pdfMarkdown";
+import type { MarkdownLinkTarget } from "./markdownLinks";
+import type { PdfPageLink } from "./pdfLinks";
+import { openExternalUrl } from "./openExternal";
 import type { RoadmapPosition } from "./roadmap";
 import { PRIORITY_LABELS, ROLE_LABELS } from "./roadmap";
 import { PaperRelationMetaSection } from "./PaperInspectorDialog";
@@ -327,6 +332,17 @@ function PdfReader({
   const navigation = useRef<ReaderNavigation>(null);
   const reflowNav = useRef<ReflowNavigation>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  type JumpPoint = { page: number; fraction?: number; reflowTop?: number };
+  const [jumpHist, setJumpHist] = useState<{
+    pid: string;
+    back: JumpPoint[];
+    forward: JumpPoint[];
+  }>({ pid: paper.id, back: [], forward: [] });
+  const jumpBack = jumpHist.pid === paper.id ? jumpHist.back : [];
+  const jumpForward = jumpHist.pid === paper.id ? jumpHist.forward : [];
+  const backJumpLabel = jumpBack.length
+    ? `第 ${jumpBack[jumpBack.length - 1].page} 页`
+    : undefined;
   const fullText = useFullTextTranslation({
     doc,
     paper,
@@ -583,10 +599,162 @@ function PdfReader({
     !!doc,
     (n, fraction) => go(n, fraction, !activeCitation?.keepReflow),
   );
+  function captureJumpPoint(): JumpPoint {
+    const pos = navigation.current?.currentPosition?.();
+    const curPage = pos?.page ?? page;
+    const reflowTop =
+      readView !== "pdf" ? reflowNav.current?.currentScrollTop?.() : undefined;
+    return {
+      page: curPage,
+      fraction: pos?.fraction,
+      reflowTop,
+    };
+  }
+  function pushJumpOrigin(origin: JumpPoint) {
+    setJumpHist((prev) => {
+      const back = prev.pid === paper.id ? prev.back : [];
+      const last = back[back.length - 1];
+      if (
+        last &&
+        last.page === origin.page &&
+        Math.abs((last.fraction ?? 0) - (origin.fraction ?? 0)) < 0.04 &&
+        Math.abs((last.reflowTop ?? 0) - (origin.reflowTop ?? 0)) < 40
+      ) {
+        return { pid: paper.id, back, forward: [] };
+      }
+      return {
+        pid: paper.id,
+        back: [...back.slice(-29), origin],
+        forward: [],
+      };
+    });
+  }
+  function restoreJumpPoint(pt: JumpPoint) {
+    if (!doc) return;
+    const targetPage = Math.max(
+      1,
+      Math.min(doc.numPages, Math.round(pt.page) || 1),
+    );
+    setPage(targetPage);
+    savePage(targetPage);
+    if (readView !== "pdf" && typeof pt.reflowTop === "number") {
+      reflowNav.current?.holdSync(900);
+      reflowNav.current?.restoreScrollTop?.(pt.reflowTop);
+      if (readView === "split") {
+        navigation.current?.go(targetPage, pt.fraction, true);
+      }
+    } else {
+      navigation.current?.go(targetPage, pt.fraction);
+      if (readView !== "pdf") {
+        reflowNav.current?.goPage(targetPage, true);
+      }
+    }
+  }
+  function goBackJump() {
+    if (!jumpBack.length) return;
+    const prev = jumpBack[jumpBack.length - 1];
+    const current = captureJumpPoint();
+    setJumpHist({
+      pid: paper.id,
+      back: jumpBack.slice(0, -1),
+      forward: [...jumpForward.slice(-29), current],
+    });
+    restoreJumpPoint(prev);
+  }
+  function goForwardJump() {
+    if (!jumpForward.length) return;
+    const next = jumpForward[jumpForward.length - 1];
+    const current = captureJumpPoint();
+    setJumpHist({
+      pid: paper.id,
+      back: [...jumpBack.slice(-29), current],
+      forward: jumpForward.slice(0, -1),
+    });
+    restoreJumpPoint(next);
+  }
+  function jumpFromOutline(n: number, fraction?: number) {
+    const origin = captureJumpPoint();
+    if (origin.page !== n || typeof fraction === "number") {
+      pushJumpOrigin(origin);
+    }
+    go(n, fraction);
+  }
+  function handlePdfLink(link: PdfPageLink) {
+    const { target } = link;
+    if (target.kind === "external") {
+      const opened = openExternalUrl(target.url);
+      if (!opened) notify("无法打开该链接");
+      return;
+    }
+    if (target.kind === "action") {
+      if (target.action === "GoBack") {
+        goBackJump();
+        return;
+      }
+      if (target.action === "GoForward") {
+        goForwardJump();
+        return;
+      }
+      if (!doc) return;
+      const origin = captureJumpPoint();
+      let targetPage = page;
+      if (target.action === "FirstPage") targetPage = 1;
+      else if (target.action === "LastPage") targetPage = doc.numPages;
+      else if (target.action === "NextPage")
+        targetPage = Math.min(doc.numPages, page + 1);
+      else if (target.action === "PrevPage") targetPage = Math.max(1, page - 1);
+      if (targetPage !== origin.page) pushJumpOrigin(origin);
+      go(targetPage);
+      return;
+    }
+    if (!doc) return;
+    const origin = captureJumpPoint();
+    const targetPage = Math.max(1, Math.min(doc.numPages, target.page));
+    if (
+      origin.page !== targetPage ||
+      Math.abs((origin.fraction ?? 0) - (target.y ?? 0)) > 0.08
+    ) {
+      pushJumpOrigin(origin);
+    }
+    setPage(targetPage);
+    savePage(targetPage);
+    navigation.current?.go(targetPage, target.y, true);
+    navigation.current?.flashJump?.(targetPage, target.y);
+    if (readView !== "pdf") {
+      reflowNav.current?.goTarget?.(
+        {
+          label: `第 ${targetPage} 页`,
+          page: targetPage,
+          y: target.y,
+        },
+        true,
+      );
+    }
+    if (narrow) setPanel("auto");
+  }
+  function handleReflowJumpTarget(target: MarkdownLinkTarget) {
+    const origin = captureJumpPoint();
+    const targetPage = doc
+      ? Math.max(1, Math.min(doc.numPages, target.page))
+      : target.page;
+    pushJumpOrigin(origin);
+    setPage(targetPage);
+    savePage(targetPage);
+    reflowNav.current?.holdSync(900);
+    reflowNav.current?.goTarget?.({ ...target, page: targetPage }, true);
+    if (readView === "split") {
+      navigation.current?.go(targetPage, target.y, true);
+      navigation.current?.flashJump?.(targetPage, target.y);
+    }
+  }
   async function goToSource(page: number, quote?: string) {
     if (!doc || page < 1 || page > doc.numPages) {
       notify("引用页超出文献范围");
       return;
+    }
+    const origin = captureJumpPoint();
+    if (origin.page !== page || !!quote) {
+      pushJumpOrigin(origin);
     }
     if (!quote) {
       go(page);
@@ -612,9 +780,6 @@ function PdfReader({
     if (
       e.defaultPrevented ||
       e.repeat ||
-      e.metaKey ||
-      e.ctrlKey ||
-      e.altKey ||
       e.isComposing ||
       (e.target instanceof Element &&
         e.target.closest("input,textarea,select,[contenteditable=true]")) ||
@@ -623,6 +788,23 @@ function PdfReader({
       )
     )
       return;
+    const backShortcut =
+      (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "ArrowLeft") ||
+      (e.metaKey && !e.altKey && !e.ctrlKey && e.key === "[");
+    if (backShortcut && jumpBack.length > 0) {
+      e.preventDefault();
+      goBackJump();
+      return;
+    }
+    const forwardShortcut =
+      (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "ArrowRight") ||
+      (e.metaKey && !e.altKey && !e.ctrlKey && e.key === "]");
+    if (forwardShortcut && jumpForward.length > 0) {
+      e.preventDefault();
+      goForwardJump();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (
       e.key.toLowerCase() === "f" ||
       (e.key === "Escape" && mode === "focus")
@@ -780,7 +962,7 @@ function PdfReader({
             paper={paper}
             page={page}
             total={doc?.numPages ?? 0}
-            go={go}
+            go={jumpFromOutline}
             close={() => setOutline(false)}
           />
         )}
@@ -823,6 +1005,39 @@ function PdfReader({
                   ready={!!doc}
                   go={go}
                 />
+                {(jumpBack.length > 0 || jumpForward.length > 0) && (
+                  <div
+                    className="jump-history-nav"
+                    role="group"
+                    aria-label="跳转历史"
+                  >
+                    {jumpBack.length > 0 && (
+                      <button
+                        type="button"
+                        className="jump-history-btn"
+                        title={`返回${backJumpLabel ?? "上一处"} (Alt+←)`}
+                        aria-label={`返回${backJumpLabel ?? "上一处"}`}
+                        onClick={goBackJump}
+                      >
+                        <ArrowLeft size={13} />
+                        <span>
+                          {backJumpLabel ? `返回${backJumpLabel}` : "返回"}
+                        </span>
+                      </button>
+                    )}
+                    {jumpForward.length > 0 && (
+                      <button
+                        type="button"
+                        className="jump-history-btn is-icon"
+                        title="前进到下一处 (Alt+→)"
+                        aria-label="前进到下一处"
+                        onClick={goForwardJump}
+                      >
+                        <ArrowRight size={13} />
+                      </button>
+                    )}
+                  </div>
+                )}
                 <i />
                 <ZoomControls
                   zoom={zoom}
@@ -1027,6 +1242,7 @@ function PdfReader({
                   }}
                   onScrollProgress={handlePdfScrollProgress}
                   onLayout={setLayout}
+                  onLink={handlePdfLink}
                 />
               ) : (
                 <div className="load-paper">
@@ -1218,6 +1434,12 @@ function PdfReader({
                 pdfSelection={pdfSelectionHint}
                 source={source}
                 navRef={reflowNav}
+                canGoBack={jumpBack.length > 0}
+                canGoForward={jumpForward.length > 0}
+                backLabel={backJumpLabel}
+                onGoBack={goBackJump}
+                onGoForward={goForwardJump}
+                onJumpTarget={handleReflowJumpTarget}
                 onJumpPdf={jumpFromReflow}
                 onSyncPdfScroll={handleSyncPdfScroll}
                 onLocatePdf={(p, q, f) => void locateFromReflow(p, q, f)}

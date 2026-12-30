@@ -2577,6 +2577,16 @@ body > canvas.hiddenCanvasElement {
   stroke: currentColor;
   vertical-align: baseline;
 }
+.paper-markdown .md-external-link {
+  color: var(--green, #1c7c5c);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
+  text-underline-offset: 2.5px;
+  cursor: pointer;
+}
+.paper-markdown .md-external-link:hover {
+  text-decoration-color: currentColor;
+}
 .paper-markdown .md-inline-math {
   display: inline;
 }
@@ -2901,8 +2911,114 @@ body > canvas.hiddenCanvasElement {
   -webkit-user-select: none;
 }
 .selecting-text .paper-marks *,
-.selecting-text .paper-marks {
+.selecting-text .paper-marks,
+.selecting-text .pdf-link-layer,
+.selecting-text .pdf-link-layer *,
+.pan .pdf-link-layer,
+.pan .pdf-link-layer * {
   pointer-events: none !important;
+}
+.pdf-link-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.pdf-link-hit {
+  position: absolute;
+  display: block;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 3px;
+  background: transparent;
+  transition:
+    background 0.12s ease,
+    box-shadow 0.12s ease;
+}
+.pdf-link-hit:hover,
+.pdf-link-hit:focus-visible {
+  background: rgba(28, 124, 92, 0.11);
+  box-shadow: inset 0 -1.5px 0 rgba(28, 124, 92, 0.58);
+  outline: none;
+}
+.pdf-link-hit.is-external:hover,
+.pdf-link-hit.is-external:focus-visible {
+  background: rgba(37, 99, 235, 0.11);
+  box-shadow: inset 0 -1.5px 0 rgba(37, 99, 235, 0.58);
+}
+.pdf-link-hit:focus-visible {
+  outline: 2px solid var(--green, #1c7c5c);
+  outline-offset: 1px;
+}
+.pdf-jump-flash {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 30px;
+  z-index: 7;
+  pointer-events: none;
+  border-top: 2px solid var(--green, #1c7c5c);
+  background: linear-gradient(
+    to bottom,
+    rgba(28, 124, 92, 0.2),
+    rgba(28, 124, 92, 0)
+  );
+  animation: pdfJumpFade 1.65s ease-out forwards;
+}
+@keyframes pdfJumpFade {
+  0% {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  70% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.jump-history-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+}
+.jump-history-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--green, #1c7c5c);
+  background: var(--green-soft, #e8f4ee);
+  white-space: nowrap;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.jump-history-btn.is-icon {
+  width: 26px;
+  padding: 0;
+}
+.jump-history-btn:hover {
+  background: color-mix(in srgb, var(--green, #1c7c5c) 18%, var(--paper, #fff));
+}
+@container document (max-width: 560px) {
+  .jump-history-btn span {
+    display: none;
+  }
+  .jump-history-btn {
+    width: 26px;
+    padding: 0;
+  }
 }
 .pdf-note-pin {
   position: absolute;

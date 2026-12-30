@@ -20,6 +20,12 @@ import "katex/dist/katex.min.css";
 import { Check, Copy, Maximize2, X } from "lucide-react";
 import { diagramInCode, prepareMarkdown } from "./diagramText";
 import Diagram from "./Diagram";
+import { parseInternalHref } from "./markdownLinks";
+import {
+  formatUrlHint,
+  normalizeExternalUrl,
+  openExternalUrl,
+} from "./openExternal";
 
 function renderKatexHtml(latex: string, displayMode: boolean): string {
   const trimmed = latex.trim();
@@ -564,19 +570,60 @@ const TableBlock: Components["table"] = ({ children }) => {
 };
 
 type Jump = (page: number, quote?: string) => void;
+type JumpDest = (page: number, fraction?: number) => void;
 const PageJump = createContext<Jump | undefined>(undefined);
+const DestJump = createContext<JumpDest | undefined>(undefined);
 const Citation: Components["a"] = ({ href, children, title }) => {
   const go = useContext(PageJump);
-  return href && /^#page-\d+$/.test(href) && go ? (
-    <button
-      className="citation"
-      title={title || "跳到对应页"}
-      onClick={() => go(Number(href.slice(6)), title || undefined)}
+  const goDest = useContext(DestJump);
+  if (!href) return <span>{children}</span>;
+  const internal = parseInternalHref(href);
+  if (internal) {
+    if (goDest) {
+      return (
+        <button
+          type="button"
+          className="citation md-internal-link"
+          title={title || `跳转到第 ${internal.page} 页`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            goDest(internal.page, internal.y);
+          }}
+        >
+          {children}
+        </button>
+      );
+    }
+    if (go) {
+      return (
+        <button
+          type="button"
+          className="citation"
+          title={title || `跳转到第 ${internal.page} 页`}
+          onClick={() => go(internal.page, title || undefined)}
+        >
+          {children}
+        </button>
+      );
+    }
+    return <span>{children}</span>;
+  }
+  const external = normalizeExternalUrl(href);
+  if (!external) return <span>{children}</span>;
+  return (
+    <a
+      href={external}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="md-external-link"
+      title={title || `打开链接 · ${formatUrlHint(external)}`}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openExternalUrl(external);
+      }}
     >
-      {children}
-    </button>
-  ) : (
-    <a href={href} target="_blank" rel="noreferrer">
       {children}
     </a>
   );
@@ -586,30 +633,34 @@ export default memo(function Markdown({
   text,
   pending = false,
   go,
+  onJumpDest,
 }: {
   text: string;
   pending?: boolean;
   go?: Jump;
+  onJumpDest?: JumpDest;
 }) {
   const { markdown, openLine } = prepareMarkdown(text);
   return (
     <div className="paper-markdown">
       <PageJump.Provider value={go}>
-        <OpenFence.Provider value={pending ? openLine : undefined}>
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm, remarkMath]}
-            components={{
-              pre: CodeBlock,
-              code: InlineCode,
-              table: TableBlock,
-              // Do not load tracking pixels or URLs suggested by document text.
-              img: ({ alt }) => (alt ? <span>{alt}</span> : null),
-              a: Citation,
-            }}
-          >
-            {markdown}
-          </ReactMarkdown>
-        </OpenFence.Provider>
+        <DestJump.Provider value={onJumpDest}>
+          <OpenFence.Provider value={pending ? openLine : undefined}>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm, remarkMath]}
+              components={{
+                pre: CodeBlock,
+                code: InlineCode,
+                table: TableBlock,
+                // Do not load tracking pixels or URLs suggested by document text.
+                img: ({ alt }) => (alt ? <span>{alt}</span> : null),
+                a: Citation,
+              }}
+            >
+              {markdown}
+            </ReactMarkdown>
+          </OpenFence.Provider>
+        </DestJump.Provider>
       </PageJump.Provider>
     </div>
   );

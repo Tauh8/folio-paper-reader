@@ -3,6 +3,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import { classifyPage, type NormBox } from "./bodyLayout";
 import { detectRegions, loadRegionIndex, type Region } from "./layoutRegions";
 import { pageLayout } from "./pageLayout";
+import { extractPageLinks } from "./pdfLinks";
 import { detectRunningEdges } from "./readingOrder";
 import {
   buildPageBlocks,
@@ -174,13 +175,14 @@ export async function extractPdfToMarkdown({
       }
       signal.throwIfAborted();
 
-      const [layout, regions] = await Promise.all([
+      const [layout, regions, pageLinks] = await Promise.all([
         pageLayout(page, { pid, signal, text: page.getTextContent() }),
         (async (): Promise<Region[]> => {
           const indexed = regionIndex?.[pageNumber - 1];
           if (indexed) return indexed;
           return detectRegions(renderCanvas, signal);
         })(),
+        extractPageLinks(doc, page).catch(() => []),
       ]);
       signal.throwIfAborted();
 
@@ -205,6 +207,7 @@ export async function extractPdfToMarkdown({
         layout.width,
         layout.height,
         state,
+        pageLinks,
       );
 
       // Crop & persist high-DPI PNG images for every figure/table/formula on this page.

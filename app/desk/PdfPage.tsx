@@ -13,6 +13,12 @@ import { pdfLib } from "./pdfDocument";
 import { createPageLayouts } from "./pageLayout";
 import { createSelectionLayers, type PageStatus } from "./selectionLayer";
 import { enableSelection, type Excerpt } from "./selection";
+import {
+  extractPageLinks,
+  flashPdfJumpTarget,
+  mountPdfLinkLayer,
+  type PdfPageLink,
+} from "./pdfLinks";
 
 export type PdfScrollProgress = {
   page: number;
@@ -26,6 +32,8 @@ export type ReaderNavigation = {
   go: (page: number, fraction?: number, silent?: boolean) => void;
   zoom: (factor: number) => void;
   scrollFraction?: (page: number, fraction: number) => void;
+  flashJump?: (page: number, fraction?: number) => void;
+  currentPosition?: () => { page: number; fraction: number };
 };
 type Props = {
   doc: PDFDocumentProxy;
@@ -42,6 +50,7 @@ type Props = {
   onScrollProgress?: (pos: PdfScrollProgress) => void;
   onZoom: (zoom: number) => void;
   onLayout: (status: PageStatus | null) => void;
+  onLink?: (link: PdfPageLink) => void;
 };
 
 export default function PdfPage(props: Props) {
@@ -196,6 +205,16 @@ export default function PdfPage(props: Props) {
             ? Math.round(factor * 100)
             : Math.round((renderedScale / fit) * 100);
         await layers.render(pv, latest.current.smart, renderedZoom);
+        if (!ac.signal.aborted && pv.pdfPage && pv.div.isConnected) {
+          void extractPageLinks(doc, pv.pdfPage)
+            .then((pageLinks) => {
+              if (ac.signal.aborted || !pv.div.isConnected) return;
+              mountPdfLinkLayer(pv.div, pageLinks, (link) =>
+                latest.current.onLink?.(link),
+              );
+            })
+            .catch(() => {});
+        }
         position.align();
         if (!ac.signal.aborted) selection.restore(pageReady);
         report(n);
@@ -337,7 +356,22 @@ export default function PdfPage(props: Props) {
         }
         position.go(page, fraction);
       };
-      navigation.current = { go: goNav, zoom: zoomTo, scrollFraction };
+      const flashJump = (pageNumber: number, fraction?: number) => {
+        if (ac.signal.aborted) return;
+        const paint = () => flashPdfJumpTarget(pages, pageNumber, fraction);
+        paint();
+        window.setTimeout(() => {
+          if (!ac.signal.aborted) paint();
+        }, 160);
+      };
+      const currentPosition = () => posAtDocY(host.scrollTop + probeOffset());
+      navigation.current = {
+        go: goNav,
+        zoom: zoomTo,
+        scrollFraction,
+        flashJump,
+        currentPosition,
+      };
       const cancelJump = () => {
         silentJump = false;
         position.cancel();

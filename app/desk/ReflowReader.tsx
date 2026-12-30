@@ -1,6 +1,8 @@
 "use client";
 import {
+  createContext,
   memo,
+  useContext,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -10,12 +12,15 @@ import {
   type RefObject,
 } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   BookOpenText,
   Check,
   ChevronDown,
   Columns2,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   Link2,
   Link2Off,
@@ -48,6 +53,14 @@ import {
   splitTokensWithHighlight,
   type InlineToken,
 } from "./inlineRich";
+import {
+  buildMarkdownTargetIndex,
+  tokenizeCrossReferences,
+  type BlockLink,
+  type MarkdownLinkTarget,
+  type MarkdownTargetIndex,
+} from "./markdownLinks";
+import { formatUrlHint, openExternalUrl } from "./openExternal";
 import type { PdfScrollProgress } from "./PdfPage";
 import {
   buildScrollKnots,
@@ -71,6 +84,9 @@ export type PdfSelectionHint = {
 
 export type ReflowNavigation = {
   goPage: (page: number, smooth?: boolean) => void;
+  goTarget?: (target: MarkdownLinkTarget, smooth?: boolean) => void;
+  currentScrollTop?: () => number;
+  restoreScrollTop?: (top: number) => void;
   syncFromPdf: (pos: PdfScrollProgress) => void;
   holdSync: (ms?: number) => void;
 };
@@ -95,6 +111,12 @@ type Props = {
   pdfSelection?: PdfSelectionHint | null;
   source: Source;
   navRef: RefObject<ReflowNavigation | null>;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  backLabel?: string;
+  onGoBack?: () => void;
+  onGoForward?: () => void;
+  onJumpTarget?: (target: MarkdownLinkTarget) => void;
   onJumpPdf: (page: number, fraction?: number) => void;
   onSyncPdfScroll?: (page: number, fraction: number) => void;
   onLocatePdf?: (page: number, quote: string, fraction?: number) => void;
@@ -114,8 +136,14 @@ type Props = {
 
 const languages = ["简体中文", "繁體中文", "English", "日本語"];
 
-const citationTokenRe =
-  /(\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]|(?:Fig(?:ure)?\.?|Table|Eq\.?|Sec(?:tion)?\.?|图|表|式)\s*\d+[a-z]?\.?)/g;
+type ReflowLinkCtxValue = {
+  index?: MarkdownTargetIndex;
+  onJumpTarget: (target: MarkdownLinkTarget) => void;
+};
+
+const ReflowLinkCtx = createContext<ReflowLinkCtxValue>({
+  onJumpTarget: () => {},
+});
 
 const captionLeadRe =
   /^((?:Fig(?:ure)?\.?|Table|Tab\.?|Chart|图|表)\s*[\dIVX]+(?:\.[A-Za-z0-9]+)?\s*[.:：\-–—]?)/i;
@@ -123,7 +151,10 @@ const captionLeadRe =
 function renderPlainCitations(
   text: string,
   keyPrefix: string,
+  linkCtx: ReflowLinkCtxValue,
+  blockLinks?: BlockLink[],
   accentCaptionLead = false,
+  selfBlockId?: string,
 ): ReactNode[] {
   const parts: ReactNode[] = [];
   let work = text;
@@ -139,25 +170,61 @@ function renderPlainCitations(
       work = work.slice(lead[1].length);
     }
   }
-  let last = 0;
-  for (const m of work.matchAll(citationTokenRe)) {
-    const idx = m.index!;
-    if (idx > last) parts.push(work.slice(last, idx));
-    parts.push(
-      <span key={`${keyPrefix}-c${key++}`} className="rf-cite">
-        {m[0]}
-      </span>,
-    );
-    last = idx + m[0].length;
+  const segments = tokenizeCrossReferences(work, linkCtx.index, blockLinks);
+  for (const seg of segments) {
+    if (seg.kind === "text") {
+      parts.push(seg.value);
+      continue;
+    }
+    if (
+      seg.target &&
+      (!selfBlockId ||
+        !seg.target.blockId ||
+        seg.target.blockId !== selfBlockId)
+    ) {
+      const target = seg.target;
+      const tip = target.preview
+        ? `跳转至 ${target.label} · ${target.preview}`
+        : `跳转至 ${target.label}`;
+      parts.push(
+        <button
+          key={`${keyPrefix}-c${key++}`}
+          type="button"
+          className="rf-cite rf-cite-link"
+          data-jump-page={target.page}
+          data-jump-block={target.blockId || undefined}
+          title={tip}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && sel.toString().trim().length >= 2) {
+              return;
+            }
+            linkCtx.onJumpTarget(target);
+          }}
+        >
+          {seg.value}
+        </button>,
+      );
+    } else {
+      parts.push(
+        <span key={`${keyPrefix}-c${key++}`} className="rf-cite">
+          {seg.value}
+        </span>,
+      );
+    }
   }
-  if (last < work.length) parts.push(work.slice(last));
   return parts;
 }
 
 function renderInlineTokens(
   tokens: InlineToken[],
   keyPrefix: string,
+  linkCtx: ReflowLinkCtxValue,
+  blockLinks?: BlockLink[],
   accentCaptionLead = false,
+  selfBlockId?: string,
 ): ReactNode[] {
   return tokens.map((tok, idx) => {
     const k = `${keyPrefix}-${idx}`;
@@ -173,6 +240,61 @@ function renderInlineTokens(
         />
       );
     }
+    if (tok.kind === "link") {
+      if (tok.internal) {
+        const dest = tok.internal;
+        return (
+          <a
+            key={k}
+            href={tok.href}
+            className="rf-link is-internal"
+            data-jump-page={dest.page}
+            title={`跳转到第 ${dest.page} 页`}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const sel = window.getSelection();
+              if (
+                sel &&
+                !sel.isCollapsed &&
+                sel.toString().trim().length >= 2
+              ) {
+                return;
+              }
+              linkCtx.onJumpTarget({
+                page: dest.page,
+                y: dest.y,
+                label: tok.label,
+              });
+            }}
+          >
+            {tok.label}
+          </a>
+        );
+      }
+      return (
+        <a
+          key={k}
+          href={tok.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="rf-link is-external"
+          title={`打开外部链接 · ${formatUrlHint(tok.href)}`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && sel.toString().trim().length >= 2) {
+              return;
+            }
+            openExternalUrl(tok.href);
+          }}
+        >
+          <span>{tok.label}</span>
+          <ExternalLink size={11} className="rf-link-icon" aria-hidden="true" />
+        </a>
+      );
+    }
     if (tok.kind === "code") {
       return (
         <code key={k} className="rf-inline-code">
@@ -182,11 +304,29 @@ function renderInlineTokens(
     }
     if (tok.kind === "bold") {
       const inner = splitTokensWithHighlight(tok.value, null).before;
-      return <strong key={k}>{renderInlineTokens(inner, k, false)}</strong>;
+      return (
+        <strong key={k}>
+          {renderInlineTokens(
+            inner,
+            k,
+            linkCtx,
+            blockLinks,
+            false,
+            selfBlockId,
+          )}
+        </strong>
+      );
     }
     return (
       <span key={k}>
-        {renderPlainCitations(tok.value, k, accentCaptionLead && idx === 0)}
+        {renderPlainCitations(
+          tok.value,
+          k,
+          linkCtx,
+          blockLinks,
+          accentCaptionLead && idx === 0,
+          selfBlockId,
+        )}
       </span>
     );
   });
@@ -200,6 +340,8 @@ const RichParagraph = memo(function RichParagraph({
   highlightSource,
   focusAnchor = false,
   accentCaptionLead = false,
+  blockLinks,
+  selfBlockId,
 }: {
   text: string;
   pending?: boolean;
@@ -208,20 +350,31 @@ const RichParagraph = memo(function RichParagraph({
   highlightSource?: "pdf" | "markdown";
   focusAnchor?: boolean;
   accentCaptionLead?: boolean;
+  blockLinks?: BlockLink[];
+  selfBlockId?: string;
 }) {
+  const linkCtx = useContext(ReflowLinkCtx);
   const hasRange =
     !!highlightRange &&
     highlightRange[1] > highlightRange[0] &&
     highlightRange[0] >= 0 &&
     highlightRange[1] <= text.length;
 
-  // Render inline KaTeX, bold, code, and citations directly so selecting/highlighting
-  // a sentence NEVER strips math rendering. Only delegate multi-line block Markdown
+  // Render inline KaTeX, links, bold, code, and citations directly so selecting/highlighting
+  // a sentence NEVER strips math or hyperlinks. Only delegate multi-line block Markdown
   // (lists, tables, fenced code) when not actively highlighting.
   const hasBlockMarkdown =
     !hasRange && /(?:^|\n)(?:```|~~~|\s*[-*+]\s|\s*\d+\.\s|\|.*\|)/.test(text);
   if (hasBlockMarkdown) {
-    return <Markdown text={text} pending={pending} />;
+    return (
+      <Markdown
+        text={text}
+        pending={pending}
+        onJumpDest={(page, y) =>
+          linkCtx.onJumpTarget({ page, y, label: `第 ${page} 页` })
+        }
+      />
+    );
   }
 
   const { before, hit, after } = splitTokensWithHighlight(
@@ -230,20 +383,47 @@ const RichParagraph = memo(function RichParagraph({
   );
 
   if (!hit.length) {
-    return <>{renderInlineTokens(before, "p", accentCaptionLead)}</>;
+    return (
+      <>
+        {renderInlineTokens(
+          before,
+          "p",
+          linkCtx,
+          blockLinks,
+          accentCaptionLead,
+          selfBlockId,
+        )}
+      </>
+    );
   }
 
   return (
     <>
-      {before.length > 0 && renderInlineTokens(before, "b", accentCaptionLead)}
+      {before.length > 0 &&
+        renderInlineTokens(
+          before,
+          "b",
+          linkCtx,
+          blockLinks,
+          accentCaptionLead,
+          selfBlockId,
+        )}
       <mark
         className={`rf-align-hit is-${highlightTone}`}
         data-align-focus={focusAnchor ? "true" : undefined}
         data-align-source={highlightSource}
       >
-        {renderInlineTokens(hit, "h", accentCaptionLead && before.length === 0)}
+        {renderInlineTokens(
+          hit,
+          "h",
+          linkCtx,
+          blockLinks,
+          accentCaptionLead && before.length === 0,
+          selfBlockId,
+        )}
       </mark>
-      {after.length > 0 && renderInlineTokens(after, "a", false)}
+      {after.length > 0 &&
+        renderInlineTokens(after, "a", linkCtx, blockLinks, false, selfBlockId)}
     </>
   );
 });
@@ -602,6 +782,8 @@ const CaptionContent = memo(function CaptionContent({
             highlightSource={aligned?.source}
             focusAnchor={!!aligned && !showTrans}
             accentCaptionLead
+            blockLinks={caption.links}
+            selfBlockId={caption.captionFor || caption.id}
           />
         </p>
       )}
@@ -620,6 +802,8 @@ const CaptionContent = memo(function CaptionContent({
               highlightSource={aligned?.source}
               focusAnchor={!!aligned}
               accentCaptionLead
+              blockLinks={caption.links}
+              selfBlockId={caption.captionFor || caption.id}
             />
           ) : (
             <span className="rf-shimmer">正在翻译图注…</span>
@@ -766,7 +950,9 @@ const ReflowItemCard = memo(function ReflowItemCard({
         data-block-id={block.id}
       >
         {block.text.split("\n").map((line, i) => (
-          <div key={i}>{line}</div>
+          <div key={i}>
+            <RichParagraph text={line} blockLinks={block.links} />
+          </div>
         ))}
       </div>
     );
@@ -784,7 +970,11 @@ const ReflowItemCard = memo(function ReflowItemCard({
           data-align-block={block.id}
           data-align-role="orig"
         >
-          <RichParagraph text={block.text} />
+          <RichParagraph
+            text={block.text}
+            blockLinks={block.links}
+            selfBlockId={block.id}
+          />
         </p>
         <BlockActions
           block={block}
@@ -917,6 +1107,8 @@ const ReflowItemCard = memo(function ReflowItemCard({
               highlightTone="orig"
               highlightSource={aligned?.source}
               focusAnchor={!!aligned && !showTrans}
+              blockLinks={block.links}
+              selfBlockId={block.id}
             />
           </p>
         )}
@@ -934,6 +1126,8 @@ const ReflowItemCard = memo(function ReflowItemCard({
                 highlightTone="trans"
                 highlightSource={aligned?.source}
                 focusAnchor={!!aligned}
+                blockLinks={block.links}
+                selfBlockId={block.id}
               />
             ) : (
               <span className="rf-shimmer">正在翻译脚注…</span>
@@ -977,6 +1171,8 @@ const ReflowItemCard = memo(function ReflowItemCard({
             highlightTone="orig"
             highlightSource={aligned?.source}
             focusAnchor={!!aligned && !showTrans}
+            blockLinks={block.links}
+            selfBlockId={block.id}
           />
         </p>
       )}
@@ -994,6 +1190,8 @@ const ReflowItemCard = memo(function ReflowItemCard({
               highlightTone="trans"
               highlightSource={aligned?.source}
               focusAnchor={!!aligned}
+              blockLinks={block.links}
+              selfBlockId={block.id}
             />
           ) : (
             <span className="rf-shimmer">正在翻译段落…</span>
@@ -1028,6 +1226,12 @@ export default function ReflowReader({
   pdfSelection,
   source,
   navRef,
+  canGoBack = false,
+  canGoForward = false,
+  backLabel,
+  onGoBack,
+  onGoForward,
+  onJumpTarget,
   onJumpPdf,
   onSyncPdfScroll,
   onLocatePdf,
@@ -1399,8 +1603,112 @@ export default function ReflowReader({
     });
   };
 
+  const flashTimerRef = useRef<number | null>(null);
+  const flashBlock = (el: HTMLElement) => {
+    const scroller = scrollRef.current;
+    scroller
+      ?.querySelectorAll(".rf-jump-target")
+      .forEach((node) => node.classList.remove("rf-jump-target"));
+    el.classList.add("rf-jump-target");
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => {
+      el.classList.remove("rf-jump-target");
+    }, 1800);
+  };
+
+  const scrollToTarget = (target: MarkdownLinkTarget, smooth = true) => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    let anchor: HTMLElement | null = null;
+    if (target.blockId) {
+      anchor = scroller.querySelector<HTMLElement>(
+        `[data-block-id="${CSS.escape(target.blockId)}"]`,
+      );
+    }
+    if (!anchor && ftDoc && typeof target.y === "number") {
+      // Pick the block on target.page closest to normalized y coordinate.
+      const samePage = ftDoc.blocks.filter(
+        (b) => !b.omitted && b.page === target.page,
+      );
+      if (samePage.length) {
+        let best = samePage[0];
+        let bestDist = Math.abs(best.y - target.y);
+        for (const b of samePage) {
+          const d = Math.abs(b.y - target.y);
+          if (d < bestDist) {
+            best = b;
+            bestDist = d;
+          }
+        }
+        anchor = scroller.querySelector<HTMLElement>(
+          `[data-block-id="${CSS.escape(best.id)}"]`,
+        );
+      }
+    }
+    if (!anchor) {
+      anchor =
+        scroller.querySelector<HTMLElement>(
+          `[data-page-anchor="${target.page}"]`,
+        ) ||
+        scroller.querySelector<HTMLElement>(`[data-page="${target.page}"]`);
+    }
+    if (!anchor) return;
+    programmaticScroll.current = true;
+    scrollOwner.current = { owner: "focus", until: performance.now() + 720 };
+    const scrollerRect = scroller.getBoundingClientRect();
+    const anchorRect = anchor.getBoundingClientRect();
+    const top =
+      anchorRect.top -
+      scrollerRect.top +
+      scroller.scrollTop -
+      Math.min(120, Math.max(24, scrollerRect.height * 0.2));
+    scroller.scrollTo({
+      top: Math.max(0, top),
+      behavior: smooth ? "smooth" : "auto",
+    });
+    flashBlock(anchor);
+    setTimeout(() => {
+      programmaticScroll.current = false;
+    }, 420);
+  };
+
+  const restoreScrollTop = (top: number) => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    programmaticScroll.current = true;
+    scrollOwner.current = { owner: "focus", until: performance.now() + 650 };
+    scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    setTimeout(() => {
+      programmaticScroll.current = false;
+    }, 420);
+  };
+
+  const targetIndex = useMemo(
+    () => buildMarkdownTargetIndex(ftDoc?.blocks ?? []),
+    [ftDoc],
+  );
+
+  const linkCtxValue = useMemo<ReflowLinkCtxValue>(
+    () => ({
+      index: targetIndex,
+      onJumpTarget: (target) => {
+        if (onJumpTarget) {
+          onJumpTarget(target);
+        } else {
+          scrollToTarget(target, true);
+          onJumpPdf(target.page, target.y);
+        }
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [targetIndex, onJumpTarget, onJumpPdf],
+  );
+
   useImperativeHandle(navRef, () => ({
     goPage: scrollToPage,
+    goTarget: scrollToTarget,
+    currentScrollTop: () => scrollRef.current?.scrollTop ?? 0,
+    restoreScrollTop,
     syncFromPdf,
     holdSync,
   }));
@@ -1606,6 +1914,36 @@ export default function ReflowReader({
         </div>
 
         <div className="rf-spacer" />
+
+        {(canGoBack || canGoForward) && (
+          <div className="rf-jump-nav" role="group" aria-label="跳转历史">
+            {canGoBack && onGoBack && (
+              <button
+                type="button"
+                className="rf-jump-btn"
+                title={
+                  backLabel ? `返回 ${backLabel} (Alt+←)` : "返回上一处 (Alt+←)"
+                }
+                aria-label={backLabel ? `返回${backLabel}` : "返回上一处"}
+                onClick={onGoBack}
+              >
+                <ArrowLeft size={12} />
+                <span>{backLabel ? `返回${backLabel}` : "返回"}</span>
+              </button>
+            )}
+            {canGoForward && onGoForward && (
+              <button
+                type="button"
+                className="rf-jump-btn is-icon"
+                title="前进到下一处 (Alt+→)"
+                aria-label="前进到下一处"
+                onClick={onGoForward}
+              >
+                <ArrowRight size={12} />
+              </button>
+            )}
+          </div>
+        )}
 
         {viewMode === "split" && (
           <button
@@ -1826,38 +2164,40 @@ export default function ReflowReader({
             </p>
           </div>
         ) : (
-          <article className={`rf-article is-${contentMode}`}>
-            {renderItems.map((item) => {
-              const blockId =
-                item.type === "figure-group" ? item.visual.id : item.block.id;
-              const captionId =
-                item.type === "figure-group" ? item.caption?.id : undefined;
+          <ReflowLinkCtx.Provider value={linkCtxValue}>
+            <article className={`rf-article is-${contentMode}`}>
+              {renderItems.map((item) => {
+                const blockId =
+                  item.type === "figure-group" ? item.visual.id : item.block.id;
+                const captionId =
+                  item.type === "figure-group" ? item.caption?.id : undefined;
 
-              return (
-                <ReflowItemCard
-                  key={blockId}
-                  item={item}
-                  displayMode={contentMode}
-                  isStreaming={streamingSet.has(blockId)}
-                  isCaptionStreaming={
-                    !!captionId && streamingSet.has(captionId)
-                  }
-                  alignment={
-                    activeAlignment &&
-                    (activeAlignment.blockId === blockId ||
-                      activeAlignment.blockId === captionId)
-                      ? activeAlignment
-                      : null
-                  }
-                  onJumpPdf={handleJumpPdf}
-                  onRetranslate={onRetranslateBlock}
-                  onCopy={onCopyBlock}
-                  onAsk={onAskBlock}
-                  onZoomImage={(src, alt) => setLightbox({ src, alt })}
-                />
-              );
-            })}
-          </article>
+                return (
+                  <ReflowItemCard
+                    key={blockId}
+                    item={item}
+                    displayMode={contentMode}
+                    isStreaming={streamingSet.has(blockId)}
+                    isCaptionStreaming={
+                      !!captionId && streamingSet.has(captionId)
+                    }
+                    alignment={
+                      activeAlignment &&
+                      (activeAlignment.blockId === blockId ||
+                        activeAlignment.blockId === captionId)
+                        ? activeAlignment
+                        : null
+                    }
+                    onJumpPdf={handleJumpPdf}
+                    onRetranslate={onRetranslateBlock}
+                    onCopy={onCopyBlock}
+                    onAsk={onAskBlock}
+                    onZoomImage={(src, alt) => setLightbox({ src, alt })}
+                  />
+                );
+              })}
+            </article>
+          </ReflowLinkCtx.Provider>
         )}
       </div>
 

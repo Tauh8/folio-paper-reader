@@ -129,11 +129,14 @@ pub fn is_splash_origin(raw: &str) -> bool {
     url.scheme() == "https" && url.host_str() == Some(VIRTUAL_SPLASH_HOST)
 }
 
-/// Checks whether an external URL is safe to hand off to the OS default browser.
+/// Checks whether an external URL is safe to hand off to the OS default browser or mail app.
 pub fn is_allowed_external_url(raw: &str) -> bool {
     let Ok(url) = Url::parse(raw) else {
         return false;
     };
+    if url.scheme() == "mailto" {
+        return !url.path().trim().is_empty() && url.path().contains('@');
+    }
     matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
 }
 
@@ -268,6 +271,9 @@ mod tests {
         assert!(is_splash_origin("https://app.folio.local/index.html"));
         assert!(!is_splash_origin("http://app.folio.local/index.html"));
         assert!(is_allowed_external_url("https://arxiv.org/abs/2405.12497"));
+        assert!(is_allowed_external_url("mailto:author@university.edu"));
+        assert!(!is_allowed_external_url("mailto:"));
+        assert!(!is_allowed_external_url("mailto:not-an-email"));
         assert!(!is_allowed_external_url("file:///C:/Windows/win.ini"));
         assert!(!is_allowed_external_url("javascript:alert(1)"));
 

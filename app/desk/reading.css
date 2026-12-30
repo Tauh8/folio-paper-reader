@@ -809,6 +809,13 @@
     min-width: 24px;
     padding: 0 4px;
   }
+  .rf-jump-btn span {
+    display: none;
+  }
+  .rf-jump-btn {
+    width: 26px;
+    padding: 0;
+  }
 }
 .rf-view-switch,
 .rf-content-switch {
@@ -845,6 +852,36 @@
 }
 .rf-spacer {
   flex: 1 1 auto;
+}
+.rf-jump-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.rf-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--green);
+  background: var(--green-soft);
+  white-space: nowrap;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.rf-jump-btn.is-icon {
+  width: 26px;
+  padding: 0;
+}
+.rf-jump-btn:hover {
+  background: color-mix(in srgb, var(--green) 18%, var(--paper));
 }
 .rf-icon-btn {
   display: inline-flex;
@@ -1150,6 +1187,74 @@
 .rf-cite {
   color: var(--rf-cite);
   font-weight: 500;
+}
+.rf-cite-link {
+  display: inline;
+  padding: 0 3px;
+  margin: 0 -1px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rf-cite);
+  font: inherit;
+  font-weight: 560;
+  line-height: inherit;
+  cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.rf-cite-link:hover,
+.rf-cite-link:focus-visible {
+  background: color-mix(in srgb, var(--rf-cite) 14%, transparent);
+  text-decoration: underline;
+  text-underline-offset: 2.5px;
+  outline: none;
+}
+.rf-link {
+  color: var(--green);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--green) 42%, transparent);
+  text-underline-offset: 3px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    text-decoration-color 0.12s ease;
+}
+.rf-link:hover,
+.rf-link:focus-visible {
+  background: color-mix(in srgb, var(--green) 11%, transparent);
+  text-decoration-color: var(--green);
+  outline: none;
+}
+.rf-link-icon {
+  display: inline;
+  width: 11px;
+  height: 11px;
+  margin-left: 2px;
+  vertical-align: -1px;
+  opacity: 0.72;
+}
+.rf-jump-target {
+  border-radius: 8px;
+  animation: rfJumpPulse 1.8s ease-out;
+}
+@keyframes rfJumpPulse {
+  0% {
+    background: color-mix(in srgb, var(--green) 22%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 16%, transparent);
+  }
+  55% {
+    background: color-mix(in srgb, var(--green) 12%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 10%, transparent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
 }
 .rf-inline-math .katex {
   font-size: 1.02em;

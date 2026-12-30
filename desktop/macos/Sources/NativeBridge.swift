@@ -67,7 +67,7 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
             if let raw = payload["url"] as? String,
                let url = URL(string: raw),
                let scheme = url.scheme?.lowercased(),
-               scheme == "http" || scheme == "https"
+               scheme == "http" || scheme == "https" || scheme == "mailto"
             {
                 NSWorkspace.shared.open(url)
             }

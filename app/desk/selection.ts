@@ -749,7 +749,7 @@ export function enableSelection(
       if (
         !el ||
         el.closest(".paper-marks") ||
-        el.closest("button, input, textarea, select, a") ||
+        el.closest("button, input, textarea, select, a:not(.pdf-link-hit)") ||
         e.button ||
         e.pointerType !== "mouse" ||
         e.detail > 1 ||

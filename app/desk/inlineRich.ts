@@ -1,14 +1,69 @@
 import katex from "katex";
+import { parseInternalHref } from "./markdownLinks.ts";
+import { normalizeExternalUrl } from "./openExternal.ts";
 
 export type InlineToken =
   | { kind: "text"; start: number; end: number; value: string }
   | { kind: "inline-math"; start: number; end: number; value: string }
   | { kind: "display-math"; start: number; end: number; value: string }
   | { kind: "code"; start: number; end: number; value: string }
-  | { kind: "bold"; start: number; end: number; value: string };
+  | { kind: "bold"; start: number; end: number; value: string }
+  | {
+      kind: "link";
+      start: number;
+      end: number;
+      label: string;
+      href: string;
+      internal?: { page: number; y?: number };
+    };
 
 const bareMathSubSupRe =
   /([A-Za-z\u{1D400}-\u{1D7FF}]+(?:[_^]\{[^{}\n]{1,64}\})+)/gu;
+
+// Match bare URLs, arXiv IDs, DOI identifiers, and email addresses in plain text.
+const autoLinkRe =
+  /(https?:\/\/[^\s<>"{}|\\^`[\]（）【】《》，。；：！？]+|\bwww\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:\/[^\s<>"{}|\\^`[\]（）【】《》，。；：！？]*)?|\barXiv:\s*\d{4}\.\d{4,5}(?:v\d+)?|\bdoi:\s*10\.\d{4,9}\/[^\s<>"{}|\\^`[\]（）【】《》，。；：！？]+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b)/gi;
+
+function trimBalancedUrlTail(raw: string): string {
+  let out = raw;
+  while (out.length > 0) {
+    const last = out[out.length - 1];
+    if (/[.,;:!?'"，。；：！？、]/.test(last)) {
+      out = out.slice(0, -1);
+      continue;
+    }
+    if (last === ")") {
+      const opens = (out.match(/\(/g) || []).length;
+      const closes = (out.match(/\)/g) || []).length;
+      if (closes > opens) {
+        out = out.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return out;
+}
+
+function resolveAutoLink(raw: string): { label: string; href: string } | null {
+  const cleaned = trimBalancedUrlTail(raw);
+  if (!cleaned) return null;
+
+  const arxiv = /^arXiv:\s*(\d{4}\.\d{4,5}(?:v\d+)?)$/i.exec(cleaned);
+  if (arxiv) {
+    return { label: cleaned, href: `https://arxiv.org/abs/${arxiv[1]}` };
+  }
+  const doi = /^doi:\s*(10\.\d{4,9}\/\S+)$/i.exec(cleaned);
+  if (doi) {
+    return { label: cleaned, href: `https://doi.org/${doi[1]}` };
+  }
+  if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(cleaned)) {
+    const mailto = normalizeExternalUrl("mailto:" + cleaned);
+    return mailto ? { label: cleaned, href: mailto } : null;
+  }
+  const normalized = normalizeExternalUrl(cleaned);
+  return normalized ? { label: cleaned, href: normalized } : null;
+}
 
 function expandBareMathInText(
   text: string,
@@ -44,10 +99,114 @@ function expandBareMathInText(
   }
 }
 
+function expandPlainText(text: string, baseStart: number, out: InlineToken[]) {
+  let last = 0;
+  for (const m of text.matchAll(autoLinkRe)) {
+    const idx = m.index!;
+    const resolved = resolveAutoLink(m[0]);
+    if (!resolved) continue;
+    const endIdx = idx + resolved.label.length;
+    if (idx > last) {
+      expandBareMathInText(text.slice(last, idx), baseStart + last, out);
+    }
+    out.push({
+      kind: "link",
+      start: baseStart + idx,
+      end: baseStart + endIdx,
+      label: resolved.label,
+      href: resolved.href,
+    });
+    last = endIdx;
+  }
+  if (last < text.length) {
+    expandBareMathInText(text.slice(last), baseStart + last, out);
+  }
+}
+
+/**
+ * Parse a Markdown link `[label](href)` starting at index `i` (where `text[i] === "["`).
+ * Supports nested brackets / balanced parentheses inside URLs, external URLs
+ * (`http:`, `https:`, `mailto:`), and internal anchors (`#folio-dest-...`, `#page-...`).
+ */
+function parseMarkdownLinkAt(
+  text: string,
+  i: number,
+): {
+  end: number;
+  label: string;
+  href: string;
+  internal?: { page: number; y?: number };
+} | null {
+  if (text[i] !== "[" || (i > 0 && text[i - 1] === "\\")) return null;
+  let depth = 0;
+  let closeBracket = -1;
+  for (let j = i + 1; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === "\n") return null;
+    if (ch === "\\" && j + 1 < text.length) {
+      j++;
+      continue;
+    }
+    if (ch === "[") depth++;
+    else if (ch === "]") {
+      if (depth === 0) {
+        closeBracket = j;
+        break;
+      }
+      depth--;
+    }
+  }
+  if (closeBracket <= i + 1 || text[closeBracket + 1] !== "(") return null;
+
+  let parenDepth = 0;
+  let closeParen = -1;
+  for (let j = closeBracket + 2; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === "\n" || /\s/.test(ch)) {
+      // Allow optional title only after URL, stop if whitespace breaks malformed link
+      if (ch === "\n") return null;
+    }
+    if (ch === "(") parenDepth++;
+    else if (ch === ")") {
+      if (parenDepth === 0) {
+        closeParen = j;
+        break;
+      }
+      parenDepth--;
+    }
+  }
+  if (closeParen <= closeBracket + 2) return null;
+
+  const rawLabel = text
+    .slice(i + 1, closeBracket)
+    .replace(/\\([[\]])/g, "$1")
+    .trim();
+  const rawHref = text.slice(closeBracket + 2, closeParen).trim();
+  if (!rawLabel || !rawHref) return null;
+
+  const internal = parseInternalHref(rawHref);
+  if (internal) {
+    return {
+      end: closeParen + 1,
+      label: rawLabel,
+      href: rawHref,
+      internal,
+    };
+  }
+  const external = normalizeExternalUrl(rawHref);
+  if (!external) return null;
+  return {
+    end: closeParen + 1,
+    label: rawLabel,
+    href: external,
+  };
+}
+
 /**
  * Tokenize inline academic prose containing `$...$`, `$$...$$`, `\(...\)`,
- * `\[...\]`, `` `...` ``, and `**...**` while retaining exact character offsets
- * into the source string so sentence highlighting never disables or tears math.
+ * `\[...\]`, `[label](url)`, bare URLs/DOIs/arXiv IDs, `` `...` ``, and
+ * `**...**` while retaining exact character offsets into the source string so
+ * sentence highlighting never disables or tears math or hyperlinks.
  */
 export function tokenizeInlineRich(text: string): InlineToken[] {
   if (!text) return [];
@@ -57,7 +216,7 @@ export function tokenizeInlineRich(text: string): InlineToken[] {
 
   const flushPlain = (end: number) => {
     if (end <= plainStart) return;
-    expandBareMathInText(text.slice(plainStart, end), plainStart, tokens);
+    expandPlainText(text.slice(plainStart, end), plainStart, tokens);
   };
 
   while (i < text.length) {
@@ -163,7 +322,26 @@ export function tokenizeInlineRich(text: string): InlineToken[] {
       }
     }
 
-    // 5. Inline code: `...`
+    // 5. Markdown hyperlink: [label](href)
+    if (text[i] === "[") {
+      const link = parseMarkdownLinkAt(text, i);
+      if (link) {
+        flushPlain(i);
+        tokens.push({
+          kind: "link",
+          start: i,
+          end: link.end,
+          label: link.label,
+          href: link.href,
+          internal: link.internal,
+        });
+        i = link.end;
+        plainStart = i;
+        continue;
+      }
+    }
+
+    // 6. Inline code: `...`
     if (text[i] === "`" && text[i + 1] !== "`") {
       const end = text.indexOf("`", i + 1);
       if (end > i + 1 && !text.slice(i + 1, end).includes("\n")) {
@@ -180,7 +358,7 @@ export function tokenizeInlineRich(text: string): InlineToken[] {
       }
     }
 
-    // 6. Bold: **...**
+    // 7. Bold: **...**
     if (
       text[i] === "*" &&
       text[i + 1] === "*" &&
@@ -211,8 +389,8 @@ export function tokenizeInlineRich(text: string): InlineToken[] {
 
 /**
  * Partition inline tokens around `highlightRange`, snapping boundaries outward
- * if either endpoint falls inside an inline/display math or code span so
- * KaTeX rendering stays completely intact during sentence highlighting.
+ * if either endpoint falls inside an inline/display math, link, or code span so
+ * KaTeX and hyperlink rendering stay completely intact during highlighting.
  */
 export function splitTokensWithHighlight(
   text: string,
@@ -250,7 +428,7 @@ export function splitTokensWithHighlight(
     } else if (tok.start >= hEnd) {
       after.push(tok);
     } else if (tok.kind !== "text") {
-      // Atomic token (math/code/bold) fully inside [hStart, hEnd] after snapping
+      // Atomic token (math/code/bold/link) fully inside [hStart, hEnd] after snapping
       hit.push(tok);
     } else {
       // Split plain text token cleanly at hStart / hEnd
@@ -259,7 +437,7 @@ export function splitTokensWithHighlight(
           kind: "text",
           start: tok.start,
           end: hStart,
-          value: tok.value.slice(0, hStart - tok.start),
+          value: text.slice(tok.start, hStart),
         });
       }
       const midStart = Math.max(tok.start, hStart);
@@ -269,7 +447,7 @@ export function splitTokensWithHighlight(
           kind: "text",
           start: midStart,
           end: midEnd,
-          value: tok.value.slice(midStart - tok.start, midEnd - tok.start),
+          value: text.slice(midStart, midEnd),
         });
       }
       if (tok.end > hEnd) {
@@ -277,7 +455,7 @@ export function splitTokensWithHighlight(
           kind: "text",
           start: hEnd,
           end: tok.end,
-          value: tok.value.slice(hEnd - tok.start),
+          value: text.slice(hEnd, tok.end),
         });
       }
     }

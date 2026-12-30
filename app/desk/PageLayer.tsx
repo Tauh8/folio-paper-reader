@@ -130,7 +130,7 @@ export default function PageLayer({
       clearTimeout(timer);
       if (
         e.detail !== 1 ||
-        (e.target as Element).closest("button,.paper-marks") ||
+        (e.target as Element).closest("button,a,.paper-marks") ||
         paper.closest(".pan")
       )
         return;
